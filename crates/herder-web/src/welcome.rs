@@ -163,10 +163,17 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
     };
     let claim_ctx = ctx.clone();
     let invite_ctx = ctx.clone();
+    let held_ctx = ctx.clone();
     let actions = move || {
         let pasted = kind()?;
-        // Signing in to machines a browser can't reach would only time out, as if they were off.
-        if let Some(why) = pasted.out_of_reach() {
+        // Signing in to machines a browser can't reach would only fail, as if they were off.
+        let held: Vec<String> = held_ctx
+            .client
+            .machines()
+            .into_iter()
+            .map(|machine| machine.fingerprint)
+            .collect();
+        if let Some(why) = pasted.out_of_reach(&held) {
             return Some(
                 view! {
                     <p class="error" role="alert" data-help="out-of-reach">

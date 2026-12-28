@@ -114,22 +114,17 @@ pub fn expires(link: &FleetLink) -> Option<Timestamp> {
 }
 
 /// Whether a browser can open `address`, one a link names a machine at: a `wss://` one (a
-/// tunnel's, with a web-PKI certificate) or the Durable Object relay's (`relay+wss://`), or
-/// at loopback a plain `ws://` one, as `trunk serve` has. A `host:port`, a WireGuard route
-/// and a route through a hub (`hub://`) are not; [`reachable`] follows the last.
+/// tunnel's, with a web-PKI certificate), or at loopback a plain `ws://` one, as `trunk serve`
+/// has. A `host:port`, a WireGuard route, the Durable Object relay (its upgrade needs a
+/// header, which a browser can't send) and a route through a hub (`hub://`) are not;
+/// [`reachable`] follows the last.
 fn browser_opens(address: &str) -> bool {
-    opens_url(address.strip_prefix("relay+").unwrap_or(address))
-}
-
-/// Whether a browser can open a WebSocket to `url`: `wss://` or `https://`, or at loopback
-/// `ws://` or `http://`.
-fn opens_url(url: &str) -> bool {
-    let Ok(url) = url::Url::parse(url) else {
+    let Ok(url) = url::Url::parse(address) else {
         return false;
     };
     match url.scheme() {
         "wss" | "https" => true,
-        "ws" | "http" => loopback(&url),
+        "ws" => loopback(&url),
         _ => false,
     }
 }
@@ -145,23 +140,18 @@ fn loopback(url: &url::Url) -> bool {
 }
 
 /// Whether a browser can reach any of `machines`, as a link names them: one at an address it
-/// opens, a hub by its sign-in pass's relay, or one behind such a hub (`hub://<its id>`). A
-/// route through a hub the link does not name counts too, as the browser may be signed in to
-/// that hub already.
-pub fn reachable(machines: &[FleetMachine]) -> bool {
+/// opens, one it is signed in to already (by its fingerprint, among `held`), or one behind
+/// such a hub (`hub://<its id>`). A route through a hub the link does not name counts too, as
+/// the browser may be signed in to that hub already.
+fn reachable(machines: &[FleetMachine], held: &[String]) -> bool {
     let direct = |machine: &FleetMachine| {
-        machine.hosts.iter().any(|host| browser_opens(host))
-            || machine
-                .pass
-                .as_ref()
-                .and_then(|pass| pass.relay.as_ref())
-                .is_some_and(|relay| opens_url(&relay.url))
+        held.contains(&machine.fingerprint) || machine.hosts.iter().any(|host| browser_opens(host))
     };
     let through_hub = |host: &String| {
         let Some(hub) = host.strip_prefix("hub://") else {
             return false;
         };
-        let named = machines
+        let mut named = machines
             .iter()
             .filter(|machine| {
                 machine
@@ -169,8 +159,8 @@ pub fn reachable(machines: &[FleetMachine]) -> bool {
                     .as_ref()
                     .is_some_and(|id| id.as_str() == hub)
             })
-            .collect::<Vec<_>>();
-        named.is_empty() || named.into_iter().any(direct)
+            .peekable();
+        named.peek().is_none() || named.any(direct)
     };
     machines
         .iter()
@@ -261,10 +251,11 @@ impl Pasted {
     }
 
     /// Why a browser can't sign in with what was pasted, when none of its machines has an
-    /// address a browser can reach (see [`reachable`]): signing in would only time out, so the
-    /// form says this and offers no sign-in. `None` when one can be reached; a pasted address
-    /// is checked as it is read.
-    pub fn out_of_reach(&self) -> Option<String> {
+    /// address a browser can reach and none is among `held`, the fingerprints of the machines
+    /// it is signed in to already (see [`reachable`]): signing in would only fail as if they
+    /// were off, so the form says this and offers no sign-in. `None` when one can be reached;
+    /// a pasted address is checked as it is read.
+    pub fn out_of_reach(&self, held: &[String]) -> Option<String> {
         let named = |hosts: &[String], fingerprint: &str, name: &Option<String>| FleetMachine {
             name: name.clone(),
             ..FleetMachine::at(hosts.to_vec(), fingerprint.to_owned())
@@ -280,7 +271,7 @@ impl Pasted {
                 .map(|machine| named(&machine.hosts, &machine.fingerprint, &machine.name))
                 .collect(),
         };
-        (!reachable(&machines)).then(|| out_of_reach_words(&machines))
+        (!reachable(&machines, held)).then(|| out_of_reach_words(&machines))
     }
 
     /// Whether the pasted text names its machines' fingerprints, so none is asked for.
@@ -554,7 +545,7 @@ mod tests {
         // A hub on the LAN only, with a WireGuard pass a browser can't use, and a Mac behind it.
         let pasted = fleet(&["10.0.0.2:7447", "[fd00::2]:7447"], None);
         let said = pasted
-            .out_of_reach()
+            .out_of_reach(&[])
             .expect("no address a browser can reach");
         assert_eq!(
             said,
@@ -564,7 +555,7 @@ mod tests {
         // A plain ws:// address away from this computer is no better.
         assert!(
             fleet(&["ws://vault.invalid:7447"], None)
-                .out_of_reach()
+                .out_of_reach(&[])
                 .is_some()
         );
     }
@@ -572,16 +563,36 @@ mod tests {
     #[test]
     fn a_fleet_link_whose_hub_a_browser_reaches_signs_in_as_before() {
         assert_eq!(
-            fleet(&["10.0.0.2:7447", "wss://vault.example.com"], None).out_of_reach(),
+            fleet(&["10.0.0.2:7447", "wss://vault.example.com"], None).out_of_reach(&[]),
             None
         );
         // At loopback, as trunk serve has it, a plain ws:// address works.
-        assert_eq!(fleet(&["ws://127.0.0.1:7448"], None).out_of_reach(), None);
-        // The hub's relay, which its pass gives a token for, is a wss:// route too.
         assert_eq!(
-            fleet(&["10.0.0.2:7447"], Some("https://relay.example.com")).out_of_reach(),
+            fleet(&["ws://127.0.0.1:7448"], None).out_of_reach(&[]),
             None
         );
+        // So does a hub this browser is signed in to already, by whatever address it kept.
+        assert_eq!(
+            fleet(&["10.0.0.2:7447"], None).out_of_reach(&[FP.to_owned()]),
+            None
+        );
+    }
+
+    #[test]
+    fn a_hubs_relay_is_no_way_in_for_a_browser() {
+        // Its upgrade carries the token as a header, which a browser's WebSocket can't send.
+        assert!(
+            fleet(&["10.0.0.2:7447"], Some("https://relay.example.com"))
+                .out_of_reach(&[])
+                .is_some()
+        );
+        assert!(!reachable(
+            &[FleetMachine::at(
+                vec!["relay+wss://relay.example.com".to_owned()],
+                FP.to_owned()
+            )],
+            &[]
+        ));
     }
 
     #[test]
@@ -594,27 +605,39 @@ mod tests {
             )
         };
         // The hub the route names is in the link and has no wss:// address.
-        assert!(!reachable(&[
-            machine(&["10.0.0.2:7447"], Some("hub-1")),
-            machine(&["10.0.0.3:7447", "hub://hub-1"], Some("mac-1")),
-        ]));
+        assert!(!reachable(
+            &[
+                machine(&["10.0.0.2:7447"], Some("hub-1")),
+                machine(&["10.0.0.3:7447", "hub://hub-1"], Some("mac-1")),
+            ],
+            &[]
+        ));
         // It has one.
-        assert!(reachable(&[
-            machine(&["wss://vault.example.com"], Some("hub-1")),
-            machine(&["10.0.0.3:7447", "hub://hub-1"], Some("mac-1")),
-        ]));
+        assert!(reachable(
+            &[
+                machine(&["wss://vault.example.com"], Some("hub-1")),
+                machine(&["10.0.0.3:7447", "hub://hub-1"], Some("mac-1")),
+            ],
+            &[]
+        ));
         // A machine of the link may have a wss:// address of its own.
-        assert!(reachable(&[
-            machine(&["10.0.0.2:7447"], Some("hub-1")),
-            machine(&["wss://mac.example.com", "hub://hub-1"], Some("mac-1")),
-        ]));
+        assert!(reachable(
+            &[
+                machine(&["10.0.0.2:7447"], Some("hub-1")),
+                machine(&["wss://mac.example.com", "hub://hub-1"], Some("mac-1")),
+            ],
+            &[]
+        ));
         // A hub the link doesn't name may be one this browser is signed in to already.
-        assert!(reachable(&[machine(
-            &["10.0.0.3:7447", "hub://hub-9"],
-            None
-        )]));
+        assert!(reachable(
+            &[machine(&["10.0.0.3:7447", "hub://hub-9"], None)],
+            &[]
+        ));
         // WireGuard routes are not a browser's.
-        assert!(!reachable(&[machine(&["wg://hub/10.99.0.1:7447"], None)]));
+        assert!(!reachable(
+            &[machine(&["wg://hub/10.99.0.1:7447"], None)],
+            &[]
+        ));
     }
 
     #[test]
@@ -624,7 +647,7 @@ mod tests {
         ))
         .unwrap();
         assert!(
-            own.out_of_reach()
+            own.out_of_reach(&[])
                 .unwrap()
                 .starts_with("devbox has no address a browser can reach.")
         );
@@ -634,7 +657,7 @@ mod tests {
         .unwrap();
         assert!(
             login
-                .out_of_reach()
+                .out_of_reach(&[])
                 .unwrap()
                 .starts_with("This machine has no address")
         );
@@ -645,7 +668,7 @@ mod tests {
         .unwrap();
         assert!(
             invite
-                .out_of_reach()
+                .out_of_reach(&[])
                 .unwrap()
                 .starts_with("None of these machines")
         );
@@ -655,7 +678,7 @@ mod tests {
              &host=wss%3A%2F%2Fb.example.com&fp={FP}&invite=t2"
         ))
         .unwrap();
-        assert_eq!(invite.out_of_reach(), None);
-        assert_eq!(read("wss://a.example.com").unwrap().out_of_reach(), None);
+        assert_eq!(invite.out_of_reach(&[]), None);
+        assert_eq!(read("wss://a.example.com").unwrap().out_of_reach(&[]), None);
     }
 }
