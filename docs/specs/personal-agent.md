@@ -608,11 +608,11 @@ never holds a text field.
 | No agent runs | `Waiting: ` and the hub's reason | Amber text | |
 | No agent runs, and the hub gives no reason | `Starting…` | Tertiary text | |
 | An approval waits | `Needs your approval` | Amber text, amber badge on the mark | `Review`, which opens the chat |
-| A question waits | The question | The same | The choices, as buttons, for one single-choice question with two choices of at most 20 characters each; otherwise `Answer`, which opens the chat |
+| A question waits | The first line of the question, without Markdown marks | The same | The choices, as buttons, when it is that session’s only request: a single-choice question with two choices of at most 20 characters each; otherwise `Answer`, which opens the chat |
 | Its account is signed out | `Needs sign-in` | The same | |
 | It needs the person, with no request known here | `Needs you` | The same | |
 | It stopped on an error | `Error` | Red text, the error badge | |
-| It finished a turn this device has not shown (`(quiet)` and hidden turns do not count, P39.15) | The first line of its last message | Primary text | |
+| It finished a turn this device has not shown (`(quiet)` and hidden turns do not count, P39.15) | The first line of its last message, without Markdown marks | Primary text | |
 | It waits for a usage limit | `Waiting for capacity` | Tertiary text | |
 | It works on something the person can see | `Working…` | Tertiary text | |
 | None of these | `Following 5 sessions`, `Following 1 session`, or `Ready` for none | Tertiary text | |
@@ -677,7 +677,7 @@ is.
 | Listening, no words yet | `Say it…`, then `Let go to send · Esc cancels`, or after a tap `Tap ⌃⇧⌘ Space to send · Esc cancels` | |
 | Listening | The words so far, a waveform, and the same hint | |
 | Listening while the agent's question waits | The question above the words | |
-| Writing down the last words, or the speech model still loads | The words so far, `Finishing…` | |
+| Writing down the last words, or the speech model still loads | The words so far, `Finishing…` | `Cancel` |
 | Sent | `Sent to Collie`, or `Answered Collie`, for two seconds | `Undo` |
 | Taken back | `Taken back. Nothing was sent.` | |
 | Escape | `Cancelled. Nothing was sent.` | |
@@ -697,6 +697,9 @@ is.
 - **The key again**: during the two seconds it sends the first words at once and listens anew;
   while an answer shows it listens; during `Finishing…` it does nothing. While a composer
   dictates, it stops that dictation, whose words stay in that composer, and starts nothing.
+  Nor does it start anything while that composer still writes its last words down.
+- **A recording that breaks off**, as when headphones come or go, is not sent: its words are kept,
+  and the capsule says so.
 - **Words are never lost.** Unless the person stops them with Escape or Undo, words that cannot
   be sent go to the end of the draft in the agent's chat. With part of the speech written down,
   that part is kept. If herder quits within the two seconds, they are kept too.

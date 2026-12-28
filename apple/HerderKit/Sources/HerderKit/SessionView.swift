@@ -1030,6 +1030,8 @@ private struct Composer: View {
     /// Hands the session off to a machine, on an account or the machine's default.
     let handOff: (HostId, AccountId?) -> Void
     @Environment(\.passageComments) private var passageComments
+    /// Which composer of the draft this is; see `PromptDrafts.composer`.
+    @State private var composerId = UUID()
     /// The page a message to the person's agent names, in its chat over that page.
     @Environment(\.agentPage) private var agentPage
     @AppStorage(AgentChat.activityKey) private var activity = false
@@ -1109,16 +1111,24 @@ private struct Composer: View {
                 // Sent from the agent's chat over a page while this was out of sight.
                 show(.init(text: "", images: []))
             }
+            takeWords(for: kept)
         }
         // The lists may tell which session is the agent's only after this opened.
         .onChange(of: kept) { old, now in
             show(drafts.carry(.init(text: text, images: images, files: files), from: old, to: now))
+            takeWords(for: now)
         }
+        .onDisappear { drafts.composer(composerId, of: kept, add: nil) }
         // Not read here: a keystroke then runs only what shows the text, not this body.
         .background {
             DraftKeeper(text: $text, images: $images, files: $files, comments: passageComments, drafts: drafts,
                         key: kept)
         }
+    }
+
+    /// Words said to the agent that could not be sent go to the end of what is typed here.
+    private func takeWords(for kept: String) {
+        drafts.composer(composerId, of: kept) { text = Dictation.appending($0, to: text) }
     }
 
     private func show(_ content: PromptDrafts.Content) {

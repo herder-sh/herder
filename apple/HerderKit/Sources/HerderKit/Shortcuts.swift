@@ -9,7 +9,7 @@ import KeyboardShortcuts
 /// artifact viewer's. On the Mac each is rebindable in Settings → Shortcuts; iPad shows the
 /// list. ⌘/ shows them all over the window (`CheatSheet`).
 enum Shortcut: String, CaseIterable, Identifiable, Sendable {
-    case newSession, newChat, speakToChat, agentChat, reconnect, cheatSheet
+    case newSession, newChat, speakToChat, talkToAgent, agentChat, reconnect, cheatSheet
     case sidebar, sessionList, inspector
     case board, machines, providers, hub, integrations, bots, chats, skills, back
     case commentSelection, dictate, send, find, previousMatch, nextMatch, terminal
@@ -26,12 +26,12 @@ enum Shortcut: String, CaseIterable, Identifiable, Sendable {
         case artifacts = "Artifacts"
 
         var id: Self { self }
-        var shortcuts: [Shortcut] { Shortcut.allCases.filter { $0.group == self } }
+        var shortcuts: [Shortcut] { Shortcut.allCases.filter { $0.group == self && $0.works } }
     }
 
     var group: Group {
         switch self {
-        case .newSession, .newChat, .speakToChat, .agentChat, .reconnect, .cheatSheet: .general
+        case .newSession, .newChat, .speakToChat, .talkToAgent, .agentChat, .reconnect, .cheatSheet: .general
         case .sidebar, .sessionList, .inspector: .view
         case .board, .machines, .providers, .hub, .integrations, .bots, .chats, .skills, .back: .go
         case .commentSelection, .dictate, .send, .find, .previousMatch, .nextMatch, .terminal: .session
@@ -39,11 +39,21 @@ enum Shortcut: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Whether this device has it: a key held in any app is the Mac's alone.
+    var works: Bool {
+        #if os(macOS)
+        true
+        #else
+        self != .talkToAgent
+        #endif
+    }
+
     var title: String {
         switch self {
         case .newSession: "New session"
         case .newChat: "New chat"
         case .speakToChat: "Speak to chat"
+        case .talkToAgent: "Talk to your agent"
         case .agentChat: "Chat with your agent"
         case .reconnect: "Reconnect"
         case .cheatSheet: "Keyboard shortcuts"
@@ -74,6 +84,8 @@ enum Shortcut: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .speakToChat:
             "Works with herder in the background too. Dictates into the session or draft on show; with none open, starts a chat. Press it again, or Return, to stop."
+        case .talkToAgent:
+            "Works in any app while herder runs. Hold it, talk, and let go to send; or tap it to start and tap again to send."
         default: nil
         }
     }
@@ -105,6 +117,7 @@ enum Shortcut: String, CaseIterable, Identifiable, Sendable {
         case .newChat: KeyboardShortcut("n", modifiers: [.command, .option])
         // ⌥⌘D hides the Dock and ⌃⌘D looks a word up.
         case .speakToChat: KeyboardShortcut("d", modifiers: [.control, .option, .command])
+        case .talkToAgent: KeyboardShortcut(.space, modifiers: [.control, .shift, .command])
         case .agentChat: KeyboardShortcut("j")
         case .reconnect: KeyboardShortcut("r")
         case .cheatSheet: KeyboardShortcut("/")
@@ -143,7 +156,7 @@ enum Shortcut: String, CaseIterable, Identifiable, Sendable {
         case .return: "↩"
         case .escape: "⎋"
         case .tab: "⇥"
-        case .space: "Space"
+        case .space: held.isEmpty ? "Space" : " Space"
         case .delete: "⌫"
         case .upArrow: "↑"
         case .downArrow: "↓"

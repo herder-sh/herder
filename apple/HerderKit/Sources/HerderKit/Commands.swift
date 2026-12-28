@@ -16,6 +16,8 @@ enum AppCommand: Hashable, Sendable {
     case speakToChat
     /// Opens or closes the chat with the person's agent over the page.
     case agentChat
+    /// Opens it, and leaves it open when it is.
+    case openAgentChat
     /// Reconnects every machine.
     case reconnect
     case go(Section)
@@ -84,15 +86,24 @@ final class AppCommands {
     /// Asks for `command`. Speak to Chat while a composer dictates stops it instead, so the
     /// same key starts and stops talking.
     func send(_ command: AppCommand) {
-        if command == .speakToChat, let dictating {
-            dictating.stop()
-            return
-        }
+        if command == .speakToChat, stopDictating() { return }
         pending = command
     }
 
     /// The composer the person types in, whose Send has its key while the agent's chat has another.
     var typing: UUID?
+
+    /// Stops the dictation a composer is running; whether one was.
+    func stopDictating() -> Bool {
+        guard let dictating else { return false }
+        dictating.stop()
+        return true
+    }
+
+    /// How many windows show the fleet: Settings or an artifact's alone carries out no command.
+    @ObservationIgnored var windows = 0
+    /// Opens a window that shows the fleet; the menu bar, there without any window, gives it.
+    @ObservationIgnored var openWindow: (() -> Void)?
 
     /// Whether a session's or a draft's composer is on show, which Speak to Chat dictates into.
     var composing: Bool { !shown.isEmpty }
@@ -143,9 +154,18 @@ final class AppCommands {
         guard !followsHotkey else { return }
         followsHotkey = true
         KeyboardShortcuts.onKeyDown(for: Shortcut.speakToChat.name) { [weak self] in
-            NSApp.activate()
-            NSApp.windows.first { $0.isMiniaturized }?.deminiaturize(nil)
-            self?.send(.speakToChat)
+            self?.bringForward(.speakToChat)
+        }
+    }
+
+    /// Brings herder forward, with a window when it has none open, to carry out `command`.
+    func bringForward(_ command: AppCommand? = nil) {
+        if let command { send(command) }
+        NSApp.activate()
+        if windows > 0, let away = NSApp.windows.first(where: \.isMiniaturized) {
+            away.deminiaturize(nil)
+        } else if windows == 0 || !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) {
+            openWindow?()
         }
     }
     #endif
@@ -162,7 +182,8 @@ enum CommandRoute: Equatable {
     /// Opens a session once its machine lists it, as a link does.
     case session(SessionKey)
     case reconnect
-    case agentChat
+    /// Opens the agent's chat; closes it when it is open and `toggles`.
+    case agentChat(toggles: Bool)
     /// Not yet: no machine to chat on is connected, but one is connecting.
     case wait
     /// It cannot be done; the toast says why.
@@ -193,8 +214,8 @@ enum CommandRoute: Equatable {
             } else {
                 self = .problem("No machine is connected to chat on")
             }
-        case .agentChat:
-            self = AgentLine.shows(fleet) ? .agentChat : .problem("Your agent needs a hub with the Personal agent on")
+        case .agentChat, .openAgentChat:
+            self = AgentLine.shows(fleet) ? .agentChat(toggles: command == .agentChat) : .problem("Your agent needs a hub with the Personal agent on")
         case .reconnect:
             self = .reconnect
         // Integrations is listed only for a machine's owner; anyone else it would show nothing.
@@ -241,10 +262,12 @@ public struct HerderCommands: Commands {
     @FocusedValue(\.sessionCommands) private var session
     @FocusedValue(\.dictationCommand) private var dictation
     @AppStorage("sidebarCollapsed") private var sidebarCollapsed = true
+    @Environment(\.openWindow) private var openWindow
 
     public init() {}
 
     public var body: some Commands {
+        let _ = AppCommands.shared.openWindow = { [openWindow] in openWindow(id: HerderScene.window) }
         // One window: ⌘N starts a session instead of opening another.
         CommandGroup(replacing: .newItem) {
             Button("New session") { send(.newSession) }
