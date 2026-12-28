@@ -30,6 +30,8 @@ import KeyboardShortcuts
         var opened = 0
         /// The system ends the recording, as when headphones come or go.
         var ends = false
+        /// The recognition takes its time.
+        var slow = false
         init(_ words: String) { self.words = words }
     }
 
@@ -44,6 +46,8 @@ import KeyboardShortcuts
             if ear.ends { audio.finish() }
             return {}
         }, decode: { _, _ in
+            // Detached, so that a recognition cut short waits as well.
+            while ear.slow { await Task.detached { try? await Task.sleep(for: .milliseconds(20)) }.value }
             if let failure = ear.failure { throw failure }
             return ear.words
         }, authorize: { .granted }), undoTime: undo)
@@ -70,6 +74,7 @@ import KeyboardShortcuts
     func fails(_ error: any Error) { ear.failure = error }
     /// More than a second of speech, enough for a preview.
     func louder() { ear.samples = Array(repeating: 0.1, count: 20_000) }
+    func slows(_ slow: Bool) { ear.slow = slow }
     func breaks() { ear.ends = true }
     func hush() { ear.samples = Array(repeating: 0, count: 8_000) }
 
@@ -427,6 +432,30 @@ extension DictationTests {
             #expect(goes)
             #expect(await eventually(within: 20) { sent.prompts == ["Ship it."] })
             #expect(sent.kept == nil)
+        }
+
+        /// iOS ends the app's time before the last words are written down: they are kept, whole and
+        /// once, when it wakes, and herder listens again.
+        @Test func wordsWrittenDownTooLateAreKept() async throws {
+            let talk = Talk("Merge it", fleet: try AgentSample.fleet())
+            talk.drafts.save(.init(text: "Half a thought.", images: []), for: PromptDrafts.agentKey)
+            talk.louder()
+            talk.voice.toggle()
+            #expect(await eventually(within: 20) { talk.voice.dictation.partial == "Merge it" })
+            talk.hears("Merge it once it is green.")
+            talk.slows(true)
+            talk.voice.toggle()
+            _ = talk.voice.leaves()
+            talk.voice.keepAll()
+            #expect(talk.voice.state == .finishing)
+            #expect(talk.kept == "Half a thought. Merge it")
+            talk.slows(false)
+            #expect(await talk.rests(.problem(.notSent)))
+            #expect(talk.kept == "Half a thought. Merge it once it is green.")
+            #expect(talk.sent.isEmpty)
+            talk.voice.start()
+            #expect(talk.voice.state == .listening)
+            talk.voice.cancel()
         }
 
         /// Talk to your agent, from the Action button or Siri, listens, and waits for a machine
