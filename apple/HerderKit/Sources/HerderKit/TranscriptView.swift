@@ -75,7 +75,7 @@ struct TranscriptBlockView: View, Equatable {
     let open: ((SessionKey) -> Void)?
     /// Drawn again only for a block that changed: a turn that streams updates the transcript many
     /// times a second. What else a row shows it observes, or has from the environment.
-    nonisolated static func == (a: Self, b: Self) -> Bool { a.block == b.block && a.key == b.key }
+    nonisolated static func == (a: Self, b: Self) -> Bool { !Repro.off.contains("raw") && a.block == b.block && a.key == b.key }
 
     @Environment(\.prLinks) private var prLinks
     @Environment(\.findHighlight) private var find

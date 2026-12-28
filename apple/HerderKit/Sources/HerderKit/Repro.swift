@@ -77,3 +77,7 @@ extension EnvironmentValues {
     /// The transcript row a text is in.
     @Entry var reproRow = "?"
 }
+
+extension EnvironmentValues {
+    @Entry var reproClosure: (@MainActor (String) -> Void)?
+}

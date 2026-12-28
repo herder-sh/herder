@@ -355,7 +355,7 @@ private extension Font.TextStyle {
         if self.text != text || self.lineLimit != lineLimit {
             (self.text, self.lineLimit, sizes) = (text, lineLimit, [:])
         }
-        if let size = sizes[proposal.width] { return size }
+        if !Repro.off.contains("raw"), let size = sizes[proposal.width] { return size }
         // A window dragged wider asks for a new width at every step.
         if sizes.count > 20 { sizes = [:] }
         let size = HerderKit.fit(text, in: proposal, lineLimit: lineLimit)

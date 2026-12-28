@@ -70,7 +70,7 @@ rm -f /tmp/herder-repro-stuck; mkdir -p "$out/samples"
 trap 'kill $monitor 2>/dev/null || true' EXIT
 began=$SECONDS; froze=0
 for round in $(seq "${ROUNDS:-40}"); do
-  for off in ${VARIANTS:-old new}; do
+  for off in ${VARIANTS:-raw,old old new}; do
     started=$(date "+%Y-%m-%d %H:%M:%S"); status=0
     fresh; t=$SECONDS; run "$off" || status=$?
     log show --start "$started" --style compact --predicate 'subsystem == "sh.herder.Herder" AND category == "transcript"' > "$out/case.log" 2>&1 || true
@@ -84,6 +84,6 @@ for round in $(seq "${ROUNDS:-40}"); do
       [ "$r" = FROZE ] && froze=$((froze + 1)); [ "$froze" -lt 100 ] || { echo "enough freezes"; exit 0; }
       [ "$r" = FROZE ] || xcrun xcresulttool get test-results summary --path "$out/tests.xcresult" 2>/dev/null | jq -r '.testFailures[]?.failureText' | head -5 || tail -5 "$out/run.log"
     fi
-    [ $((SECONDS - began)) -lt "${LIMIT:-3600}" ] || { echo "out of time"; exit 0; }
+    [ $((SECONDS - began)) -lt "${LIMIT:-5400}" ] || { echo "out of time"; exit 0; }
   done
 done
