@@ -552,6 +552,54 @@ async fn listed_eventually(tools: &mut Client, host: &str, session: &SessionId) 
     }
 }
 
+/// The ids `overview` lists for this host.
+fn listed_here(overview: &Value) -> Vec<String> {
+    let sessions = overview["sessions"].as_array().unwrap();
+    let ids = sessions.iter().map(|head| head["session_id"].as_str());
+    ids.map(|id| id.unwrap().to_owned()).collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn overview_lists_archived_sessions_only_when_asked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &[]).await;
+    let host = |name: &str| (tmp.path().join(name), Some(hub.host_config(name)));
+    let (dir, config) = host("devbox");
+    let devbox = Daemon::start(&dir, "devbox", &[], config).await;
+    let (dir, config) = host("mac");
+    let mac = Daemon::start(&dir, "mac", &[], config).await;
+    hub.online(&["devbox", "mac"]).await;
+
+    let agent = devbox.session("alice", PermissionMode::FullAccess).await;
+    let mut tools = devbox.connect(&agent);
+    let mut gone = Vec::new();
+    for daemon in [&devbox, &mac] {
+        let session = daemon.session("alice", PermissionMode::AutoEdit).await;
+        let archive = CommandBody::ArchiveSession {
+            session_id: session.clone(),
+        };
+        let by = daemon.user("alice");
+        daemon.sessions.handle(by, archive).await.unwrap();
+        gone.push(session.to_string());
+    }
+    // A session started last: once the hub lists it, it lists what came before it too.
+    let live = mac.session("alice", PermissionMode::AutoEdit).await;
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    let short = loop {
+        let short = listed_eventually(&mut tools, "mac", &live).await;
+        if listed(&short, "mac") == [live.to_string()] {
+            break short;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "{short}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(listed_here(&short), [agent.to_string()]);
+
+    let all = tools.ok("overview", json!({ "archived": true })).await;
+    assert!(listed_here(&all).contains(&gone[0]), "{all}");
+    assert!(listed(&all, "mac").contains(&gone[1]), "{all}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn an_agent_lists_and_messages_a_session_on_another_machine() {
     let tmp = tempfile::tempdir().unwrap();

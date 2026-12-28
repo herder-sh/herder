@@ -40,9 +40,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
 use herder_protocol::{
-    AccountId, ChildCommandBody, CommandResult, ErrorInfo, Event, EventBody, NoteRequest,
-    PermissionMode, Provider, ResolvedRequests, SecretError, SecretErrorCode, SecretRef, SessionId,
-    SessionStatus, UserId,
+    AccountId, ChildCommandBody, CommandResult, ErrorInfo, Event, EventBody, HubMachine,
+    NoteRequest, PermissionMode, Provider, ResolvedRequests, SecretError, SecretErrorCode,
+    SecretRef, SessionHead, SessionId, SessionStatus, UserId,
 };
 use herder_store::Session;
 use herder_tasktools::{
@@ -267,7 +267,7 @@ impl ToolHandler for TaskTools {
                 ToolCall::Answer(input) => success(manager.answer(caller, input).await),
                 ToolCall::Escalate(input) => success(manager.escalate(caller, input).await),
                 ToolCall::Publish(input) => success(manager.publish(caller, input).await),
-                ToolCall::Overview(OverviewInput {}) => success(manager.overview(caller).await),
+                ToolCall::Overview(input) => success(manager.overview(caller, input).await),
                 ToolCall::Command(input) => success(manager.command(caller, input).await),
                 ToolCall::Secrets(SecretsInput {}) => success(manager.list_secrets().await),
                 ToolCall::StoreSecret(input) => success(manager.store_secret(caller, input).await),
@@ -405,11 +405,35 @@ pub(super) fn rank(mode: PermissionMode) -> u8 {
     }
 }
 
+/// Leaves archived sessions, and the summaries of idle ones, out of what `overview` lists.
+fn shorten(sessions: &mut Vec<SessionHead>, machines: &mut [HubMachine]) {
+    let listed = |status: SessionStatus, summary: &mut Option<String>| {
+        if status == SessionStatus::Idle {
+            *summary = None;
+        }
+        status != SessionStatus::Archived
+    };
+    sessions.retain_mut(|session| listed(session.status, &mut session.summary));
+    for machine in machines {
+        machine
+            .sessions
+            .retain_mut(|session| listed(session.status, &mut session.summary));
+    }
+}
+
 impl SessionManager {
-    /// `overview`: the daemon as its apps see it.
-    async fn overview(&self, caller: SessionId) -> Result<OverviewOutput, ToolError> {
-        let overview = self.control()?.overview().await.map_err(tool_error)?;
-        let (machines, machines_unavailable) = self.hub_machines(&caller).await;
+    /// `overview`: the daemon as its apps see it. An agent can only read what fits its CLI's
+    /// limit for a tool result, so what makes the list long goes only when asked for.
+    async fn overview(
+        &self,
+        caller: SessionId,
+        input: OverviewInput,
+    ) -> Result<OverviewOutput, ToolError> {
+        let mut overview = self.control()?.overview().await.map_err(tool_error)?;
+        let (mut machines, machines_unavailable) = self.hub_machines(&caller).await;
+        if !input.archived {
+            shorten(&mut overview.sessions, &mut machines);
+        }
         Ok(OverviewOutput {
             you: caller,
             sessions: overview.sessions,
@@ -1130,8 +1154,46 @@ fn mode_name(mode: PermissionMode) -> &'static str {
 #[cfg(test)]
 mod tests {
     use herder_protocol::{HostId, Item, ItemBody, ItemId, TurnId};
+    use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn a_short_overview_leaves_out_archived_sessions_and_idle_summaries() {
+        let session = |id: &str, status: &str| {
+            json!({
+                "session_id": id, "head_seq": 1, "status": status, "account_id": "main",
+                "children_need_you": 0, "summary": "Fixes the padding.",
+                "project_id": "app", "repo": "/r", "prs": [],
+                "updated_at": "2026-10-28T14:33:56Z",
+            })
+        };
+        let all = json!([
+            session("busy", "running"),
+            session("idle", "idle"),
+            session("old", "archived"),
+        ]);
+        let mut sessions: Vec<SessionHead> = serde_json::from_value(all.clone()).unwrap();
+        let mut machines = [HubMachine {
+            host_id: HostId::new("mac"),
+            name: "mac".into(),
+            online: true,
+            sessions: serde_json::from_value(all).unwrap(),
+        }];
+        shorten(&mut sessions, &mut machines);
+        let kept = [("busy", true), ("idle", false)];
+        let here: Vec<_> = sessions
+            .iter()
+            .map(|session| (session.session_id.as_str(), session.summary.is_some()))
+            .collect();
+        assert_eq!(here, kept);
+        let there: Vec<_> = machines[0]
+            .sessions
+            .iter()
+            .map(|session| (session.session_id.as_str(), session.summary.is_some()))
+            .collect();
+        assert_eq!(there, kept);
+    }
 
     fn event(by: Option<&str>, body: EventBody) -> Event {
         Event {
