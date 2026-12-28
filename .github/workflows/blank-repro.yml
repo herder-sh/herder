@@ -1,0 +1,61 @@
+name: blank-repro
+# Throwaway, transcript text disappearing. Never merge.
+on:
+  push:
+    branches: [tmp-transcript-blank-repro]
+concurrency:
+  group: blank-repro
+  cancel-in-progress: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  repro:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [ui, hosted]
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 8dee234406f0628d855565e9cab14521d606c7c4
+          path: target/pr1534
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bindings
+          path: ${{ runner.temp }}
+          run-id: 52262991985
+          github-token: ${{ github.token }}
+      - run: |
+          tar -xf "$RUNNER_TEMP/bindings.tar"
+          tar -xf "$RUNNER_TEMP/bindings.tar" -C target/pr1534
+          xcodebuild -downloadComponent MetalToolchain
+          mkdir -p target/blank
+      - if: matrix.part == 'ui'
+        run: |
+          brew install xcodegen
+          apple/scripts/blank-repro.sh "$PWD/target/pr1534"
+      - if: matrix.part == 'hosted'
+        env:
+          HERDER_FAKE_DAEMON: ${{ github.workspace }}/target/debug/examples/fake_daemon
+        run: |
+          for tree in . target/pr1534; do
+            python3 apple/scripts/hosted-blank-test.py $tree
+            swift build --disable-index-store --package-path $tree/apple/HerderKit --build-tests
+          done
+          for i in 1 2 3; do for tree in . target/pr1534; do
+            log=target/blank/hosted-$i-$(basename "$(cd $tree && pwd)").log
+            swift test --disable-index-store --skip-build --package-path $tree/apple/HerderKit --filter theEndStaysDrawnAsTheComposerGrows > $log 2>&1 || true
+            echo "RESULT $log"; grep -E "HOSTED|Test run|error:" $log | cut -c1-600 || tail -20 $log
+          done; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: blank-repro-${{ matrix.part }}-${{ github.run_attempt }}
+          path: |
+            target/blank/*.log
+            target/blank/*-attachments
+          if-no-files-found: ignore
