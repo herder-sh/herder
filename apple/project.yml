@@ -41,6 +41,7 @@ targets:
     dependencies:
       - package: HerderKit
       - target: herder-watchOS
+      - target: herder-iOS-Controls
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -73,6 +74,32 @@ targets:
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
     scheme:
       testTargets: [herder-iOS-UITests]
+  # The iPhone's controls, embedded in the iOS app: one that opens herder listening for your agent,
+  # for Control Centre and the Lock Screen. It links none of HerderKit.
+  herder-iOS-Controls:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Controls
+        excludes: ["Info.plist"]
+      # iOS performs a control's action in the app only when both have it.
+      - path: App/TalkToAgentIntent.swift
+    dependencies:
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1,2"
+        PRODUCT_NAME: herder-controls
+        PRODUCT_MODULE_NAME: HerderControlsExtension
+        PRODUCT_BUNDLE_IDENTIFIER: $(HERDER_IOS_BUNDLE_ID:default=sh.herder.Herder).controls
+        INFOPLIST_FILE: Controls/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: herder
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) HERDER_CONTROLS
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
+        SKIP_INSTALL: YES
   # The watch app, embedded in the iOS app. It links no Rust (Rust has no watchOS target): it
   # asks the iPhone app for everything over WatchConnectivity (HerderKit's WatchBridge), in the
   # messages WatchLink shares with it.
