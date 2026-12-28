@@ -219,6 +219,30 @@ impl HubStore {
             .find(|link| link.scope != scope && link.account_id == account_id && link.site == site))
     }
 
+    /// A person's own connection signed in as the same account as `tracker`'s project
+    /// connection, which then starts nothing on its own; `None` when there is none or no
+    /// project connection.
+    pub fn project_link_owned_by_a_person(&self, tracker: Tracker) -> Result<Option<TrackerLink>> {
+        let Some(link) =
+            self.tracker_link(tracker, ConnectionScope::Project, &PersonId::new(""))?
+        else {
+            return Ok(None);
+        };
+        self.same_account(
+            tracker,
+            ConnectionScope::Project,
+            &link.account_id,
+            &link.site,
+        )
+    }
+
+    /// Whether the agent's runs of `tracker` in `project` may start on their own: the project
+    /// turned automatic pickup on, and the project connection is no person's own account.
+    pub fn picks_up(&self, tracker: Tracker, project: &ProjectId) -> Result<bool> {
+        Ok(self.task_settings(project)?.auto_pickup
+            && self.project_link_owned_by_a_person(tracker)?.is_none())
+    }
+
     /// Forgets a connection, as [`Self::tracker_link`] finds it; the removed one, so its
     /// tokens' secret can be deleted, or `None` when there was none.
     pub fn delete_tracker_link(

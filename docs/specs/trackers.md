@@ -385,9 +385,12 @@ in a source became a run.
   which the migration adds as off for every project set before. A source alone picks up
   nothing. While a project's `auto_pickup` is off, the poll does not list its sources, records
   no pickup, and neither queues nor starts a run of its tasks; a task it picked up while on
-  stays queued and starts only once it is on again. The agent's retry of a failed run is a run
-  that starts on its own too, so it is made only while the project is on; otherwise the
-  failure is reported and the task handed back, as after a failed retry. Start by hand
+  stays queued and starts only once it is on again. An agent's run already waiting for a
+  machine, such as one made before the upgrade or one being taken over, is not offered to
+  any machine while its project is off or its project connection is a person's own account
+  (below); it waits, and runs once both are right. The agent's retry of a failed run is a run
+  that starts on its own too, so it is made only while both are right; otherwise the failure
+  is reported and the task handed back, as after a failed retry. Start by hand
   (P42.6) is unchanged and needs no opt-in.
 - **An older app turns pickup off, never on.** An app from before P42.9 sends
   `set_task_settings` without `auto_pickup`, which the hub reads as off. The hub does not
