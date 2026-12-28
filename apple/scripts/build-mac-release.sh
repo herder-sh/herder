@@ -5,7 +5,9 @@
 #
 # The app bundles the herder binary in Contents/Helpers, HERDER_BINARY (release.yml's
 # aarch64-apple-darwin build) or else built here, and the LaunchAgent that runs it as the
-# daemon (apple/LaunchAgent). With SPARKLE_PRIVATE_KEY set, the zip is signed for Sparkle and
+# daemon (apple/LaunchAgent), and Sparkle's own command-line updater, sparkle-cli, built from the
+# Sparkle the app resolves, which `herder update` runs to update the app (crates/herder/src/
+# update/app.rs). With SPARKLE_PRIVATE_KEY set, the zip is signed for Sparkle and
 # dist/appcast.xml offers it, at its GitHub Release asset, to the apps that check herder.sh.
 #
 # With APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH (the App Store Connect key's
@@ -41,15 +43,33 @@ if [ -z "$binary" ]; then
 fi
 test "$("$binary" --version)" = "herder $version"
 
-# Puts the daemon and its LaunchAgent in the app at $1, the daemon signed by $2 (- for ad hoc)
-# with the hardened runtime, as notarization wants; the app is signed again after.
-bundle_daemon() {
-  local app=$1 identity=$2 timestamp=
-  [ "$identity" = - ] || timestamp=--timestamp
+# Puts the daemon, its LaunchAgent and sparkle-cli in the app at $1, each signed by $2 (- for
+# ad hoc) with the hardened runtime, as notarization wants; the app is signed again after.
+bundle_helpers() {
+  local app=$1 identity=$2 timestamp= runtime= cli framework code
+  # Ad hoc, the hardened runtime's library validation would refuse sparkle-cli its own
+  # framework: ad-hoc code has no team for the two to share.
+  [ "$identity" = - ] || { timestamp=--timestamp; runtime=--options=runtime; }
   install -d "$app/Contents/Helpers" "$app/Contents/Library/LaunchAgents"
   install -m 755 "$binary" "$app/Contents/Helpers/herder"
   install -m 644 apple/LaunchAgent/sh.herder.daemon.plist "$app/Contents/Library/LaunchAgents/"
   codesign --force --sign "$identity" --options runtime $timestamp "$app/Contents/Helpers/herder"
+
+  # The Sparkle checkout the app's build resolved, so sparkle-cli is the Sparkle the app runs.
+  xcodebuild build -quiet -project "$work/packages/checkouts/Sparkle/Sparkle.xcodeproj" \
+    -scheme sparkle-cli -configuration Release -destination "generic/platform=macOS" \
+    -derivedDataPath "$work/sparkle" ARCHS=arm64 CODE_SIGN_IDENTITY=- COMPILER_INDEX_STORE_ENABLE=NO
+  cli="$app/Contents/Helpers/sparkle.app"
+  rm -rf "$cli"
+  ditto "$work/sparkle/Build/Products/Release/sparkle.app" "$cli"
+  framework="$cli/Contents/Frameworks/Sparkle.framework"
+  # Only a sandboxed app installs through Sparkle's XPC services; sparkle-cli runs its installer.
+  rm -rf "$framework/Versions/B/XPCServices" "$framework/XPCServices"
+  # Inside out, as nested code must be signed before what holds it.
+  for code in "$framework/Versions/B/Autoupdate" "$framework/Versions/B/Updater.app" \
+    "$framework" "$cli"; do
+    codesign --force --sign "$identity" $runtime $timestamp "$code"
+  done
 }
 
 xcodegen generate --spec apple/project.yml
@@ -60,7 +80,7 @@ if [ -z "${APPLE_TEAM_ID:-}" ]; then
   xcodebuild build "${build[@]}" -derivedDataPath "$work/derived" DEVELOPMENT_TEAM= \
     HERDER_MAC_ENTITLEMENTS="$adhoc"
   app="$work/derived/Build/Products/Release/herder.app"
-  bundle_daemon "$app" -
+  bundle_helpers "$app" -
   codesign --force --sign - --options runtime --entitlements "$adhoc" "$app"
   codesign --verify --strict --deep "$app"
 else
@@ -83,7 +103,7 @@ else
   xcodebuild archive "${build[@]}" -archivePath "$work/herder.xcarchive" \
     DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
     HERDER_MAC_ENTITLEMENTS="$(apple/scripts/adhoc-entitlements.sh herder-direct.entitlements)"
-  bundle_daemon "$work/herder.xcarchive/Products/Applications/herder.app" "$identity"
+  bundle_helpers "$work/herder.xcarchive/Products/Applications/herder.app" "$identity"
   codesign --force --sign - --options runtime --entitlements "$entitlements" \
     "$work/herder.xcarchive/Products/Applications/herder.app"
   apple/scripts/upload-dsyms.sh "${SENTRY_DSN_MACOS:-}" "$work/herder.xcarchive" herder-macos
@@ -133,12 +153,16 @@ PLIST
     echo "the direct-download app is sandboxed, so it cannot run herder's daemon" >&2
     exit 1
   fi
-  codesign -dv "$app/Contents/Helpers/herder" 2>&1 | tee "$work/daemon-signature"
-  if ! grep -qx "TeamIdentifier=$APPLE_TEAM_ID" "$work/daemon-signature" ||
-    ! grep -q "flags=.*runtime" "$work/daemon-signature"; then
-    echo "the bundled herder binary is not signed by the team with the hardened runtime" >&2
-    exit 1
-  fi
+  sparkle="$app/Contents/Helpers/sparkle.app/Contents/Frameworks/Sparkle.framework/Versions/B"
+  for code in "$app/Contents/Helpers/herder" "$app/Contents/Helpers/sparkle.app" \
+    "$sparkle/Autoupdate" "$sparkle/Updater.app"; do
+    codesign -dv "$code" 2>&1 | tee "$work/helper-signature"
+    if ! grep -qx "TeamIdentifier=$APPLE_TEAM_ID" "$work/helper-signature" ||
+      ! grep -q "flags=.*runtime" "$work/helper-signature"; then
+      echo "$code is not signed by the team with the hardened runtime" >&2
+      exit 1
+    fi
+  done
 
   ditto -c -k --keepParent "$app" "$work/notarize.zip"
   xcrun notarytool submit "$work/notarize.zip" --key "$ASC_KEY_PATH" --key-id "$ASC_KEY_ID" \
