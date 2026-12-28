@@ -2106,9 +2106,10 @@ impl IntegrationsPage {
             show(&message, "Saving the tokens on the hub…", false);
             dialog.set_response_enabled("add", false);
             let (page, close) = (page.clone(), Rc::clone(&close));
+            let closing = dialog.clone();
             let dialog = dialog.clone();
             let message = message.clone();
-            glib::spawn_future_local(async move {
+            let saving = glib::spawn_future_local(async move {
                 match page.save_bot(&host_id, bot, &setup).await {
                     Ok(()) => {
                         close();
@@ -2120,6 +2121,8 @@ impl IntegrationsPage {
                     }
                 }
             });
+            // Cancelled, it sends nothing more.
+            closing.connect_closed(move |_| saving.abort());
         });
         dialog.present(Some(anchor));
     }

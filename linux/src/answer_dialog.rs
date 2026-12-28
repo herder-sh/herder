@@ -15,10 +15,12 @@ use gtk::glib;
 pub fn stays_open(dialog: &adw::AlertDialog) -> Rc<dyn Fn()> {
     dialog.set_can_close(false);
     let closed = Rc::new(Cell::new(false));
+    let told = Rc::clone(&closed);
+    dialog.connect_closed(move |_| told.set(true));
     let weak = dialog.downgrade();
     let close: Rc<dyn Fn()> = Rc::new(move || {
         if let Some(dialog) = weak.upgrade()
-            && !closed.replace(true)
+            && !closed.get()
         {
             dialog.force_close();
         }
