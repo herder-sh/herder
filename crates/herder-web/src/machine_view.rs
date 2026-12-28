@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use herder_client_core::{Client, ConnectionState, Machine};
+use herder_client_core::{Client, ConnectionState, Error, Machine};
 use herder_protocol::{
     CommandBody, CommandResult, HostId, HubWorkSettings, MAX_TURNS_LIMIT, Role, Timestamp,
     UpdateWhen,
@@ -55,7 +55,10 @@ impl HerderUpdates {
                 .await
             {
                 Ok(_) => Answer::Accepted,
-                Err(err) => Answer::Refused(err.to_string()),
+                Err(err @ (Error::Rejected { .. } | Error::Demo)) => {
+                    Answer::Refused(err.to_string())
+                }
+                Err(err) => Answer::Unanswered(err.to_string()),
             };
             jobs.try_update(|jobs| {
                 if let Some(job) = jobs.get_mut(&host_id) {
