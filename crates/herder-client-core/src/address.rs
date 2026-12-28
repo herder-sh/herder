@@ -208,15 +208,23 @@ pub(crate) fn follow(
     changed
 }
 
-/// Whether `address`, as `host:port`, is this device itself (`localhost`, `127.0.0.0/8`,
-/// `::1`), which no other device reaches it at.
+/// Whether `address`, as `host:port`, is this device itself (`localhost` and its subdomains,
+/// `127.0.0.0/8`, `::1`, an IPv4-mapped loopback address), which no other device reaches it
+/// at.
 pub(crate) fn is_loopback(address: &str) -> bool {
     if hub(address).is_some() {
         return false;
     }
-    let host = host(address);
-    host.eq_ignore_ascii_case("localhost")
-        || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+    let host = host(address).trim_end_matches('.').to_ascii_lowercase();
+    // Browsers resolve every name under `localhost` to this device.
+    host == "localhost"
+        || host.ends_with(".localhost")
+        || host.parse::<IpAddr>().is_ok_and(|ip| match ip {
+            IpAddr::V4(ip) => ip.is_loopback(),
+            IpAddr::V6(ip) => {
+                ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|ip| ip.is_loopback())
+            }
+        })
 }
 
 /// The host of `address`, as `host:port` or a tunnel's URL, without the brackets of an IPv6
@@ -226,6 +234,10 @@ fn host(address: &str) -> &str {
         Some(rest) => rest.split('/').next().unwrap_or(rest),
         None => address,
     };
+    // A URL's user, if it names one, is not its host.
+    let authority = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
     let host = if authority.ends_with(']') || !authority.contains(':') {
         authority
     } else {
@@ -570,6 +582,20 @@ mod tests {
         assert!(is_loopback("ws://127.0.0.1:7448"));
         assert!(is_loopback("ws://localhost/x"));
         assert!(!is_loopback("wss://box.example.com"));
+        for loopback in [
+            "127.3.4.5:7447",
+            "[::1]:7447",
+            "[0:0:0:0:0:0:0:1]:7447",
+            "ws://[::ffff:127.0.0.1]:7450/bridge/",
+            "ws://[::ffff:7f00:1]:7450",
+            "ws://LOCALHOST.:7450",
+            "ws://app.localhost:7450",
+            "ws://user@127.0.0.1:7450/bridge/",
+        ] {
+            assert!(is_loopback(loopback), "{loopback}");
+        }
+        assert!(!is_loopback("ws://localhost.example.com:7450"));
+        assert!(!is_loopback("ws://127.0.0.1@box.example.com"));
     }
 
     #[test]
