@@ -52,10 +52,11 @@ import Foundation
     /// Forgets the reader's place, for a jump of the app's own: the place is where it lands.
     func letGo() { held = nil }
 
-    /// Forgets every row, for another session.
+    /// Forgets the reader's place, for another session. Not the rows: the layout tells all of
+    /// them at once, and can have told the other session's before this.
     func reset() {
-        frames = [:]
         held = nil
+        cameAbove = false
     }
 
     enum Place: Equatable {
