@@ -50,7 +50,13 @@ final class TranscriptScrollUITests: XCTestCase {
         add(shot)
         app.buttons["add-passage-comment"].tap()
         XCTAssertTrue(field.waitForNonExistence(timeout: 10), "the field stayed open")
-        XCTAssertTrue(app.staticTexts["Say it louder"].waitForExistence(timeout: 10), "the comment is not in the composer")
+        let waits = app.staticTexts["Say it louder"]
+        XCTAssertTrue(waits.waitForExistence(timeout: 10), "the comment is not in the composer")
+        // Taken out, and the draft without it saved: every profile shares the drafts, and the next
+        // test's prompt to this session went with the comment.
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove comment'")).firstMatch.tap()
+        XCTAssertTrue(waits.waitForNonExistence(timeout: 10), "the comment stayed in the composer")
+        sleep(2)
     }
 
     @MainActor
