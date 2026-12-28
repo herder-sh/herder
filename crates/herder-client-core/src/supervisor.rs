@@ -378,7 +378,13 @@ pub(crate) struct Supervisor {
     tunnels: Option<Arc<Tunnels>>,
     /// The tunnel addresses whose login proxy last turned the upgrade away to its login.
     front_doors: FrontDoors,
+    /// Whether the client holds loopback addresses back ([`Client::open_holding_loopback`]).
+    loopback_held: LoopbackHeld,
 }
+
+/// Whether a client holds loopback addresses back: shared by its machines, so that allowing
+/// them reaches every one.
+pub(crate) type LoopbackHeld = Arc<std::sync::atomic::AtomicBool>;
 
 #[derive(Default)]
 struct State {
@@ -654,6 +660,7 @@ impl Supervisor {
         stop: CancellationToken,
         machines: Weak<Mutex<Vec<Arc<Supervisor>>>>,
         tunnels: Arc<Tunnels>,
+        loopback_held: LoopbackHeld,
     ) -> Result<Arc<Self>, Error> {
         let device = DeviceKey::from_pem(&saved.device_key).map_err(|err| Error::Local {
             message: format!("the device key of {}: {err:#}", saved.name),
@@ -682,6 +689,7 @@ impl Supervisor {
             machines,
             tunnels: Some(tunnels),
             front_doors: FrontDoors::default(),
+            loopback_held,
         });
         crate::rt::spawn(run(Arc::clone(&supervisor), device, queue));
         Ok(supervisor)
@@ -766,6 +774,7 @@ impl Supervisor {
             machines: Weak::new(),
             tunnels: None,
             front_doors: FrontDoors::default(),
+            loopback_held: LoopbackHeld::default(),
         })
     }
 
@@ -1468,13 +1477,27 @@ impl Supervisor {
     /// pinned one, and none the user disabled.
     fn dial_order(&self) -> Vec<String> {
         let state = self.lock();
-        let mut addresses = state.routes.dialled(&state.addresses);
+        let mut addresses = self.may_dial(state.routes.dialled(&state.addresses));
         let answered = state.answered.as_ref();
         let answered = answered.filter(|address| address::hub(address).is_none());
         if let Some(index) = answered.and_then(|a| addresses.iter().position(|b| a == b)) {
             addresses[..=index].rotate_right(1);
         }
         addresses
+    }
+
+    /// `addresses` without the loopback ones while the client holds them back.
+    pub(crate) fn may_dial(&self, mut addresses: Vec<String>) -> Vec<String> {
+        if self.loopback_held.load(std::sync::atomic::Ordering::SeqCst) {
+            addresses.retain(|address| !address::is_loopback(address));
+        }
+        addresses
+    }
+
+    /// Dials again at once if it is not connected, as after the client allowed loopback
+    /// addresses.
+    pub(crate) fn readdress(&self) {
+        let _ = self.ops.send(Op::Readdress);
     }
 
     /// How this machine's addresses are reached: where its `hub://` ones lead, and the
@@ -1578,7 +1601,7 @@ impl Supervisor {
             let state = self.lock();
             let current = state.address.as_ref()?;
             let index = state.addresses.iter().position(|a| a == current)?;
-            state.routes.dialled(&state.addresses[..index])
+            self.may_dial(state.routes.dialled(&state.addresses[..index]))
         };
         if better.is_empty() {
             return None;

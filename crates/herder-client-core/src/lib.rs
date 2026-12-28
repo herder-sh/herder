@@ -249,7 +249,7 @@ pub use link::{FleetLink, FleetMachine, FleetPerson, LoginUri, OwnUri};
 use profile::SavedMachine;
 use rt::time::Instant;
 pub use sign_in::PendingSignIn;
-use supervisor::{Subscription, Supervisor};
+use supervisor::{LoopbackHeld, Subscription, Supervisor};
 pub use terminal::{TerminalEvent, TerminalStream};
 pub use wireguard::{WireGuardKind, WireGuardTunnel};
 
@@ -613,6 +613,8 @@ struct Inner {
     wireguard_asked: Mutex<HashMap<HostId, u32>>,
     /// When each host a hub lists was last tried with this device's key for the hub.
     tried: discover::Tried,
+    /// Whether loopback addresses are held back ([`Client::open_holding_loopback`]).
+    loopback_held: LoopbackHeld,
 }
 
 impl Drop for Inner {
@@ -629,7 +631,7 @@ impl Client {
     /// runtime, which runs the supervisors. Other clients may share the config dir; see the
     /// crate docs, Machines.
     pub fn open(config_dir: String, client: String) -> Result<Self, Error> {
-        Self::open_with(config_dir, client, None)
+        Self::open_with(config_dir, client, None, false)
     }
 
     /// Opens the profile as [`Client::open`] does, for a client that signs passkey
@@ -641,13 +643,38 @@ impl Client {
         client: String,
         authenticator: Arc<dyn Authenticator>,
     ) -> Result<Self, Error> {
-        Self::open_with(config_dir, client, Some(authenticator))
+        Self::open_with(config_dir, client, Some(authenticator), false)
+    }
+
+    /// Opens the profile as [`Client::open_with_passkey`] does, holding loopback addresses
+    /// back: no machine dials one, its own or its hub's for a `hub://` route, until
+    /// [`Client::allow_loopback`]. For the web app, whose browser asks the person before a
+    /// page reaches a service on their computer, such as herder's bridge
+    /// (`docs/specs/web-local-bridge.md`), and must not be made to ask on page load.
+    pub fn open_holding_loopback(
+        config_dir: String,
+        client: String,
+        authenticator: Arc<dyn Authenticator>,
+    ) -> Result<Self, Error> {
+        Self::open_with(config_dir, client, Some(authenticator), true)
+    }
+
+    /// Lets every machine dial its loopback addresses from now on, at once for one that is
+    /// not connected. Nothing for a client that never held them back.
+    pub fn allow_loopback(&self) {
+        let held = &self.inner.loopback_held;
+        if held.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            for machine in self.lock().iter() {
+                machine.readdress();
+            }
+        }
     }
 
     fn open_with(
         config_dir: String,
         client: String,
         authenticator: Option<Arc<dyn Authenticator>>,
+        hold_loopback: bool,
     ) -> Result<Self, Error> {
         if !rt::available() {
             return Err(Error::Local {
@@ -661,6 +688,7 @@ impl Client {
         // Each machine is given the list, to reach another through: a hub relays to it.
         let machines = Arc::new(Mutex::new(Vec::new()));
         let tunnels = Arc::new(wireguard::Tunnels::new(config_dir.clone()));
+        let loopback_held = LoopbackHeld::new(hold_loopback.into());
         let started = saved
             .into_iter()
             .map(|saved| {
@@ -673,6 +701,7 @@ impl Client {
                     stop.child_token(),
                     Arc::downgrade(&machines),
                     Arc::clone(&tunnels),
+                    Arc::clone(&loopback_held),
                 )
             })
             .collect::<Result<_, _>>()?;
@@ -692,6 +721,7 @@ impl Client {
             push_sent: Mutex::default(),
             wireguard_asked: Mutex::default(),
             tried: discover::Tried::default(),
+            loopback_held,
         });
         crate::rt::spawn(follow_profile(
             Arc::downgrade(&inner),
@@ -728,6 +758,7 @@ impl Client {
                 push_sent: Mutex::default(),
                 wireguard_asked: Mutex::default(),
                 tried: discover::Tried::default(),
+                loopback_held: LoopbackHeld::default(),
             }),
         }
     }
@@ -2118,6 +2149,7 @@ impl Inner {
                 self.stop.child_token(),
                 Arc::downgrade(&self.machines),
                 Arc::clone(&self.tunnels),
+                Arc::clone(&self.loopback_held),
             ) {
                 Ok(machine) => machines.push(machine),
                 Err(err) => warn!(machine = %name, "skipping a saved machine: {err}"),

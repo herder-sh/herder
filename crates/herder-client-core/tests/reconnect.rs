@@ -1525,6 +1525,47 @@ async fn a_pinned_route_is_dialled_alone_and_a_disabled_one_never() {
     assert!(client.machines()[0].disabled_addresses.is_empty());
 }
 
+/// A client that holds loopback addresses back, as the web app does until its browser lets
+/// the page reach this computer, dials none of them on opening, and dials them at once when
+/// it allows them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn loopback_addresses_wait_until_the_client_allows_them() {
+    let tmp = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(
+        &tmp.path().join("daemon"),
+        0,
+        "mid_turn.jsonl",
+        Arc::default(),
+    )
+    .await;
+    // The relay, as the daemon, listens on loopback.
+    let relay = Relay::start(daemon.addr).await;
+    let config_dir = tmp.path().join("client").display().to_string();
+    let client = Client::open(config_dir.clone(), "herder-test/0".into()).unwrap();
+    let host = daemon
+        .sign_in(&client, "alice", relay.addr)
+        .await
+        .unwrap()
+        .host_id;
+    client.synced(host.clone()).await.unwrap();
+    drop(client);
+    let before = relay.accepted();
+
+    let client = Client::open_holding_loopback(
+        config_dir,
+        "herder-test/0".into(),
+        Arc::new(FaceId::default()),
+    )
+    .unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(relay.accepted(), before, "a loopback address was dialled");
+    assert_ne!(client.machines()[0].connection, ConnectionState::Connected);
+
+    client.allow_loopback();
+    wait_connection(&client, connected).await;
+    assert!(relay.accepted() > before);
+}
+
 /// A WireGuard config a router exports is imported once, kept on this device and listed
 /// without its keys; one herder cannot use is refused with why.
 #[tokio::test]

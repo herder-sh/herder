@@ -135,6 +135,18 @@ impl Client {
 }
 
 impl Client {
+    pub fn open_holding_loopback(
+        config_dir: String,
+        client: String,
+        authenticator: Arc<dyn Authenticator>,
+    ) -> Result<Self, Error> {}
+}
+
+impl Client {
+    pub fn allow_loopback(&self) {}
+}
+
+impl Client {
     pub fn open_demo(demo: Demo) -> Self {}
 }
 

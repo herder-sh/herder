@@ -194,9 +194,8 @@ impl Via {
                 )
             })?;
         let saved = hub_machine.saved();
-        let addresses: Vec<String> = saved
-            .routes
-            .dialled(&saved.addresses)
+        let addresses: Vec<String> = hub_machine
+            .may_dial(saved.routes.dialled(&saved.addresses))
             .into_iter()
             // The machine has a route of its own through the hub's Cloudflare relay.
             .filter(|address| address::hub(address).is_none() && address::relay(address).is_none())
