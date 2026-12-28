@@ -1,0 +1,5 @@
+# The turn that goes on with one that was being set aside as herder stopped.
+{"expect": {"type": "send_prompt", "turn_id": "turn-2", "agent_sender": "agent", "text": "Go on with it."}}
+{"emit": {"type": "turn_started", "turn_id": "turn-2"}}
+{"expect": {"type": "interrupt"}}
+{"emit": {"type": "turn_interrupted", "turn_id": "turn-2"}}

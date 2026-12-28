@@ -767,25 +767,8 @@ impl SessionManager {
                     "sender does not exist",
                 )
             })?;
-        let context = events
-            .iter()
-            .rev()
-            .find_map(|event| {
-                if let EventBody::ItemAdded { item } = &event.body
-                    && item.parent_call_id.is_none()
-                    && matches!(item.body, herder_protocol::ItemBody::UserMessage { .. })
-                    && (event.by.is_some() || item.agent_message.is_some())
-                {
-                    Some(
-                        item.agent_message
-                            .as_ref()
-                            .map(|message| (message.hop_count, message.permission_ceiling)),
-                    )
-                } else {
-                    None
-                }
-            })
-            .flatten();
+        let context = super::aside::sent_by(&events)
+            .map(|message| (message.hop_count, message.permission_ceiling));
         let authority = self.authority(&source);
         let (hops, inherited) = context.unwrap_or((0, authority));
         let permission_ceiling = if rank(inherited) < rank(authority) {

@@ -1015,6 +1015,31 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn capture_waits_for_the_turn_that_goes_on_with_a_message_set_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = HubStore::open(dir.path().join("hub.db")).unwrap();
+        let agent = SessionId::new("agent");
+        let t0: Timestamp = "2027-01-15T08:00:00Z".parse().unwrap();
+        let mut prompt = kept_prompt(PromptId::new("p1"), agent.clone(), "Fix it.", t0);
+        prompt.state = PromptState::Started;
+        store.put_agent_prompt(&ada(), &prompt).unwrap();
+        // Its turn ran for longer than a message may wait for one when it was set aside.
+        let aside = t0.checked_add(STALE * 2).unwrap();
+        store.agent_prompts_aside(&agent, aside).unwrap();
+        assert!(
+            capture(&mut store, &ada(), &agent, aside)
+                .unwrap()
+                .is_none()
+        );
+        let later = aside.checked_add(STALE).unwrap();
+        assert!(
+            capture(&mut store, &ada(), &agent, later)
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    #[test]
     fn capture_waits_for_the_burst_and_notes_each_message_once() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = HubStore::open(dir.path().join("hub.db")).unwrap();

@@ -6,10 +6,17 @@
 //! it runs and when it ends with nothing for the person, and otherwise shows what it says,
 //! with the note folded into a line. A turn the person wrote in is always shown.
 //!
+//! A turn herder set aside to have the agent answer a newer message is not one that was stopped:
+//! one a note started stays hidden, and the turn that goes on with the work shows what it says.
+//!
 //! An app folds each event of the chat's session through [`agent_turn_after`], keeps the
 //! [`AgentTurn`] of each turn by its id, and asks it how to show the turn and its items.
 
 use herder_protocol::{Event, EventBody, Item, ItemBody, ItemId, QUIET_REPLY, TurnId};
+
+/// The tool call herder makes in a turn it sets aside for a newer message of the person's, just
+/// before the turn ends interrupted: the agent goes on with the work in a later turn.
+const SET_ASIDE: &str = "herder_set_aside";
 
 /// One turn of a personal agent's chat, as far as its events were folded.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,7 +39,8 @@ pub struct AgentTurn {
     pub ended: bool,
     /// Its last message.
     pub reply: Option<ItemId>,
-    /// Whether that message only says that the person need hear nothing.
+    /// Whether that message only says that the person need hear nothing; with no message, that
+    /// herder set the turn aside for a newer message of the person's.
     pub quiet: bool,
 }
 
@@ -76,6 +84,10 @@ impl AgentTurn {
             ItemBody::AssistantMessage { text } if !text.trim().is_empty() => {
                 self.reply = Some(item.id.clone());
                 self.quiet = text.trim() == QUIET_REPLY;
+            }
+            // Whatever it says, it says in the later turn.
+            ItemBody::ToolCall { name, .. } if name == SET_ASIDE => {
+                (self.reply, self.quiet, self.reached) = (None, true, false);
             }
             _ => {}
         }
@@ -138,6 +150,12 @@ pub fn agent_turn_after(turn: Option<AgentTurn>, event: &Event) -> Option<AgentT
     match &event.body {
         EventBody::ItemAdded { item } => turn.take(item),
         EventBody::TurnCompleted { .. } => turn.ended = true,
+        // Set aside, not stopped: only the later turn is for the person.
+        EventBody::TurnInterrupted { .. } | EventBody::TurnFailed { .. }
+            if turn.reply.is_none() && turn.quiet =>
+        {
+            (turn.ended, turn.reached) = (true, false);
+        }
         EventBody::TurnFailed { .. } | EventBody::TurnInterrupted { .. } => {
             (turn.ended, turn.reached) = (true, true);
         }
@@ -331,6 +349,35 @@ mod tests {
             ],
         );
         assert_eq!(retry.view(), AgentView::Hidden);
+    }
+
+    #[test]
+    fn a_note_set_aside_for_the_persons_message_stays_hidden() {
+        let call = ItemBody::ToolCall {
+            name: SET_ASIDE.into(),
+            input: serde_json::Value::Null,
+        };
+        let aside = |turn: &str, note: bool| {
+            let events = vec![
+                added(&user(turn, "n", note)),
+                started(turn),
+                added(&says(turn, "r", "Looking.")),
+                added(&item(turn, "c", call.clone(), false)),
+                EventBody::TurnInterrupted {
+                    turn_id: TurnId::new(turn),
+                },
+            ];
+            after(None, events).view()
+        };
+        assert_eq!(aside("t1", true), AgentView::Hidden);
+        assert_eq!(aside("t2", false), AgentView::Shown);
+
+        // One that hit a limit is set aside once the person writes, after it failed.
+        let marker = added(&item("t3", "c", call, false));
+        let events = vec![added(&user("t3", "n", true)), started("t3"), failed("t3")];
+        let turn = after(None, events);
+        assert_eq!(turn.view(), AgentView::Folded);
+        assert_eq!(after(Some(turn), vec![marker]).view(), AgentView::Hidden);
     }
 
     #[test]
