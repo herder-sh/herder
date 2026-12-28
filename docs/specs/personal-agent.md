@@ -747,10 +747,7 @@ voice input. Their line ends after its text and answers.
 other feature's switch or setting turns it on or off.
 
 **In `docs/screens.toml`** the line keeps the id `personal-agent-row`, and the chat is
-`personal-agent-chat`. P39.21 changes the first and adds the second, with Linux as
-`{ todo = "P39.24" }` and the web as `{ todo = "P39.25" }` until those land. Both are GitHub
-issues, so until then `scripts/screens.py --todos`, which looks for Linux's in Basecamp, reports
-P39.24.
+`personal-agent-chat`. P39.21 changes the first and adds the second.
 
 No contract changes: the apps have `list_ledger`, `send_prompt` and `answer_question`.
 
