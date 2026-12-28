@@ -115,9 +115,8 @@ private struct SessionPane: View {
             ScrollView {
                 // Only the blocks of `window`, each under its own id: a long session lays out the
                 // rows around the reader.
-                // Its jumps (the rail, Find, the arrow to the end) go unanimated: an animated one lands by
-                // estimated heights, and with a row resizing as it lands, on rows the stack never
-                // draws, blank until the reader scrolls.
+                // Its jumps (the rail, Find, the arrow to the end) go unanimated: rows can still
+                // resize while an animated one is on its way, and it lands where they were.
                 VStack(alignment: .leading, spacing: Space.p16) {
                     if fleet.loadingEarlier(key) {
                         HStack(spacing: Space.p8) {
@@ -161,7 +160,7 @@ private struct SessionPane: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // In the session's column, so a user's message ends on the composer's right edge.
                 // By padding from the measured width, not `SessionColumnLayout`: a layout that
-                // sizes the lazy stack itself left the end of a long session blank on the Mac.
+                // sized the stack itself left the end of a long session blank on the Mac.
                 .padding(.leading, SessionColumn.insets(in: transcriptWidth).leading)
                 .padding(.trailing, SessionColumn.insets(in: transcriptWidth).trailing)
                 .padding(.top, SessionColumn.transcriptMargin)
@@ -691,9 +690,8 @@ private struct ControlsColumn: ViewModifier {
 /// Whether the reader follows the end is theirs: only their own scrolling (or a jump to a
 /// block) changes it, never content that grows or shrinks; scrolled up, by any amount, they
 /// no longer follow it, until they scroll back to it, send or press the arrow. Going to the end scrolls to
-/// `TranscriptEnd`, a row the lazy stack lays out where it lands, rather than to the end of
-/// the content as the stack guesses its height: landed by a guess, rows measured smaller left
-/// the view past the content's end, blank until the reader scrolled.
+/// `TranscriptEnd`, the row after the last block, rather than to an offset: rows measured
+/// again on the way there would leave the view short of the content's end or past it.
 private struct FollowsEnd: ViewModifier {
     let key: SessionKey
     let blocks: [TranscriptBlock]
@@ -727,8 +725,8 @@ private struct FollowsEnd: ViewModifier {
         handAt.map { ContinuousClock.now - $0 < .milliseconds(500) } ?? false
     }
 
-    /// Back to the content's end from past it, at the offset the geometry gives: the lazy stack
-    /// had just measured rows smaller, or folded a turn's rounds away, and a jump to the end
+    /// Back to the content's end from past it, at the offset the geometry gives: rows had
+    /// just been measured smaller, or a turn's rounds folded away, and a jump to the end
     /// row then, mid-update, left it drawing nothing where it said the rows were.
     private func clamp(to state: TranscriptScrollState) {
         movedAt = .now
@@ -936,7 +934,7 @@ private struct FollowsEnd: ViewModifier {
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .alignment)
             // Anchored at the bottom, growth anywhere pushes what is read up; unanchored, the
-            // view keeps its offset, and a lazy stack keeps the rows in view where they are.
+            // view keeps its offset, and `TranscriptPlace` the reader's rows.
             .defaultScrollAnchor(follows ? .bottom : nil, for: .sizeChanges)
             .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in
                 let ids = ids.filter { $0 != TranscriptEnd.id }
@@ -944,7 +942,7 @@ private struct FollowsEnd: ViewModifier {
                 if let first = ids.first { latest.seen = first }
                 log.visible(ids, blocks: blocks.count, key: key)
                 latest.blank = TranscriptScrollState.blank(visible: ids.count, blocks: blocks.count)
-                // Blank at the end: the lazy stack guessed its content taller (as the composer
+                // Blank at the end: the content came out shorter (as the composer
                 // grew a line, or a turn folded) and the bottom anchor took the view to where no
                 // row was laid out, for seconds, until the reader scrolled. The end row is laid
                 // out where a jump to it lands; after this update, not in the middle of it.
@@ -970,7 +968,7 @@ private struct FollowsEnd: ViewModifier {
                 checkPlaceSoon()
                 guard !scrolling else { return }
                 #if os(macOS)
-                // A lazy stack can report the resize before it reports the upward offset.
+                // The geometry can report the resize before it reports the upward offset.
                 let readerScrolled = wheeled || wheeledUpSinceMoved || handJustMoved
                 #else
                 // A tap on the status bar scrolls to the top without a drag.
