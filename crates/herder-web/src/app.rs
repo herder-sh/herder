@@ -75,7 +75,8 @@ impl Ctx {
 /// this computer, wait while the browser would ask the person to allow them: never on a page
 /// load.
 pub fn start() {
-    spawn_local(async {
+    // Leptos's executor starts with the mount, so this waits on the browser's own.
+    wasm_bindgen_futures::spawn_local(async {
         let loopback = crate::bridge::allowed_on_load().await;
         mount(loopback);
     });
