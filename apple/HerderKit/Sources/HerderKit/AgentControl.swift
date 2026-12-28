@@ -47,6 +47,11 @@ public final class AgentControl {
     private var handed = 0
     /// iOS's time ended while the last words were being written down.
     private var cutOff = false
+    /// With no window herder follows nothing, and its client sleeps in the background.
+    var wake: @MainActor (Fleet) -> Void = {
+        $0.keepFollowing()
+        $0.wake()
+    }
     /// Waits for the machine that runs the agent; whether it is there.
     var reaches: @MainActor (HostId, Fleet) async -> Bool = AgentControl.reaches
     var deliver: @MainActor (Fleet, CommandBody, SessionKey) async throws -> Void = { try await $0.deliver($1, about: $2) }
@@ -106,9 +111,7 @@ public final class AgentControl {
         guard !Dictation.isActive else { throw NeedsApp.listening }
         guard voice.microphone.status() == .authorized else { throw NeedsApp.microphone }
         guard phone.showsActivities else { throw NeedsApp.activity }
-        // With no window herder follows nothing, and its client sleeps in the background.
-        fleet.keepFollowing()
-        fleet.wake()
+        wake(fleet)
         // The session first, which records nothing yet: iOS refuses it to an app in the background
         // once a Live Activity has begun. The microphone last: it may open only while one shows.
         do { try phone.openSession() } catch { throw NeedsApp.audio }
