@@ -27,7 +27,7 @@ import Testing
                                order: ProjectOrder(sort: .manual, stored: ""))
         ) {
             // The Activity chip's room.
-            if hitSize == 0 { HeaderButton(symbol: "arrow.down.circle") {} }
+            HeaderButton(symbol: "arrow.down.circle") {}
             ProjectTaskCount(fleet: fleet, projectId: Self.projectId, inHeader: true)
             BoardSortMenu(BoardSort.sessions, key: BoardSort.sessionsKey, inHeader: true)
             PaneButton(title: "New session", symbol: "plus", prominent: true) {}
@@ -35,6 +35,7 @@ import Testing
         }
         .environment(\.pageMargin, Theme.paneMargin)
         .environment(\.minimumHitSize, hitSize)
+        .environment(\.touchLayout, hitSize > 0)
         let controller = NSHostingController(rootView: header)
         controller.sizingOptions = []
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 200), styleMask: [.borderless],
