@@ -1,6 +1,7 @@
 import Foundation
 import Herder
 @testable import HerderKit
+import Observation
 import Testing
 
 /// Sending from a draft does not hold the draft open: the fleet starts the session in the
@@ -33,6 +34,11 @@ struct DraftStartTests {
         #expect(fleet.awaited(in: drafts).isEmpty)
         fleet.settlePlacements(in: drafts)
         #expect(drafts.sent.count == 1)
+        // Still held as its session is created, which is before the machine has the prompt.
+        let held = HeldCount()
+        withObservationTracking { _ = fleet.starting } onChange: {
+            MainActor.assumeIsolated { held.atCreation = drafts.sent.count }
+        }
 
         let key = try await sent.value.get()
         #expect(fleet.starting.isEmpty)
@@ -41,7 +47,12 @@ struct DraftStartTests {
         })
         #expect(fleet.toast == nil)
         #expect(drafts.load(draft.key) == nil)
+        #expect(held.atCreation == 1)
         #expect(PromptDrafts(directory: drafts.directory).sent.isEmpty)
+    }
+
+    @MainActor private final class HeldCount {
+        var atCreation: Int?
     }
 
     @Test(.enabled(if: FakeDaemon.path != nil, "needs HERDER_FAKE_DAEMON"))

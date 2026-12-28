@@ -1662,6 +1662,8 @@ struct DraftSessionView: View {
             text = kept?.text ?? ""
             images = kept?.herderImages ?? []
             files = kept?.promptFiles ?? []
+            // This view can have been made anew since it was sent, on the machine first picked.
+            hostId = kept?.draft?.hostId ?? hostId
             if let choices = kept?.choices { take(choices) }
             starting = nil
             placement = nil

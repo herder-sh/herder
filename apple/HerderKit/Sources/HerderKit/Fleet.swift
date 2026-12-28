@@ -90,6 +90,9 @@ public final class Fleet {
     private(set) var starting: [StartingSession] = []
     /// The starts whose machine has not taken the prompt yet, by the id `PromptDrafts` holds each by.
     private(set) var sending: Set<String> = []
+    /// Lets go of the first prompt a session's machine refused, once it is sent again or taken back
+    /// to the composer; `PromptDrafts` has it on disk until then.
+    @ObservationIgnored private var refusedStarts: [SessionKey: () -> Void] = [:]
     /// A session started away from its list, as Fix with AI starts one, for the window to show.
     var revealed: SessionKey?
     /// A claim a hub setup asks you to approve, for the window to show its approval sheet.
@@ -1019,9 +1022,13 @@ public final class Fleet {
                     projectId: try await cloneIfMissing(draft.createArguments.projectId, on: draft.hostId),
                     chat: draft.isChat, accountId: accountId, model: model, mode: mode, prompt: prompt,
                     images: images, files: files, created: { starting.removeAll { $0.id == pending.id } })
-                // Only now: the session is there before its prompt is. One the machine refused is
-                // the session's, which shows it to send again.
-                drafts.placed(held)
+                // Only now: the session is there before its prompt is.
+                if session(key)?.outbox.contains(where: { !$0.pending }) == true {
+                    drafts.shelve(held)
+                    refusedStarts[key] = { drafts.placed(held) }
+                } else {
+                    drafts.placed(held)
+                }
                 return .success(key)
             } catch {
                 drafts.putBack(held)
@@ -1118,6 +1125,10 @@ public final class Fleet {
         for copy in allCopies(of: key) {
             change(copy) { body(&$0.outbox) }
             if let shown = latest[copy] { body(&shown.model.outbox) }
+        }
+        if let release = refusedStarts[key], session(key)?.outbox.contains(where: { !$0.pending }) != true {
+            refusedStarts[key] = nil
+            release()
         }
     }
 
