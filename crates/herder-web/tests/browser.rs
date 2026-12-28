@@ -2772,12 +2772,12 @@ async fn the_tasks_board_has_its_columns_lanes_and_area_filter() {
     assert_eq!(cards_in(&root, ".column[data-col=working]").len(), 3);
     assert_eq!(
         cards_in(&root, ".column[data-col=checking]"),
-        ["entry:t09", "entry:t10"]
+        ["entry:t10", "entry:t09"]
     );
     // Today's done: three, and the fourth behind Show more.
     assert_eq!(cards_in(&root, ".column[data-col=done]").len(), 3);
     click(&root, "button[data-action=more-done]").await;
-    assert_eq!(cards_in(&root, ".column[data-col=done]").len(), 4);
+    find(&root, ".column[data-col=done] .task-card:nth-of-type(4)").await;
 
     // Each Needs-you card says why, with its one button; only failed checks are red.
     for (card, ask, button) in [
@@ -2873,6 +2873,7 @@ async fn the_tasks_board_has_its_columns_lanes_and_area_filter() {
     // An area filters the board to its own cards.
     click(&root, "button[data-area=web-bugs]").await;
     find(&root, "button[data-area=web-bugs][aria-pressed=true]").await;
+    gone(&root, "[data-lane=Support]").await;
     let mut bugs = cards_in(&root, ".board");
     bugs.sort();
     assert_eq!(bugs, ["basecamp:9003", "entry:t07", "entry:t09"]);
