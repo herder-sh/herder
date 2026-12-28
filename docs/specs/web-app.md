@@ -20,8 +20,10 @@ neither the hub nor anything in between sees inside or gains new authority.
   (`https://herder.sh`) or a loopback `http://` origin (for `trunk serve`), and refuses every
   other origin with 403. That is safe because the inner mutual TLS, with the pinned daemon
   certificate and a device key no other page can reach, still authenticates every connection.
-- A machine with no `wss://` address can't be reached from the browser. The web app says
-  so and links to the remote access setup. Browsers can't set custom headers on a
+- A machine with no `wss://` address can't be reached from the browser, unless the browser
+  runs on a computer whose herder daemon is linked to its hub: then the page reaches the hub
+  through that daemon on loopback ([web-local-bridge.md](web-local-bridge.md), proposed).
+  Otherwise the web app says so and links to the remote access setup. Browsers can't set custom headers on a
   WebSocket, so a front door such as Cloudflare Access works only through its browser
   cookie, not through service-token headers.
 - The device key lives in the browser's IndexedDB for the web app's origin. Each browser
