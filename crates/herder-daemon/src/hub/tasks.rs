@@ -3,9 +3,11 @@
 //! back on each task.
 //!
 //! Every [`POLL_EVERY`], for each tracker whose integration is on and has a project
-//! connection, the hub lists the agent's open tasks in each source through that connection
-//! ([`tracker::Conn::agent_tasks`]) and records each new one as picked up, which no later poll
-//! takes again. A failed poll sets the integration's `error` until one succeeds.
+//! connection, the hub lists the agent's open tasks in each source of each project that
+//! turned automatic pickup on through that connection ([`tracker::Conn::agent_tasks`]) and
+//! records each new one as picked up, which no later poll takes again. A project that has not
+//! turned it on picks up nothing, and a project connection signed in as a person's own account
+//! picks up nothing at all. A failed poll sets the integration's `error` until one succeeds.
 //!
 //! A picked-up task with no run is queued. While its project runs fewer of its agent tasks
 //! than its **At once**, the oldest queued task becomes a hub work run: its prompt filled in
@@ -285,6 +287,38 @@ impl Tasks {
             .await
     }
 
+    /// The project connection of `tracker`'s integration, as [`Self::connect`], for picking
+    /// up and starting the agent's tasks on their own. A project connection signed in as a
+    /// person's own account is an error and picks up nothing: through it every task assigned
+    /// to that person would start a run (P42.9).
+    async fn connect_for_pickup(
+        &self,
+        tracker: Tracker,
+    ) -> anyhow::Result<Option<(TrackerLink, Conn)>> {
+        let clash = blocking(&self.store, move |store| {
+            let Some(link) =
+                store.tracker_link(tracker, ConnectionScope::Project, &PersonId::new(""))?
+            else {
+                return Ok(None);
+            };
+            store.same_account(
+                tracker,
+                ConnectionScope::Project,
+                &link.account_id,
+                &link.site,
+            )
+        })
+        .await?;
+        if let Some(own) = clash {
+            anyhow::bail!(
+                "the project connection uses {}'s own {} account; connect a separate bot account",
+                own.account_name,
+                tracker_name(tracker)
+            );
+        }
+        self.connect(tracker).await
+    }
+
     /// `person`'s own connection to `tracker` and the tracker through it; `None` while the
     /// integration is off or they have not connected.
     async fn connect_yours(
@@ -338,13 +372,16 @@ impl Tasks {
     }
 
     async fn poll_tracker(&self, tracker: Tracker) -> anyhow::Result<()> {
-        let Some((_, conn)) = self.connect(tracker).await? else {
+        let Some((_, conn)) = self.connect_for_pickup(tracker).await? else {
             self.lock().errors.remove(&tracker);
             return Ok(());
         };
         let settings = blocking(&self.store, |store| store.all_task_settings()).await?;
+        // Only a project that turned automatic pickup on is listed: a source alone picks up
+        // nothing.
         let sources: Vec<(ProjectId, herder_protocol::TaskSource)> = settings
             .into_iter()
+            .filter(|settings| settings.auto_pickup)
             .flat_map(|settings| {
                 let project = settings.project_id;
                 settings
@@ -487,14 +524,15 @@ impl Tasks {
             .into_iter()
             .filter(|task| {
                 settings.get(&task.project_id).is_some_and(|settings| {
-                    running.get(&task.project_id).copied().unwrap_or(0) < settings.at_once
+                    settings.auto_pickup
+                        && running.get(&task.project_id).copied().unwrap_or(0) < settings.at_once
                 })
             })
             .collect();
         if queued.is_empty() {
             return Ok(());
         }
-        let Some((link, conn)) = self.connect(tracker).await? else {
+        let Some((link, conn)) = self.connect_for_pickup(tracker).await? else {
             return Ok(());
         };
         let conn = Arc::new(conn);
@@ -681,7 +719,16 @@ impl Tasks {
                 .unwrap_or_else(|| "its run failed".to_owned()),
             _ => "its run ended without a pull request".to_owned(),
         };
-        if spec.retry_of.is_none() {
+        // The agent's retry is a run that starts on its own, so only while its project still
+        // picks up automatically.
+        let project = spec.project_id.clone();
+        let retry = spec.retry_of.is_none()
+            && (spec.by_hand
+                || blocking(&self.store, move |store| {
+                    Ok(store.task_settings(&project)?.auto_pickup)
+                })
+                .await?);
+        if retry {
             let now = self.schedules.now();
             let retry = ScheduleRun {
                 run_id: RunId::new(ulid::Ulid::generate().to_string()),

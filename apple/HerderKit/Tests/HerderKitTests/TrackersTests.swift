@@ -161,10 +161,12 @@ struct TrackersTests {
         let tasks = hub.tasks()
         await tasks.reload()
         guard case .loaded(var settings) = tasks.settings else { Issue.record("not read"); return }
+        #expect(!settings.autoPickup)
         settings.atOnce = 4
+        settings.autoPickup = true
         settings.sources.append(TrackerWords.source(.basecamp, project: TrackerFixtures.website, list: nil, jql: ""))
         try await tasks.apply(settings)
-        #expect(hub.settings.atOnce == 4 && hub.settings.sources.count == 1)
+        #expect(hub.settings.atOnce == 4 && hub.settings.sources.count == 1 && hub.settings.autoPickup)
         await tasks.listProjects(.jira)
         guard case .loaded(let projects)? = tasks.projects[.jira] else { Issue.record("not listed"); return }
         #expect(projects.map(\.id) == ["WEB"])

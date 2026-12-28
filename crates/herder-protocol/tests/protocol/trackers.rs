@@ -63,6 +63,7 @@ fn settings() -> ProjectTaskSettings {
         model: Some("opus".into()),
         account_id: Some(AccountId::new("claude-main")),
         permission: PermissionMode::AutoEdit,
+        auto_pickup: true,
     }
 }
 
@@ -308,16 +309,19 @@ fn a_task_offer_names_its_task_person_and_account() {
 }
 
 #[test]
-fn task_settings_default_to_two_at_once_and_full_access() {
+fn task_settings_default_to_two_at_once_full_access_and_no_auto_pickup() {
+    // As a peer from before `auto_pickup` sends them: no automatic pickup.
     let settings: ProjectTaskSettings =
         serde_json::from_value(json!({"project_id": "github.com/herder-sh/herder"})).unwrap();
     assert_eq!(settings, ProjectTaskSettings::new(project()));
     assert_eq!(settings.at_once, DEFAULT_TASKS_AT_ONCE);
     assert_eq!(settings.permission, PermissionMode::FullAccess);
+    assert!(!settings.auto_pickup);
     assert_eq!(
         wire(&settings),
         json!({
             "project_id": "github.com/herder-sh/herder",
+            "auto_pickup": false,
             "at_once": 2,
             "permission": "full_access",
         })
