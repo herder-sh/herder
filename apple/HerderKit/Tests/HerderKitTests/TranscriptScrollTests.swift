@@ -146,6 +146,23 @@ final class TranscriptScrollTests {
         self.fleet = fleet
     }
 
+    /// The composer growing a line, or the queue over it, takes that much off the transcript's
+    /// view. AppKit took it back to where it was, short of the end by as much, while SwiftUI
+    /// had it at the end.
+    @Test(arguments: ["long", "sent", "coordinator"])
+    func theViewStaysAtTheEndAsTheComposerGrows(_ shape: String) async throws {
+        if shape == "coordinator" { loadCoordinator() } else { load() }
+        let scroll = try await open()
+        if shape == "sent" { for i in 0..<4 { await reply(turn: "s\(i)", words: 5 + i * 9) } }
+        for line in Array(1...6) + [12, 0, 1] {
+            window.setContentSize(NSSize(width: 900, height: 700 - 16 * line))
+            await Self.wait { scroll.contentView.bounds.height < 700 }
+            await Self.settle(scroll)
+            await Self.spin(0.3)
+            #expect(drawn(scroll) && scroll.atEnd, "line \(line): \(scroll.position)\n\(transcriptLog())")
+        }
+    }
+
     @Test func aLongSessionOpensAtItsEndAndFollowsWhatComes() async throws {
         load()
         let scroll = try await open()
@@ -234,7 +251,7 @@ final class TranscriptScrollTests {
         fleet.applyForTesting(SessionUpdate(events: longSession(&script, turns: 140), streaming: []), to: script.key)
         let scroll = try await open()
         var step = 0, went = false
-        while !went, step < 200, scroll.top > 300 {
+        while !went, step < 200, textSpot(scroll, "Next step 0.") == nil {
             step += 1
             let (text, spot) = try #require(Self.texts(in: scroll).first { $0.0.hasPrefix("Next step") || $0.1 >= 0 })
             await Self.wheel(scroll, 200)
@@ -245,8 +262,13 @@ final class TranscriptScrollTests {
             // Standing still, more rows come in above and those far below go.
             let still = Self.texts(in: scroll).first { $0.0.hasPrefix("Next step") }
             let fromEnd = scroll.fromEnd
-            await Self.spin(0.8)
-            await Self.settle(scroll)
+            // For as long as they do: on a busy Mac they came after a set time was over.
+            var height = scroll.height, quiet = 0
+            await Self.wait {
+                quiet = scroll.height == height ? quiet + 1 : 0
+                height = scroll.height
+                return quiet >= 75
+            }
             if let still { #expect(textSpot(scroll, still.0) == still.1, "standing still: \(scroll.position)\n\(transcriptLog())") }
             went = scroll.fromEnd < fromEnd - 1000
         }
