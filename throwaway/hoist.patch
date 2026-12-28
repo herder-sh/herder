@@ -1,0 +1,68 @@
+diff --git i/apple/HerderKit/Sources/HerderKit/McpServersView.swift w/apple/HerderKit/Sources/HerderKit/McpServersView.swift
+index b3f5bb678..305b522e5 100644
+--- i/apple/HerderKit/Sources/HerderKit/McpServersView.swift
++++ w/apple/HerderKit/Sources/HerderKit/McpServersView.swift
+@@ -113,17 +113,11 @@ private struct McpAddButtons: View {
+ // screen: mcp-servers
+ struct McpServersSection: View {
+     let fleet: Fleet
+-    @State private var lists: McpServerLists?
+-    @State private var sheet: McpSheet?
++    @Binding var lists: McpServerLists?
++    @Binding var sheet: McpSheet?
+     @State private var confirming: DestructiveAction?
+     @State private var error: String?
+ 
+-    /// `lists` stands in for the machines' own, as the tests draw it.
+-    init(fleet: Fleet, lists: McpServerLists? = nil) {
+-        self.fleet = fleet
+-        _lists = State(initialValue: lists)
+-    }
+-
+     var body: some View {
+         let _ = Self._logChanges()
+         let machines = fleet.mcpMachines
+@@ -159,9 +153,6 @@ struct McpServersSection: View {
+                 for hostId in editable { group.addTask { await lists.reload(hostId) } }
+             }
+         }
+-        .sheet(item: $sheet) { sheet in
+-            if let lists { McpSheetView(fleet: fleet, lists: lists, sheet: sheet) }
+-        }
+         .destructiveConfirmation($confirming)
+         .modifier(TmpProbe(name: "section"))
+     }
+diff --git i/apple/HerderKit/Sources/HerderKit/Providers.swift w/apple/HerderKit/Sources/HerderKit/Providers.swift
+index 2352476fc..1654fb152 100644
+--- i/apple/HerderKit/Sources/HerderKit/Providers.swift
++++ w/apple/HerderKit/Sources/HerderKit/Providers.swift
+@@ -374,6 +374,8 @@ struct ProvidersView: View {
+     @Environment(\.pages) private var pages
+     @Environment(\.pageMargin) private var margin
+     @State private var showsModels = false
++    @State private var mcpLists: McpServerLists?
++    @State private var mcpSheet: McpSheet?
+     /// The login being renamed from the list, and the label typed for it.
+     @State private var renaming: Change?
+     @State private var label = ""
+@@ -439,6 +441,11 @@ struct ProvidersView: View {
+         .task(id: fleet.lists.machines.filter { $0.connected && $0.hosts.isEmpty }.map(\.hostId)) {
+             await fleet.refreshUsage(over: period)
+         }
++        .background {
++            Color.clear.sheet(item: $mcpSheet) { sheet in
++                if let mcpLists { McpSheetView(fleet: fleet, lists: mcpLists, sheet: sheet) }
++            }
++        }
+         .sheet(item: $presented) { presented in
+             switch presented {
+             case .setUp: SetUpSheet(fleet: fleet) { self.presented = .login($0) }
+@@ -517,7 +524,7 @@ struct ProvidersView: View {
+             }))
+             .fixConfirmation($fixing, fleet: fleet)
+         HerderVersionsSection(fleet: fleet).padding(.top, Space.p32)
+-        if !fleet.mcpMachines.isEmpty { McpServersSection(fleet: fleet).padding(.top, Space.p32) }
++        if !fleet.mcpMachines.isEmpty { McpServersSection(fleet: fleet, lists: $mcpLists, sheet: $mcpSheet).padding(.top, Space.p32) }
+         if let report, !report.models.isEmpty { models(report.models).padding(.top, Space.p32) }
+     }
+ 

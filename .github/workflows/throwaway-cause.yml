@@ -1,0 +1,87 @@
+name: throwaway-cause
+# Throwaway, for #1570: whether the demo or the app loses the MCP form's keyboard on main, and why.
+on:
+  push:
+    branches: [tmp-p39-21-cause]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  cause:
+    name: cause-${{ matrix.variant }}
+    runs-on: macos-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [maindemo, newdemo, hoist]
+    env:
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The app is main's (93649e5aa) with a log of when the form is made anew.
+      - run: |
+          cat throwaway/focus.swift >> apple/ScreenshotTests/ScreenshotTests.swift
+          [ "$VARIANT" != hoist ] || git apply throwaway/hoist.patch
+      # The demo and bindings main itself last built.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.variant == 'maindemo'
+        with:
+          fail-on-cache-miss: true
+          path: |
+            crates/herder-ffi/swift/build
+            target/debug/examples/fake_daemon
+          key: apple-ffi-d522dd35855efd16f719513b760e44eeb9f4aef7a1cc928b1ec4940ae5af2391
+      # And #1570's.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.variant != 'maindemo'
+        with:
+          name: bindings
+          run-id: 52335417378
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}
+      - if: matrix.variant != 'maindemo'
+        run: tar -xf "$RUNNER_TEMP/bindings.tar"
+      - run: |
+          device=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | test("^iPhone [0-9]+ Pro$"))] | last | .udid')
+          echo "device=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device"
+      - run: |
+          xcodebuild -downloadComponent MetalToolchain
+          apple/scripts/watchos-platform.sh
+          brew install xcodegen
+          xcodegen generate --spec apple/project.yml
+          xcodebuild build-for-testing -quiet -skipPackagePluginValidation -project apple/herder.xcodeproj \
+            -scheme herder-iOS-Screenshots -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "$RUNNER_TEMP/ios" COMPILER_INDEX_STORE_ENABLE=NO
+          xcrun simctl bootstatus "$device"
+      - run: |
+          set +e
+          mkdir -p "$RUNNER_TEMP/out"
+          for name in focus1 focus2 focus3 pages1; do
+            only=testKeyboardStays; [ $name = pages1 ] && only=testPhonePages
+            pkill -f examples/fake_daemon; sleep 1; : > "$RUNNER_TEMP/demo.out"
+            (sleep 3000 | target/debug/examples/fake_daemon --demo > "$RUNNER_TEMP/demo.out" 2>/dev/null &)
+            for _ in $(seq 180); do [ "$(wc -l < "$RUNNER_TEMP/demo.out")" -ge 2 ] && break; sleep 1; done
+            xcrun simctl spawn "$device" log stream --level debug --style compact --predicate \
+              'subsystem == "sh.herder.tmp" OR (subsystem == "com.apple.SwiftUI" AND category CONTAINS "Changed Body") OR (process == "herder" AND subsystem == "com.apple.UIKit" AND category CONTAINS[c] "keyboard")' \
+              > "$RUNNER_TEMP/out/$name.oslog" 2>&1 & stream=$!
+            bundle="$RUNNER_TEMP/out/$name.xcresult"; start=$SECONDS
+            TEST_RUNNER_HERDER_PAIR_LINK=$(sed -n 1p "$RUNNER_TEMP/demo.out") \
+            TEST_RUNNER_HERDER_PASSKEY=$(sed -n 2p "$RUNNER_TEMP/demo.out") \
+              xcodebuild test-without-building -quiet -xctestrun "$(ls "$RUNNER_TEMP"/ios/Build/Products/*.xctestrun | head -1)" \
+              -only-testing:herder-iOS-Screenshots/ScreenshotTests/$only \
+              -destination "platform=iOS Simulator,id=$device" -resultBundlePath "$bundle" > "$RUNNER_TEMP/out/$name.log" 2>&1
+            code=$?; kill $stream
+            why=$(xcrun xcresulttool get test-results summary --path "$bundle" | jq -r '"\(.result): " + ([.testFailures[]?.failureText] | join(" // "))' | tr '\n' ' ' | cut -c1-700)
+            echo "RESULT cause-$VARIANT $name exit=$code $((SECONDS - start))s $why" | tee -a "$RUNNER_TEMP/out/results.txt" "$GITHUB_STEP_SUMMARY"
+            grep "sh.herder.tmp" "$RUNNER_TEMP/out/$name.oslog" | tail -60 | sed "s/^/PROBE $name /"
+          done
+          pkill -f examples/fake_daemon
+          tar -czf "$RUNNER_TEMP/out.tgz" -C "$RUNNER_TEMP" out/results.txt $(cd "$RUNNER_TEMP" && ls out/*.oslog out/*.log)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: cause-${{ matrix.variant }}
+          path: ${{ runner.temp }}/out.tgz
+          retention-days: 3
