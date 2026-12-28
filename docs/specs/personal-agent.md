@@ -764,6 +764,17 @@ No contract changes: the apps have `list_ledger`, `send_prompt` and `answer_ques
 - *Rejected:* refusing `wait_for` to agents, as a report that waits already is worth having at
   once; and a shorter limit, which only has the agent call it again.
 
+### Decided in #1551
+
+- **The agent waits for no turn slot.** Its turns start at once, whatever the machine's turn
+  limit, memory, load or an update's hold says. On one machine its turns had waited in the line
+  of every session 17 times in 112 hours, 165 s in the median and 21 minutes at most, which was
+  also the longest wait of a person's message. Its CLI is read-only and there is one per person,
+  so its turns cost the machine next to nothing. They count as running, so other sessions wait
+  as before, and an update still waits for them to end. Its helpers wait like any session.
+- *Rejected:* a place at the head of the line, which still waits for a turn to end, hours at
+  worst; and slots kept free for agents, which take room from everyone while no agent runs.
+
 ## Contract changes
 
 | Contract | Change |

@@ -23,6 +23,10 @@
 //! [`Budget::max_turns`] until a turn ends; waiting for a slot there could deadlock with a
 //! child whose question waits for that primary.
 //!
+//! A personal agent's turn never waits ([`Admission::admit_now`]): its person is on the other
+//! end, and its read-only CLI builds nothing, so it costs the host next to nothing. It starts
+//! whatever the constraints, the line or a hold say, and counts as running like any other.
+//!
 //! `spawn` asks [`Admission::host_constraint`] and is refused as `host_busy` while memory,
 //! load or pressure binds; a child spawned while only the turn limit binds waits for a slot
 //! like any other turn.
@@ -31,8 +35,9 @@
 //! admits waiting turns at once, a lower one stops no running turn, only new ones from
 //! starting until the host is back under it.
 //!
-//! [`Admission::hold`] starts no new turn while the hold lives, whatever room the host has, for
-//! an update that waits for the running turns to end; a parked turn still takes its slot back.
+//! [`Admission::hold`] starts no new turn but a personal agent's while the hold lives, whatever
+//! room the host has, for an update that waits for the running turns to end; a parked turn still
+//! takes its slot back.
 //!
 //! [`Admission::run`] publishes
 //! [`ServerMessage::HostResources`](herder_protocol::ServerMessage::HostResources) through the
@@ -338,6 +343,18 @@ impl Admission {
         let (permit, waiting) = oneshot::channel();
         state.waiting.push_back((session.clone(), permit));
         Ticket::Waiting(waiting)
+    }
+
+    /// Admits `session`'s next turn now, whatever room the host has and whoever waits: for a
+    /// personal agent's turns only.
+    pub fn admit_now(&self, session: &SessionId) -> Permit {
+        let mut state = self.shared.lock();
+        state.running += 1;
+        state.holders.insert(session.clone(), 0);
+        Permit {
+            shared: Some(Arc::clone(&self.shared)),
+            session: session.clone(),
+        }
     }
 
     /// Lends `session`'s slot to other turns while its turn waits for its children, until the

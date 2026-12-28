@@ -30,6 +30,7 @@ use herder_daemon::hub::{
 };
 use herder_daemon::login::Logins;
 use herder_daemon::mcp;
+use herder_daemon::resources::{Admission, ReadHost, Reading, ResourcesConfig};
 use herder_daemon::session::hub_work::{HubWork, Platform};
 use herder_daemon::session::{
     AccountConfig, Accounts, Adapters, EventSink, SessionManager, Setup, ulid_turn_ids,
@@ -1307,6 +1308,61 @@ async fn a_members_agent_never_gets_a_terminal() {
     assert!(
         refused["message"].as_str().unwrap().contains("terminal"),
         "{refused}"
+    );
+}
+
+/// A host that cannot be read, so only its turn limit holds turns back.
+struct Unread;
+
+impl ReadHost for Unread {
+    fn read(&self) -> anyhow::Result<Reading> {
+        anyhow::bail!("not read")
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_message_to_the_agent_waits_for_no_turn_slot() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &[]).await;
+    let alice = hub.person("alice");
+    let config = hub.host_config("linux");
+    let daemon = Daemon::start(&tmp.path().join("linux"), "linux", &[], config).await;
+    let limits = ResourcesConfig {
+        max_turns: Some(1),
+        ..ResourcesConfig::default()
+    };
+    let admission = Arc::new(Admission::new(limits.budget(4), Box::new(Unread)));
+    daemon.sessions.admit_turns(Arc::clone(&admission)).unwrap();
+    hub.agents(true).await;
+    let agent = daemon.agent(&alice).await;
+
+    // Another session has the machine's only slot, a second one waits for it, and an update
+    // holds every new turn back.
+    let (busy, waits) = (daemon.create(&alice).await, daemon.create(&alice).await);
+    daemon.prompt(&alice, &busy, "Hang.").await;
+    daemon
+        .until(&busy, |event| {
+            matches!(event.body, EventBody::TurnStarted { .. }).then_some(())
+        })
+        .await;
+    daemon.prompt(&alice, &waits, "Build it.").await;
+    let _hold = admission.hold();
+
+    daemon.prompt(&alice, &agent, "How is it going?").await;
+    daemon
+        .until(&agent, |event| match &event.body {
+            EventBody::ItemAdded { item } => (item.body
+                == ItemBody::AssistantMessage {
+                    text: "Done: How is it going?".into(),
+                })
+            .then_some(()),
+            _ => None,
+        })
+        .await;
+    assert_eq!(
+        daemon.head(&waits).await.status,
+        SessionStatus::WaitingForCapacity,
+        "any other session waits as before"
     );
 }
 

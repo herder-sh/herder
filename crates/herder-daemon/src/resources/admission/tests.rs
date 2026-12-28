@@ -443,3 +443,27 @@ async fn a_hold_starts_no_turn_and_sees_the_running_ones_end() {
     held.try_recv()
         .expect("the held turn starts once the hold drops");
 }
+
+#[test]
+fn a_personal_agents_turn_starts_whatever_the_host_says() {
+    let (admission, host) = admission(1);
+    let other = admitted(admission.request(&turn()));
+    let mut line = waiting(admission.request(&turn()));
+    host.set(Some(Reading {
+        memory_available: 0,
+        ..roomy()
+    }));
+    let hold = admission.hold();
+
+    let agent = admission.admit_now(&turn());
+    assert_eq!(admission.resources().running_turns, 2);
+    assert_eq!(hold.turns(), 2, "an update waits for it too");
+    assert!(line.try_recv().is_err(), "it lets nobody else through");
+
+    drop(hold);
+    host.set(Some(roomy()));
+    drop(other);
+    assert!(line.try_recv().is_err(), "it takes up a slot while it runs");
+    drop(agent);
+    assert!(line.try_recv().is_ok());
+}
