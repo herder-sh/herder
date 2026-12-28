@@ -161,10 +161,13 @@ final class AppCommands {
     /// Brings herder forward, with a window when it has none open, to carry out `command`.
     func bringForward(_ command: AppCommand? = nil) {
         if let command { send(command) }
+        // Hidden, its windows count as not visible until macOS has brought them back.
+        let hidden = NSApp.isHidden
+        if hidden { NSApp.unhide(nil) }
         NSApp.activate()
         if windows > 0, let away = NSApp.windows.first(where: \.isMiniaturized) {
             away.deminiaturize(nil)
-        } else if windows == 0 || !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) {
+        } else if windows == 0 || !hidden && !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) {
             openWindow?()
         }
     }
