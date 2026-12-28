@@ -1135,10 +1135,11 @@ public final class Fleet {
     }
 
     /// Lets go of a refused first prompt once nothing sent to its session is refused or on its way.
+    /// A session no longer known here says nothing, so its prompt stays.
     private func releaseStart(_ key: SessionKey) {
         for copy in allCopies(of: key) {
             guard let release = refusedStarts[copy],
-                  session(key)?.outbox.allSatisfy({ $0.state == .delivered }) != false else { continue }
+                  session(key)?.outbox.allSatisfy({ $0.state == .delivered }) == true else { continue }
             refusedStarts[copy] = nil
             release()
         }
