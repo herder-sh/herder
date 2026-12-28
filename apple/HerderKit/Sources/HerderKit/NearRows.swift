@@ -75,7 +75,7 @@ extension View {
 private struct TellsNear: ViewModifier {
     let row: NearRows.Row
 
-    func body(content: Content) -> some View { content.environment(\.nearView, row.near) }
+    func body(content: Content) -> some View { content.environment(\.nearView, !Repro.off.contains("near") || row.near) }
 }
 
 /// A text far from the view, as SwiftUI's own at the size its text view takes: nothing moves as

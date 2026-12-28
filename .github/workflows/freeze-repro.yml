@@ -1,0 +1,48 @@
+name: freeze-compare
+# Throwaway, for #1514. Never merge.
+on:
+  push:
+    branches: [p-1514-speed]
+concurrency:
+  group: speed
+  cancel-in-progress: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  repro:
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [ios-1]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bindings
+          path: ${{ runner.temp }}
+          run-id: 52415882413
+          github-token: ${{ github.token }}
+      - run: tar -xf "$RUNNER_TEMP/bindings.tar"
+      - run: xcodebuild -downloadComponent MetalToolchain
+      - name: Repeat the step that freezes, one suspect off at a time
+        run: |
+          brew install xcodegen
+          rm -f target/debug/examples/fake_daemon
+          case ${{ matrix.copy }} in
+            mac*) apple/scripts/freeze-repro.sh ;;
+            *) apple/scripts/watchos-platform.sh; apple/scripts/freeze-repro-ios.sh ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: freeze-repro-${{ matrix.copy }}-${{ github.run_attempt }}
+          path: |
+            target/mac-ui-tests/case-*.log
+            target/mac-ui-tests/run.log
+            target/ios-repro/case-*.log
+            target/ios-repro/run.log
+            target/*/samples/*.txt
+          if-no-files-found: ignore

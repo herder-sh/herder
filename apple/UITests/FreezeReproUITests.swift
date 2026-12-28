@@ -1,0 +1,38 @@
+import XCTest
+
+/// Throwaway, for #1514: a reader's use of a long session on the iPhone, until it freezes.
+final class FreezeReproUITests: XCTestCase {
+    @MainActor
+    func testFreeze() throws {
+        continueAfterFailure = false
+        let environment = ProcessInfo.processInfo.environment
+        let app = XCUIApplication()
+        app.launchEnvironment["HERDER_PROFILE"] = "freeze-\(UUID().uuidString)"
+        app.launchEnvironment["HERDER_FAKE_FLEET"] = try XCTUnwrap(environment["HERDER_LONG_LINK"])
+        app.launchEnvironment["HERDER_FAKE_PASSKEY"] = try XCTUnwrap(environment["HERDER_LONG_PASSKEY"])
+        app.launchEnvironment["HERDER_REPRO"] = environment["HERDER_REPRO"] ?? ""
+        app.launch()
+        let session = app.buttons.matching(NSPredicate(format: "label CONTAINS 'A long transcript,'")).firstMatch
+        XCTAssertTrue(session.waitForExistence(timeout: 60), "no session")
+        session.tap()
+        let transcript = app.descendants(matching: .any)["transcript"].firstMatch
+        let composer = app.descendants(matching: .any)["composer"].firstMatch
+        XCTAssertTrue(composer.waitForExistence(timeout: 20), "no composer")
+        func send(_ text: String) {
+            composer.tap()
+            composer.typeText(text)
+            app.buttons["Send"].tap()
+        }
+        send("Stream rounds.")
+        // Hands off, so the test's own looks at the screen do not count.
+        sleep(25)
+        for drag in 1...3 {
+            let began = Date.now
+            transcript.swipeDown(velocity: .fast)
+            print("REPRO drag \(drag) \(Int(Date.now.timeIntervalSince(began) * 1000))ms")
+        }
+        // Still again, what is in view takes a selection.
+        sleep(3)
+        print("REPRO live \(app.textViews.matching(NSPredicate(format: "value BEGINSWITH 'Round '")).count)ms")
+    }
+}
