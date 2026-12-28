@@ -144,8 +144,15 @@ def check(root: Path = ROOT) -> tuple[list[str], dict]:
         entries[sid] = entry
         if not isinstance(entry.get("name"), str):
             errors.append(f"{where}: add `name`, what people call the screen.")
-        if not isinstance(entry.get("apple"), str):
-            errors.append(f"{where}: add `apple`, the Swift view type tagged `// screen: {sid}`.")
+        apple = entry.get("apple")
+        if isinstance(apple, dict) and set(apple) == {"todo"}:
+            if not TODO.match(str(apple["todo"])):
+                errors.append(f"{where}: an Apple `todo` must be a work item code like \"P43.3\", not {apple['todo']!r}.")
+        elif not isinstance(apple, str):
+            errors.append(
+                f"{where}: add `apple`, the Swift view type tagged `// screen: {sid}`, "
+                "or { todo = \"P<n>.<m>\" } while the Apple apps don't have it yet."
+            )
         for column in COLUMNS:
             errors += check_value(where, column, entry.get(column.key))
 
@@ -160,6 +167,9 @@ def check(root: Path = ROOT) -> tuple[list[str], dict]:
             continue
         tagged[sid] = f"{file}:{line}"
         apple = entries[sid].get("apple")
+        if isinstance(apple, dict):
+            errors.append(f"{where}, but {SCREENS} says the Apple apps don't have it yet (`todo`). Set `apple` to this type.")
+            continue
         if item != apple:
             errors.append(
                 f"{where} sits above {item or 'no type'}, but {SCREENS} says apple = \"{apple}\". "
@@ -264,6 +274,12 @@ def self_test() -> list[str]:
         ("a web tag on an `na` screen", SELF_TEST_SCREENS.replace(
             'web = "crates/herder-web/src/hub.rs:HubPage"', 'web = { na = "device-only" }'),
             {web: "// screen: hub\npub fn HubPage() {}\n"}, True),
+        ("an Apple todo with no tag", SELF_TEST_SCREENS.replace(
+            'apple = "HubView"', 'apple = { todo = "P43.3" }'), {"apple/Hub.swift": "", web: "// screen: hub\npub fn HubPage() {}\n"}, False),
+        ("an Apple todo with a tag", SELF_TEST_SCREENS.replace(
+            'apple = "HubView"', 'apple = { todo = "P43.3" }'), {web: "// screen: hub\npub fn HubPage() {}\n"}, True),
+        ("an Apple todo outside P<n>.<m>", SELF_TEST_SCREENS.replace(
+            'apple = "HubView"', 'apple = { todo = "#1382" }'), {"apple/Hub.swift": "", web: "// screen: hub\npub fn HubPage() {}\n"}, True),
         ("a web todo of P40", SELF_TEST_SCREENS.replace(
             'web = "crates/herder-web/src/hub.rs:HubPage"', 'web = { todo = "P40.7" }'), {}, False),
     ]

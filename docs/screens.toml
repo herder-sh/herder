@@ -8,7 +8,8 @@
 #          and above the Linux and web items that build it (their doc comments and attributes
 #          may sit between).
 #   name   what people call it.
-#   apple  the Swift view type that carries the tag.
+#   apple  the Swift view type that carries the tag; or { todo = "P<n>.<m>" }, the work item
+#          that builds it, for a screen the Apple apps don't have yet.
 #   linux  one of
 #            "linux/src/<file>.rs:<item>"  the fn, struct or impl that carries the tag;
 #            { todo = "P<n>.<m>" }        not level yet: the Basecamp todo that makes it so;
@@ -430,10 +431,38 @@ web = { todo = "P40.15" }
 
 [[screen]]
 id = "tasks"
-name = "Tasks: Assigned to me and For the agent, by herder project, each task with its tracker, state, links and Start"
+name = "Tasks: the board of native tasks and new tracker items in Needs you, To do, Working, Checking and Done today, with the project switcher, lanes, search and the area bar"
 apple = "TasksView"
 linux = "linux/src/tasks.rs:TasksPage"
 web = { todo = "P40.9" }
+
+[[screen]]
+id = "task-card"
+name = "A task's card on the board: title, the ask in Needs you, project · area, live work, checks, PR, tracker and its one button"
+apple = { todo = "P43.3" }
+linux = "linux/src/tasks.rs:card_widget"
+web = { todo = "P43.7" }
+
+[[screen]]
+id = "task-page"
+name = "A task's page over the board: project, area picker and source, stage stepper, Spec, Linked, Timeline and Send back"
+apple = { todo = "P43.3" }
+linux = "linux/src/task_page.rs:task_page"
+web = { todo = "P43.7" }
+
+[[screen]]
+id = "project-areas"
+name = "A project's areas: names with counts, drag to reorder and Add area"
+apple = { todo = "P43.3" }
+linux = "linux/src/areas.rs:AreasSheet"
+web = { todo = "P43.7" }
+
+[[screen]]
+id = "area-page"
+name = "An area's page: name, Default area, the lists, components and labels whose new items go into it, and Archive area"
+apple = { todo = "P43.3" }
+linux = "linux/src/areas.rs:draw_page"
+web = { todo = "P43.7" }
 
 [[screen]]
 id = "task-start"

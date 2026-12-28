@@ -670,6 +670,31 @@ it needs. Names, as in `herder-protocol`. Nothing bumps `PROTOCOL_VERSION` or
   the reply and leaves the task checking.
 - Answer is `reply_to_task`. Review and Merge open the task's page and its PR in the apps.
 
+## Decided in P43.6
+
+The Linux app's board (#1605) settles what the v3 mockup left to the apps:
+
+- **No New task in the apps.** A client's `put_ledger_entry` for the person's own ledger is
+  accepted on the wire, but "The agent owns its tasks" (A task) still holds: the person tells
+  the agent, and P43.5's actions on the board don't include making a task. The mockup's New
+  task sheet is left out until the owner decides otherwise.
+- **The area picker** on a task's page is the one change the person makes to a native task: it
+  reads the task afresh (`list_ledger`) and puts it back unchanged but for `area`, with
+  `checks: true`. The hub keeps what checkers found, as for any put.
+- **Lanes:** with one project, Lanes is on at first (one lane per area that is not archived, in
+  the project's order, then "No area" when any task has none); with All projects it is off at
+  first, and on gives one lane per project by name, "No project" last. The choice is
+  remembered per project while the app runs.
+- **A native task's project** is its area's project, else its first session's project, else
+  "No project". A tracker item's is its own.
+- **Done today** counts from local midnight; "Show N more · All done" shows the earlier ones.
+- **Needs you wording:** "Asks: <question>" (Answer), "Needs your call: <criterion>" (Review),
+  "Checks failed twice · <evidence or criterion>" (Review, the only red glyph), "Checks passed
+  N of N · ready to merge" (Merge: the page and its PR), "Stalled: the agent stopped coming
+  back to it" (Review).
+- **Timeline** shows what the record holds: when the task was made, answered, completed in its
+  tracker and last changed. A fuller timeline needs the hub to keep a task's history.
+
 ## Work items
 
 | Item | Scope |
@@ -679,3 +704,5 @@ it needs. Names, as in `herder-protocol`. Nothing bumps `PROTOCOL_VERSION` or
 | [P43.3 · Redesigned Tasks screen: one list with filters](https://github.com/herder-sh/herder/issues/1382) | The approved kanban board (v3 mockup, Decided in P43.5): Needs you, To do, Working, Checking and Done, lanes by area for one project and by project for All projects, on P43.5's contract. Before it, an audit and an approved mockup, then a redesigned Tasks screen with filters, on Mac, iPhone and Linux: native tasks and tracker items no task completes, Start (a native task with a personal agent, else P42.6's hand run), read-only for the person; question tasks with unread answers and the Answers filter, replying from Needs you, and the Questions button in the agent's chat header, with their `docs/screens.toml` entries. |
 | [P43.4 · Write-back to trackers and task pushes](https://github.com/herder-sh/herder/issues/1395) | Completing and commenting on **completes** refs on verified done, once, through the person's connection; the stall and blocked-on-you pushes. |
 | [P43.5 · [CONTRACT] Stages, acceptance criteria and project areas](https://github.com/herder-sh/herder/issues/1599) | Status `checking` (on the wire `active` plus `checking: true`), acceptance `criteria` that only a separate checker session records (`record_task_check`, the `check` tool), `done` needing them all passed, `check_failures` and `checked_by`, and Send back as `reply_to_task` with `send_back`. Project areas (`list_project_areas`, `change_project_area`, a store migration), a task's `area`, and tracker items routed by Basecamp list or Jira component or label (`TrackerTask.area_id`). `herder-client-core`'s `task_stage`, `check_count` and `needs_you`, through the FFI. |
+| [P43.6 · Tasks board on Linux](https://github.com/herder-sh/herder/issues/1605) | The board in the Linux app on P43.5's contract: the five columns, lanes by area and by project, the area bar and filter, the task page with Send back and the area picker, the areas sheet with each area's page (owners edit), and the empty, loading, error and offline states. |
+| [P43.7 · Tasks board on the web](https://github.com/herder-sh/herder/issues/1606) | The same board, task page and areas in the web app. |

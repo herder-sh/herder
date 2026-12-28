@@ -8285,51 +8285,158 @@ fn add_source_takes_only_the_selected_trackers_projects() {
     assert!(!dialog.is_response_enabled("add"));
 }
 
-/// The window over `jobs_fleet`, home-hub listing a task in every state (`tasks::fixtures`)
-/// and office-hub none. Start queues a task, but is refused on the failed one. Returns the
-/// commands it sent and the addresses it opened.
-pub(crate) fn tasks_window() -> (MainWindow, Sent, Opened) {
-    use herder_protocol::{ErrorCode, TaskState};
+/// The machines of Tasks' board: `jobs_fleet`, with devbox also holding the made-up
+/// trip-planner, and the sessions the fixtures' tasks name, two of them running.
+pub(crate) fn board_fleet(role: herder_protocol::Role) -> Vec<herder_client_core::Machine> {
+    use crate::lists::tests::head;
+    use crate::task_board::fixtures::TRIP;
+    let mut machines = jobs_fleet();
+    for machine in &mut machines {
+        if machine.name == "home-hub" {
+            machine.role = Some(role);
+        }
+        if machine.name == "devbox" {
+            machine.projects.push(
+                serde_json::from_value(serde_json::json!({
+                    "project_id": TRIP, "name": "trip-planner",
+                    "paths": ["/home/me/trip-planner"],
+                }))
+                .expect("a project"),
+            );
+            let running = |id: &str, project: Option<&str>| herder_protocol::SessionHead {
+                status: herder_protocol::SessionStatus::Running,
+                ..head(id, project)
+            };
+            machine.sessions = vec![
+                head("s-r5", Some(crate::jobs::fixtures::PROJECT)),
+                head("s-worker", Some(TRIP)),
+                running("s-pins", Some(TRIP)),
+                running("s-checker", None),
+            ];
+        }
+    }
+    machines
+}
+
+/// The window on Tasks over `board_fleet`, home-hub (with `role`) listing the board's
+/// fixtures: the person's native tasks, two new tracker items and trip-planner's areas, and
+/// office-hub none. It answers each change as a hub would. Returns the changes it sent, and
+/// the addresses it opened.
+pub(crate) fn board_window_as(role: herder_protocol::Role) -> (MainWindow, Sent, Opened) {
+    use crate::task_board::fixtures;
     adw::init().expect("libadwaita initializes");
     let window = MainWindow::new(None);
     let sent: Sent = Rc::new(RefCell::new(Vec::new()));
     let opened: Opened = Rc::default();
     let log = Rc::clone(&sent);
-    let listed = Rc::new(RefCell::new(crate::tasks::fixtures::tasks(
-        crate::jobs::fixtures::PROJECT,
-    )));
+    let ledger = Rc::new(RefCell::new(fixtures::entries()));
+    let items = Rc::new(RefCell::new(fixtures::items()));
+    let areas = Rc::new(RefCell::new(fixtures::trip_areas()));
     window.set_sender(Rc::new(move |host_id: HostId, command| {
+        let home = host_id.as_str() == fixtures::HUB;
         let answer: Result<CommandResult, String> = match &command {
-            CommandBody::ListTasks if host_id.as_str() == "home-hub" => Ok(CommandResult::Tasks {
-                tasks: listed.borrow().clone(),
+            CommandBody::ListLedger => Ok(CommandResult::Ledger {
+                entries: if home {
+                    ledger.borrow().clone()
+                } else {
+                    Vec::new()
+                },
             }),
-            CommandBody::ListTasks => Ok(CommandResult::Tasks { tasks: Vec::new() }),
-            CommandBody::StartTask { task_id, .. } if task_id == "7004" => {
-                let refused = herder_protocol::ErrorInfo {
-                    code: ErrorCode::Conflict,
-                    message: "Basecamp task 7004 is already running".to_owned(),
-                };
-                Err(crate::app::describe(herder_client_core::Error::Rejected {
-                    info: refused,
-                }))
+            CommandBody::ListTasks => Ok(CommandResult::Tasks {
+                tasks: if home {
+                    items.borrow().clone()
+                } else {
+                    Vec::new()
+                },
+            }),
+            CommandBody::ListProjectAreas { project_id } => Ok(CommandResult::ProjectAreas {
+                project_id: project_id.clone(),
+                areas: if home && project_id.as_str() == fixtures::TRIP {
+                    areas.borrow().clone()
+                } else {
+                    Vec::new()
+                },
+            }),
+            CommandBody::ChangeProjectArea { project_id, change } => {
+                use herder_protocol::ProjectAreaChange as C;
+                let mut all = areas.borrow_mut();
+                match change {
+                    C::Add { name } => all.push(fixtures::area(
+                        &format!("a-{}", name.to_lowercase()),
+                        name,
+                        false,
+                        Vec::new(),
+                    )),
+                    C::Move { area_id, position } => {
+                        let at = all
+                            .iter()
+                            .position(|a| &a.area_id == area_id)
+                            .expect("an area");
+                        let area = all.remove(at);
+                        all.insert(*position as usize, area);
+                    }
+                    C::SetDefault { area_id } => {
+                        for area in all.iter_mut() {
+                            area.default = &area.area_id == area_id;
+                        }
+                    }
+                    C::Archive { area_id } => {
+                        if let Some(area) = all.iter_mut().find(|a| &a.area_id == area_id) {
+                            area.archived = true;
+                        }
+                    }
+                    C::Rename { area_id, name } => {
+                        if let Some(area) = all.iter_mut().find(|a| &a.area_id == area_id) {
+                            area.name = name.clone();
+                        }
+                    }
+                    C::SetLinks { area_id, links } => {
+                        if let Some(area) = all.iter_mut().find(|a| &a.area_id == area_id) {
+                            area.links = links.clone();
+                        }
+                    }
+                    C::Restore { .. } => {}
+                }
+                Ok(CommandResult::ProjectAreas {
+                    project_id: project_id.clone(),
+                    areas: all.clone(),
+                })
             }
-            CommandBody::StartTask {
-                task_id,
-                project_id,
-                ..
-            } => {
-                let mut all = listed.borrow_mut();
+            CommandBody::StartTask { task_id, .. } => {
+                let mut all = items.borrow_mut();
                 let task = all
                     .iter_mut()
                     .find(|t| &t.task.task_id == task_id)
-                    .expect("a listed task");
-                task.state = TaskState::Queued;
-                task.project_id = task.project_id.clone().or_else(|| project_id.clone());
+                    .expect("a listed item");
+                task.state = herder_protocol::TaskState::Queued;
                 Ok(CommandResult::Task { task: task.clone() })
+            }
+            CommandBody::ReplyToTask { entry_id, .. }
+            | CommandBody::PutLedgerEntry {
+                entry_id: Some(entry_id),
+                ..
+            } => {
+                let mut all = ledger.borrow_mut();
+                let entry = all
+                    .iter_mut()
+                    .find(|e| &e.entry_id == entry_id)
+                    .expect("a listed task");
+                if let CommandBody::PutLedgerEntry { entry: spec, .. } = &command {
+                    entry.spec = spec.clone();
+                }
+                Ok(CommandResult::LedgerEntry {
+                    entry: entry.clone(),
+                })
             }
             _ => crate::jobs::fixtures::answer(&command).ok_or_else(|| "unsupported".to_owned()),
         };
-        if matches!(command, CommandBody::StartTask { .. }) {
+        if matches!(
+            command,
+            CommandBody::StartTask { .. }
+                | CommandBody::ReplyToTask { .. }
+                | CommandBody::PutLedgerEntry { .. }
+                | CommandBody::ChangeProjectArea { .. }
+        ) {
             log.borrow_mut().push((host_id, command));
         }
         Box::pin(async move { answer })
@@ -8339,210 +8446,619 @@ pub(crate) fn tasks_window() -> (MainWindow, Sent, Opened) {
         urls.borrow_mut().push(url.to_owned());
     }));
     window.set_ops(Rc::new(FakeOps(Rc::default(), Rc::default())));
-    window.show_machines(&jobs_fleet());
+    window.show_machines(&board_fleet(role));
     window.pick_for_test(crate::lists::Section::Tasks);
     window.root().present();
     (window, sent, opened)
 }
 
-/// The button on Tasks labelled `label` in the row of the task titled `title`.
-fn task_button(window: &MainWindow, title: &str, label: &str) -> gtk::Widget {
-    find_task_button(window, title, label).unwrap_or_else(|| panic!("a {label} button on {title}"))
+pub(crate) fn board_window() -> (MainWindow, Sent, Opened) {
+    board_window_as(herder_protocol::Role::Owner)
 }
 
-fn find_task_button(window: &MainWindow, title: &str, label: &str) -> Option<gtk::Widget> {
-    let mut rows: Vec<adw::ActionRow> = Vec::new();
-    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut rows);
-    let row = rows
+/// Waits for the board to show `title`.
+fn board_shows(window: &MainWindow, title: &str) {
+    until(title, || {
+        settle(Duration::from_millis(10));
+        has(&window.tasks_texts(), title)
+    });
+}
+
+/// The card titled `title`.
+fn board_card(window: &MainWindow, title: &str) -> gtk::Box {
+    let mut boxes: Vec<gtk::Box> = Vec::new();
+    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut boxes);
+    boxes
         .into_iter()
-        .find(|row| {
-            let mut texts = Vec::new();
-            crate::window::collect_labels_for_test(row.upcast_ref(), &mut texts);
-            texts.first().is_some_and(|first| first == title)
+        .find(|b| {
+            b.has_css_class("tasks-card") && {
+                let mut texts = Vec::new();
+                crate::window::collect_labels_for_test(b.upcast_ref(), &mut texts);
+                texts.first().is_some_and(|first| first == title)
+            }
         })
-        .unwrap_or_else(|| panic!("the row of {title}"));
+        .unwrap_or_else(|| panic!("the card {title}"))
+}
+
+fn card_texts(window: &MainWindow, title: &str) -> Vec<String> {
+    let mut texts = Vec::new();
+    crate::window::collect_labels_for_test(board_card(window, title).upcast_ref(), &mut texts);
+    texts
+}
+
+/// Presses the button labelled `label` in `widget`.
+fn press_in(widget: &gtk::Widget, label: &str) {
     let mut buttons: Vec<gtk::Button> = Vec::new();
-    crate::window::find_all_for_test(row.upcast_ref(), &mut buttons);
-    let mut menus: Vec<gtk::MenuButton> = Vec::new();
-    crate::window::find_all_for_test(row.upcast_ref(), &mut menus);
-    menus
+    crate::window::find_all_for_test(widget, &mut buttons);
+    buttons
         .into_iter()
-        .find(|menu| menu.label().as_deref() == Some(label))
-        .map(|menu| menu.upcast())
-        .or_else(|| {
-            buttons
-                .into_iter()
-                .find(|button| button.label().as_deref() == Some(label))
-                .map(|button| button.upcast())
-        })
-}
-
-pub(crate) fn press_task(window: &MainWindow, title: &str, label: &str) {
-    task_button(window, title, label)
-        .downcast::<gtk::Button>()
-        .expect("a button")
+        .find(|b| b.label().as_deref() == Some(label) && b.is_visible())
+        .unwrap_or_else(|| panic!("a {label} button"))
         .emit_clicked();
 }
 
+pub(crate) fn press_on_card(window: &MainWindow, title: &str, label: &str) {
+    press_in(board_card(window, title).upcast_ref(), label);
+}
+
+/// Presses the button labelled `label` on Tasks.
+pub(crate) fn press_tasks_button(window: &MainWindow, label: &str) {
+    press_in(&window.tasks_page_for_test(), label);
+}
+
+/// The heads of the board's columns and lanes, in order.
+fn heads(window: &MainWindow, class: &str) -> Vec<String> {
+    let mut boxes: Vec<gtk::Box> = Vec::new();
+    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut boxes);
+    boxes
+        .into_iter()
+        .filter(|b| b.has_css_class(class))
+        .map(|b| {
+            let mut texts = Vec::new();
+            crate::window::collect_labels_for_test(b.upcast_ref(), &mut texts);
+            texts.join(" ")
+        })
+        .collect()
+}
+
 #[gtk::test]
-fn tasks_lists_both_sections_by_project_with_every_state() {
-    let (window, _, _) = tasks_window();
-    until("the tasks", || {
+fn the_board_puts_each_task_in_its_column() {
+    let (window, _, _) = board_window();
+    board_shows(&window, "Streamed replies lose spaces in Ask");
+    // All projects: no lanes, every column with its count; Needs you's is the red badge.
+    assert_eq!(
+        heads(&window, "tasks-column-head"),
+        [
+            "Needs you 5",
+            "To do 3",
+            "Working 1",
+            "Checking 1",
+            "Done today 1"
+        ]
+    );
+    assert!(heads(&window, "tasks-lane-head").is_empty());
+    let texts = window.tasks_texts();
+    assert!(has(&texts, "1 working"), "{texts:?}");
+    assert!(has(&texts, "Show 1 more · All done"), "{texts:?}");
+    // Dropped, and the to-do a task completes, show nowhere.
+    assert!(!has(&texts, "An idea dropped"));
+    assert!(!has(&texts, "Ask's replies run words together"));
+    // A card says project · area, live work, checks, PR and its tracker.
+    assert_eq!(
+        card_texts(&window, "Streamed replies lose spaces in Ask"),
+        [
+            "Streamed replies lose spaces in Ask",
+            "trip-planner · Bugs",
+            "Checker at work",
+            "3/4",
+            "#3410",
+            "B"
+        ]
+    );
+    assert_eq!(
+        card_texts(&window, "Review AI assistant replies"),
+        [
+            "Review AI assistant replies",
+            "trip-planner · Support",
+            "B",
+            "New from Basecamp",
+            "Start"
+        ]
+    );
+    // A task with neither area nor session belongs to no project.
+    assert!(has(
+        &card_texts(&window, "Rename the staging bucket"),
+        "No project"
+    ));
+    // Done before today shows once asked for.
+    press_in(&window.tasks_page_for_test(), "Show 1 more · All done");
+    board_shows(&window, "Notes to the agent arrive in order");
+}
+
+#[gtk::test]
+fn a_needs_you_card_says_the_ask_with_one_button() {
+    let (window, _, opened) = board_window();
+    board_shows(&window, "Hotel card spacing on phones");
+    assert_eq!(
+        card_texts(&window, "Hotel card spacing on phones"),
+        [
+            "Hotel card spacing on phones",
+            "Checks failed twice · padding 12 pt, spec 16 pt",
+            "trip-planner · Design",
+            "2/3",
+            "Review"
+        ]
+    );
+    // The failed checks' glyph is the only red one.
+    let mut glyphs: Vec<gtk::Image> = Vec::new();
+    crate::window::find_all_for_test(
+        board_card(&window, "Hotel card spacing on phones").upcast_ref(),
+        &mut glyphs,
+    );
+    assert!(glyphs[0].has_css_class("danger"));
+    let mut glyphs: Vec<gtk::Image> = Vec::new();
+    crate::window::find_all_for_test(
+        board_card(&window, "Upsell quiz experiment").upcast_ref(),
+        &mut glyphs,
+    );
+    assert!(!glyphs[0].has_css_class("danger"));
+    assert!(has(
+        &card_texts(&window, "Upsell quiz experiment"),
+        "Asks: direct offer first, or the timing quiz?"
+    ));
+    assert!(has(
+        &card_texts(&window, "Tracker runs only on a project's opt-in"),
+        "Checks passed 6 of 6 · ready to merge"
+    ));
+    // Merge opens the task's page and its PR.
+    press_on_card(&window, "Tracker runs only on a project's opt-in", "Merge");
+    assert_eq!(
+        opened.borrow().last().map(String::as_str),
+        Some("https://github.com/herder-sh/herder/pull/1573")
+    );
+    assert!(window.tasks_for_test().opened().is_some());
+}
+
+#[gtk::test]
+fn one_project_has_lanes_by_area_and_an_area_chip_filters_them() {
+    let (window, _, _) = board_window();
+    board_shows(&window, "Streamed replies lose spaces in Ask");
+    window
+        .tasks_for_test()
+        .filter(Some(herder_protocol::ProjectId::new(
+            crate::task_board::fixtures::TRIP,
+        )));
+    until("the areas", || {
         settle(Duration::from_millis(10));
-        has(&window.tasks_texts(), "Fix the login redirect")
+        heads(&window, "tasks-lane-head").len() == 5
+    });
+    assert_eq!(
+        heads(&window, "tasks-lane-head"),
+        ["Support 2", "Design 2", "Bugs 2", "Features 2", "Growth 1"]
+    );
+    // Inside an area's lane a card names neither its project nor its area.
+    assert_eq!(
+        card_texts(&window, "Map pins vanish after zooming out"),
+        ["Map pins vanish after zooming out", "Working", "0/2"]
+    );
+    // The area bar: All areas and each area with its count, then + Area and Manage areas.
+    let mut chips: Vec<gtk::ToggleButton> = Vec::new();
+    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut chips);
+    let chips: Vec<gtk::ToggleButton> = chips
+        .into_iter()
+        .filter(|c| c.has_css_class("tasks-chip"))
+        .collect();
+    let words: Vec<String> = chips
+        .iter()
+        .map(|c| {
+            let mut texts = Vec::new();
+            crate::window::collect_labels_for_test(c.upcast_ref(), &mut texts);
+            texts.join(" ")
+        })
+        .collect();
+    assert_eq!(
+        words,
+        [
+            "All areas 9",
+            "Support 2",
+            "Design 2",
+            "Bugs 2",
+            "Features 2",
+            "Growth 1"
+        ]
+    );
+    assert!(has(&window.tasks_texts(), "Manage areas"));
+    chips[2].set_active(true);
+    until("Design only", || {
+        settle(Duration::from_millis(10));
+        heads(&window, "tasks-lane-head") == ["Design 2"]
     });
     let texts = window.tasks_texts();
-    let at = |wanted: &str| {
-        texts
-            .iter()
-            .position(|t| t == wanted)
-            .unwrap_or_else(|| panic!("{wanted} in {texts:?}"))
-    };
-    // Assigned to me first, its herder project before the unlinked tracker project.
-    assert!(at("Assigned to me") < at("herder"));
-    assert!(at("herder") < at("Fix the login redirect"));
-    assert!(at("Fix the login redirect") < at("Jira · WEB"));
-    assert!(at("Jira · WEB") < at("Cache the avatars"));
-    assert!(at("Cache the avatars") < at("For the agent"));
-    assert!(at("For the agent") < at("Add a dark mode toggle"));
+    assert!(has(&texts, "Search filters on small screens"));
+    assert!(!has(&texts, "Map pins vanish after zooming out"));
+    // No lanes keeps the filter.
+    press_in(&window.tasks_page_for_test(), "No lanes");
+    settle(Duration::from_millis(20));
+    assert!(heads(&window, "tasks-lane-head").is_empty());
+    assert!(!has(
+        &window.tasks_texts(),
+        "Map pins vanish after zooming out"
+    ));
+}
+
+#[gtk::test]
+fn all_projects_have_lanes_by_project() {
+    let (window, _, _) = board_window();
+    board_shows(&window, "Streamed replies lose spaces in Ask");
+    press_in(&window.tasks_page_for_test(), "Lanes");
+    until("the lanes", || {
+        settle(Duration::from_millis(10));
+        !heads(&window, "tasks-lane-head").is_empty()
+    });
+    assert_eq!(
+        heads(&window, "tasks-lane-head"),
+        ["herder 1", "trip-planner 9", "No project 1"]
+    );
+    // Inside a project's lane a card names only its area.
+    assert!(has(
+        &card_texts(&window, "Streamed replies lose spaces in Ask"),
+        "Bugs"
+    ));
+    assert!(!has(
+        &card_texts(&window, "Streamed replies lose spaces in Ask"),
+        "trip-planner"
+    ));
+}
+
+#[gtk::test]
+fn start_starts_a_new_tracker_item() {
+    let (window, sent, _) = board_window();
+    board_shows(&window, "Saved trips sync across devices");
+    press_on_card(&window, "Saved trips sync across devices", "Start");
+    until("it started", || {
+        settle(Duration::from_millis(10));
+        !sent.borrow().is_empty()
+    });
+    assert_eq!(
+        commands(&sent),
+        vec![CommandBody::StartTask {
+            tracker: herder_protocol::Tracker::Jira,
+            task_id: "TRIP-88".to_owned(),
+            project_id: None,
+        }]
+    );
+    // Queued, it is at work and has no Start.
+    until("it queued", || {
+        settle(Duration::from_millis(10));
+        has(
+            &card_texts(&window, "Saved trips sync across devices"),
+            "Waiting to start",
+        )
+    });
+    assert!(!has(
+        &card_texts(&window, "Saved trips sync across devices"),
+        "Start"
+    ));
+}
+
+/// Types `text` into the reply dialog on top and sends it.
+fn reply_with(window: &MainWindow, text: &str) {
+    let dialogs: Vec<adw::AlertDialog> = all_in(window);
+    let dialog = dialogs.last().expect("the reply dialog").clone();
+    assert!(!dialog.is_response_enabled("send"));
+    let typed = dialog
+        .extra_child()
+        .and_downcast::<gtk::TextView>()
+        .expect("its text");
+    typed.buffer().set_text(text);
+    assert!(dialog.is_response_enabled("send"));
+    dialog.emit_by_name::<()>("response", &[&"send"]);
+    dialog.force_close();
+}
+
+#[gtk::test]
+fn the_task_page_shows_the_spec_and_sends_it_back() {
+    let (window, sent, _) = board_window();
+    board_shows(&window, "Streamed replies lose spaces in Ask");
+    let tasks = window.tasks_for_test();
+    board_card(&window, "Streamed replies lose spaces in Ask").grab_focus();
+    tasks.act(
+        &crate::task_board::CardKey::Entry {
+            hub: HostId::new(crate::task_board::fixtures::HUB),
+            entry_id: herder_protocol::LedgerEntryId::new("t-spaces"),
+        },
+        crate::task_board::Action::Review,
+    );
+    let texts = window.tasks_texts();
     for wanted in [
-        "2 assigned to you · 6 for the agent",
-        "Feeds no herder project",
-        "New · WEB · on home-hub",
-        "Running · Website · on home-hub",
-        "Queued · Website · on home-hub",
-        "PR open · Website · on home-hub",
-        "Failed · Website · on home-hub · the run ended without a pull request",
-        "Closed in tracker · Website · on home-hub",
+        "Close · Esc",
+        "Checking",
+        "Spec",
+        "3 of 4 passed",
+        "Words keep their spaces in streamed replies",
+        "Test streaming_keeps_spaces passed",
+        "Checked by a separate agent against the evidence, never by the agent that did the work.",
+        "Linked",
+        "Completes when checks pass",
+        "PR #3410",
+        "Checker · Title of s-checker on devbox",
+        "Timeline",
+        "Task made from your message",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
+    press_in(&window.tasks_page_for_test(), "Send back");
+    reply_with(&window, "The tags still flash on slow networks");
+    until("it went back", || {
+        settle(Duration::from_millis(10));
+        !sent.borrow().is_empty()
+    });
+    assert_eq!(
+        commands(&sent),
+        vec![CommandBody::ReplyToTask {
+            entry_id: herder_protocol::LedgerEntryId::new("t-spaces"),
+            text: "The tags still flash on slow networks".to_owned(),
+            send_back: true,
+        }]
+    );
+    // The arrows move between cards; Esc closes the page.
+    let open = tasks.opened().expect("a page");
+    tasks.press_for_test(gtk::gdk::Key::Left);
+    assert_ne!(tasks.opened(), Some(open));
+    tasks.press_for_test(gtk::gdk::Key::Escape);
+    assert_eq!(tasks.opened(), None);
+    assert!(!has(&window.tasks_texts(), "Close · Esc"));
 }
 
 #[gtk::test]
-fn a_task_links_to_its_session_pull_request_and_page_and_starts_when_not_running() {
-    let (window, _, opened) = tasks_window();
-    until("the tasks", || {
+fn answer_and_the_area_picker_reach_the_agents_task() {
+    let (window, sent, _) = board_window();
+    board_shows(&window, "Upsell quiz experiment");
+    press_on_card(&window, "Upsell quiz experiment", "Answer");
+    reply_with(&window, "The timing quiz first");
+    until("the answer", || {
         settle(Duration::from_millis(10));
-        has(&window.tasks_texts(), "Add a dark mode toggle")
+        !sent.borrow().is_empty()
     });
-    // Start sits on every task but the queued and running ones.
-    for title in [
-        "Fix the login redirect",
-        "Update the pricing table",
-        "Retire the old API keys",
-    ] {
-        task_button(&window, title, "Start");
-    }
-    for title in ["Add a dark mode toggle", "Translate the settings page"] {
-        assert!(
-            find_task_button(&window, title, "Start").is_none(),
-            "{title} has no Start"
-        );
-    }
-    press_task(&window, "Update the pricing table", "Pull request");
     assert_eq!(
-        opened.borrow().last().map(String::as_str),
-        Some("https://github.com/herder-sh/herder/pull/1400")
+        commands(&sent),
+        vec![CommandBody::ReplyToTask {
+            entry_id: herder_protocol::LedgerEntryId::new("t-quiz"),
+            text: "The timing quiz first".to_owned(),
+            send_back: false,
+        }]
     );
-    let mut rows: Vec<adw::ActionRow> = Vec::new();
-    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut rows);
-    rows.iter()
-        .find(|row| {
-            let mut texts = Vec::new();
-            crate::window::collect_labels_for_test(row.upcast_ref(), &mut texts);
-            texts.first().is_some_and(|t| t == "Index the search page")
-        })
-        .expect("the row")
-        .emit_by_name::<()>("activated", &[]);
-    assert_eq!(
-        opened.borrow().last().map(String::as_str),
-        Some("https://acme.atlassian.net/browse/WEB-40")
-    );
-    press_task(&window, "Add a dark mode toggle", "Session");
-    until("the session", || {
-        settle(Duration::from_millis(10));
-        window.shows_session()
-    });
-    assert_eq!(window.section_for_test(), crate::lists::Section::Board);
-}
-
-#[gtk::test]
-fn start_runs_a_task_and_asks_for_the_project_of_an_unlinked_one() {
-    let (window, sent, _) = tasks_window();
-    until("the tasks", || {
-        settle(Duration::from_millis(10));
-        has(&window.tasks_texts(), "Cache the avatars")
-    });
-    press_task(&window, "Fix the login redirect", "Start");
-    until("it queued", || {
-        settle(Duration::from_millis(10));
-        has(&window.tasks_texts(), "Queued · WEB · on home-hub")
-    });
-    // An unlinked task's Start is a menu of the herder projects.
-    let menu = task_button(&window, "Cache the avatars", "Start")
-        .downcast::<gtk::MenuButton>()
-        .expect("a menu");
-    let popover = menu.popover().expect("its projects");
-    let mut entries: Vec<gtk::Button> = Vec::new();
-    crate::window::find_all_for_test(popover.upcast_ref(), &mut entries);
-    entries
-        .iter()
-        .find(|b| b.label().as_deref() == Some("herder"))
-        .expect("the herder project")
-        .emit_clicked();
-    until("both started", || {
+    // The page's area picker moves the task: its spec as listed, in Growth → Design.
+    window
+        .tasks_for_test()
+        .open(Some(crate::task_board::CardKey::Entry {
+            hub: HostId::new(crate::task_board::fixtures::HUB),
+            entry_id: herder_protocol::LedgerEntryId::new("t-quiz"),
+        }));
+    let mut pickers: Vec<gtk::DropDown> = Vec::new();
+    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut pickers);
+    let picker = pickers
+        .into_iter()
+        .find(|p| p.has_css_class("tasks-area-picker"))
+        .expect("the area picker");
+    assert_eq!(picker.selected(), 4);
+    picker.set_selected(1);
+    until("it moved", || {
         settle(Duration::from_millis(10));
         sent.borrow().len() == 2
     });
-    let project = herder_protocol::ProjectId::new(crate::jobs::fixtures::PROJECT);
+    let CommandBody::PutLedgerEntry { entry_id, entry } = &commands(&sent)[1] else {
+        panic!("a put");
+    };
+    assert_eq!(entry_id.as_ref().map(|id| id.as_str()), Some("t-quiz"));
+    assert_eq!(entry.area.as_ref().map(|a| a.as_str()), Some("a-design"));
+    assert_eq!(entry.goal, "Upsell quiz experiment");
+    assert!(entry.checks);
+}
+
+/// Opens trip-planner's Areas sheet from Manage areas.
+fn areas_sheet(window: &MainWindow) -> adw::Dialog {
+    window
+        .tasks_for_test()
+        .filter(Some(herder_protocol::ProjectId::new(
+            crate::task_board::fixtures::TRIP,
+        )));
+    until("the area bar", || {
+        settle(Duration::from_millis(10));
+        has(&window.tasks_texts(), "Manage areas")
+    });
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut buttons);
+    buttons
+        .into_iter()
+        .find(|b| {
+            let mut texts = Vec::new();
+            crate::window::collect_labels_for_test(b.upcast_ref(), &mut texts);
+            texts == ["Manage areas"]
+        })
+        .expect("Manage areas")
+        .emit_clicked();
+    top_dialog(window)
+}
+
+/// The row titled `title` in `widget`.
+fn row_titled(widget: &impl IsA<gtk::Widget>, title: &str) -> adw::ActionRow {
+    let find = || {
+        let mut rows: Vec<adw::ActionRow> = Vec::new();
+        crate::window::find_all_for_test(widget.upcast_ref(), &mut rows);
+        rows.into_iter()
+            .rev()
+            .find(|row| row.title() == title && row.is_mapped())
+    };
+    until(title, || {
+        settle(Duration::from_millis(10));
+        find().is_some()
+    });
+    find().unwrap_or_else(|| panic!("the row {title}"))
+}
+
+#[gtk::test]
+fn an_owner_edits_the_areas() {
+    use herder_protocol::{AreaId, ProjectAreaChange as C};
+    let (window, sent, _) = board_window();
+    board_shows(&window, "Streamed replies lose spaces in Ask");
+    let sheet = areas_sheet(&window);
+    settle(Duration::from_millis(50));
+    let texts = dialog_texts(&sheet);
+    assert!(has(&texts, crate::areas::ABOUT), "{texts:?}");
+    assert!(has(&texts, "Drag to reorder. Lanes follow this order."));
+    // Add area.
+    row_titled(&sheet, "Add area").emit_by_name::<()>("activated", &[]);
+    settle(Duration::from_millis(400));
+    let name = entry(&sheet, "Name");
+    name.set_text("Payments");
+    name.emit_by_name::<()>("entry-activated", &[]);
+    until("added", || {
+        settle(Duration::from_millis(10));
+        sent.borrow().len() == 1
+    });
+    settle(Duration::from_millis(400));
+    // An area's page: the Default switch, a link, Archive.
+    row_titled(&sheet, "Design").emit_by_name::<()>("activated", &[]);
+    settle(Duration::from_millis(400));
+    let texts = dialog_texts(&sheet);
+    assert!(
+        has(&texts, "New items from these go into Design:"),
+        "{texts:?}"
+    );
+    assert!(has(
+        &texts,
+        "New items that match no area go into the default area, Bugs."
+    ));
+    assert!(has(&texts, "Jira label"));
+    let mut switches: Vec<adw::SwitchRow> = Vec::new();
+    crate::window::find_all_for_test(sheet.upcast_ref(), &mut switches);
+    switches.last().expect("Default area").set_active(true);
+    until("the default", || {
+        settle(Duration::from_millis(10));
+        sent.borrow().len() == 2
+    });
+    settle(Duration::from_millis(50));
+    row_titled(&sheet, "Add a list, component or label").emit_by_name::<()>("activated", &[]);
+    settle(Duration::from_millis(400));
+    entry(&sheet, "List id, component or label").set_text("Checkout");
+    press_in(sheet.upcast_ref(), "Add");
+    until("the link", || {
+        settle(Duration::from_millis(10));
+        sent.borrow().len() == 3
+    });
+    settle(Duration::from_millis(400));
+    // Dropping Support on Bugs moves it there.
+    sheet.close();
+    window
+        .tasks_for_test()
+        .manage_areas(false)
+        .expect("the sheet")
+        .reorder(0, 2);
+    until("moved", || {
+        settle(Duration::from_millis(10));
+        sent.borrow().len() == 4
+    });
+    let design = AreaId::new("a-design");
+    let changes: Vec<C> = commands(&sent)
+        .into_iter()
+        .map(|command| match command {
+            CommandBody::ChangeProjectArea { change, project_id } => {
+                assert_eq!(project_id.as_str(), crate::task_board::fixtures::TRIP);
+                change
+            }
+            other => panic!("{other:?}"),
+        })
+        .collect();
     assert_eq!(
-        commands(&sent),
+        changes,
         vec![
-            CommandBody::StartTask {
-                tracker: herder_protocol::Tracker::Jira,
-                task_id: "WEB-12".to_owned(),
-                project_id: None,
+            C::Add {
+                name: "Payments".to_owned()
             },
-            CommandBody::StartTask {
-                tracker: herder_protocol::Tracker::Jira,
-                task_id: "WEB-31".to_owned(),
-                project_id: Some(project),
+            C::SetDefault {
+                area_id: design.clone()
+            },
+            C::SetLinks {
+                area_id: design,
+                links: vec![
+                    herder_protocol::AreaLink::JiraLabel {
+                        name: "ui".to_owned()
+                    },
+                    herder_protocol::AreaLink::BasecampList {
+                        list_id: "Checkout".to_owned()
+                    },
+                ],
+            },
+            C::Move {
+                area_id: AreaId::new("a-support"),
+                position: 2
             },
         ]
     );
-    // A refusal says why, in plain words.
-    press_task(&window, "Retire the old API keys", "Start");
-    until("the refusal", || {
-        settle(Duration::from_millis(10));
-        has(
-            &window.tasks_texts(),
-            "Couldn’t start “Retire the old API keys”. Basecamp task 7004 is already running.",
-        )
-    });
+}
+
+#[gtk::test]
+fn a_member_sees_the_areas_without_edits() {
+    let (window, _, _) = board_window_as(herder_protocol::Role::Member);
+    board_shows(&window, "Streamed replies lose spaces in Ask");
+    let sheet = areas_sheet(&window);
+    settle(Duration::from_millis(50));
+    let texts = dialog_texts(&sheet);
+    assert!(!has(&texts, "Add area"), "{texts:?}");
+    assert!(!has(&texts, "Drag to reorder"));
+    // No + Area in the area bar.
+    assert!(!window.tasks_texts().iter().any(|t| t == "Area"));
+    row_titled(&sheet, "Design").emit_by_name::<()>("activated", &[]);
+    settle(Duration::from_millis(400));
+    let texts = dialog_texts(&sheet);
+    assert!(!has(&texts, "Archive area"), "{texts:?}");
+    assert!(!has(&texts, "Add a list, component or label"));
+    let mut switches: Vec<adw::SwitchRow> = Vec::new();
+    crate::window::find_all_for_test(sheet.upcast_ref(), &mut switches);
+    assert!(switches.is_empty());
+}
+
+#[gtk::test]
+fn tasks_say_when_there_is_no_hub_or_it_is_offline() {
+    let (window, _, _) = board_window();
+    board_shows(&window, "Streamed replies lose spaces in Ask");
+    let mut machines = board_fleet(herder_protocol::Role::Owner);
+    for machine in &mut machines {
+        if crate::hub::is_hub(machine) {
+            machine.connection = herder_client_core::ConnectionState::Disconnected {
+                error: "asleep".to_owned(),
+            };
+        }
+    }
+    window.show_machines(&machines);
+    settle(Duration::from_millis(20));
+    assert!(has(&window.tasks_texts(), "Offline"));
+    machines.retain(|m| !crate::hub::is_hub(m));
+    window.show_machines(&machines);
+    settle(Duration::from_millis(20));
+    assert!(has(&window.tasks_texts(), "Tasks need a hub"));
 }
 
 #[gtk::test]
 fn a_project_counts_its_open_agent_tasks_and_opens_them() {
-    let (window, _, _) = tasks_window();
-    let project = herder_protocol::ProjectId::new(crate::jobs::fixtures::PROJECT);
-    until("the tasks", || {
-        settle(Duration::from_millis(10));
-        has(&window.tasks_texts(), "Fix the login redirect")
-    });
+    let (window, _, _) = board_window();
+    let project = herder_protocol::ProjectId::new(crate::task_board::fixtures::TRIP);
+    board_shows(&window, "Saved trips sync across devices");
     window.pick_for_test(crate::lists::Section::Project(project.clone()));
     let count = window.project_tasks_for_test().expect("the count");
     assert_eq!(count.label().as_deref(), Some("3 agent tasks"));
     count.emit_clicked();
     assert_eq!(window.section_for_test(), crate::lists::Section::Tasks);
-    let texts = window.tasks_texts();
-    assert!(has(&texts, "Only herder’s tasks"), "{texts:?}");
-    assert!(!has(&texts, "Cache the avatars"), "{texts:?}");
-    assert!(has(&texts, "Fix the login redirect"), "{texts:?}");
-    // Tasks from the sidebar shows them all again.
+    until("the lanes", || {
+        settle(Duration::from_millis(10));
+        !heads(&window, "tasks-lane-head").is_empty()
+    });
+    assert!(!has(
+        &window.tasks_texts(),
+        "Tracker runs only on a project's opt-in"
+    ));
+    // Tasks from the sidebar shows every project again.
     window.pick_for_test(crate::lists::Section::Tasks);
-    assert!(has(&window.tasks_texts(), "Cache the avatars"));
-    // Other projects, and other sections, show no count.
-    window.pick_for_test(crate::lists::Section::Board);
-    assert!(window.project_tasks_for_test().is_none());
+    board_shows(&window, "Tracker runs only on a project's opt-in");
 }

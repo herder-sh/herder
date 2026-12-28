@@ -1409,3 +1409,81 @@ image.danger { color: @herder_danger; }
   border-radius: 14px;
   box-shadow: 0 8px 32px alpha(black, 0.3), 0 0 0 1px alpha(black, 0.12);
 }
+
+/* ---- Tasks, as a board (P43.6; the v3 mockup). Flat cards on the window's background, a
+   hairline and no fill or shadow; colour only in a dot or a glyph, and the red count of
+   Needs you. ---- */
+.ds-dot.checking { background-color: @purple_3; }
+image.checking { color: @purple_3; }
+.ds-dot.later { opacity: 0.5; }
+.tasks-area-bar { padding: 0 16px 8px 16px; }
+.tasks-column-head { padding: 0 4px 2px 4px; }
+.tasks-lane-head {
+  border-top: 1px solid @herder_stroke;
+  padding: 10px 4px 2px 4px;
+  margin-top: 6px;
+}
+.tasks-badge {
+  background-color: @destructive_bg_color;
+  color: @destructive_fg_color;
+  border-radius: 8px;
+  min-width: 16px;
+  min-height: 16px;
+  padding: 0 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.tasks-card {
+  background-color: @herder_card;
+  border: 1px solid @herder_stroke;
+  border-radius: 10px;
+  padding: 10px;
+}
+.tasks-card:hover { border-color: alpha(currentColor, 0.25); }
+.tasks-card.selected,
+.tasks-card:focus-visible { border-color: @accent_bg_color; outline: none; }
+.tasks-card-title { font-size: 13px; font-weight: 500; }
+.tasks-meta { font-size: 11px; color: @herder_text_secondary; }
+.tasks-meta-strong { font-size: 12px; color: @herder_text_secondary; }
+.tasks-live { font-size: 11px; }
+.tasks-glyph { -gtk-icon-size: 12px; }
+.tasks-card-footer {
+  border-top: 1px solid @herder_stroke;
+  padding-top: 8px;
+  margin-top: 4px;
+}
+.tasks-tracker {
+  border: 1px solid @herder_stroke;
+  border-radius: 4px;
+  min-width: 14px;
+  min-height: 14px;
+  font-size: 8.5px;
+  font-weight: 600;
+  color: @herder_text_secondary;
+}
+button.tasks-small, menubutton.tasks-small > button {
+  min-height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+button.tasks-chip {
+  font-weight: normal;
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 12px;
+  border: 1px solid @herder_stroke;
+  background: none;
+}
+button.tasks-chip:checked {
+  background-color: @herder_raised;
+  border-color: transparent;
+  font-weight: 500;
+}
+button.tasks-link { font-size: 12px; font-weight: normal; min-height: 24px; padding: 0 6px; }
+.tasks-lanes > button { font-size: 12px; font-weight: normal; min-height: 24px; padding: 0 10px; }
+.tasks-panel {
+  background-color: @window_bg_color;
+  border-left: 1px solid @herder_stroke;
+}
+.tasks-area-picker > button { min-height: 20px; padding: 0 6px; font-size: 12px; font-weight: normal; }
+.tasks-panel button.flat { font-weight: normal; }

@@ -111,7 +111,8 @@ pub fn provider_colour(provider: &str) -> Option<&'static str> {
 
 /// herder's own symbolic icons, for what Adwaita has no icon of: the hub's three connected
 /// nodes, as the Mac's `point.3.filled.connected.trianglepath.dotted`, and Bots' two speech
-/// bubbles, as its `bubble.left.and.bubble.right`; and web artifacts' link, as its `link`.
+/// bubbles, as its `bubble.left.and.bubble.right`; web artifacts' link, as its `link`; and a
+/// pull request and a merge, as Tasks' cards mark them.
 const ICONS: &[(&str, &str)] = &[
     (
         "herder-hub-symbolic",
@@ -124,6 +125,14 @@ const ICONS: &[(&str, &str)] = &[
     (
         "herder-link-symbolic",
         include_str!("icons/herder-link-symbolic.svg"),
+    ),
+    (
+        "herder-pull-request-symbolic",
+        include_str!("icons/herder-pull-request-symbolic.svg"),
+    ),
+    (
+        "herder-merge-symbolic",
+        include_str!("icons/herder-merge-symbolic.svg"),
     ),
 ];
 

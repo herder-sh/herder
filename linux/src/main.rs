@@ -61,6 +61,8 @@ mod answer_dialog;
 #[cfg(target_os = "linux")]
 mod app;
 #[cfg(target_os = "linux")]
+mod areas;
+#[cfg(target_os = "linux")]
 mod artifacts;
 #[cfg(target_os = "linux")]
 mod bots;
@@ -148,6 +150,10 @@ mod skill_picker;
 mod skills;
 #[cfg(target_os = "linux")]
 mod splash;
+#[cfg(target_os = "linux")]
+mod task_board;
+#[cfg(target_os = "linux")]
+mod task_page;
 #[cfg(target_os = "linux")]
 mod tasks;
 #[cfg(target_os = "linux")]

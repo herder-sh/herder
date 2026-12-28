@@ -1,168 +1,43 @@
-//! Tasks (`docs/specs/trackers.md`, "Where people see it"), as the Mac app's `TasksView`: the
-//! Basecamp to-dos and Jira issues of every hub this device is on, in two sections, **Assigned
-//! to me** and **For the agent**, each grouped by herder project with the tracker projects no
-//! herder project takes tasks from last. Each task shows its tracker, title and state, links
-//! to its session and pull request, opens its page, and has **Start** while it is not running;
-//! one of an unlinked tracker project asks which herder project to run it in.
+//! Tasks, as a board (`docs/specs/agent-todos.md`, Decided in P43.5; the approved v3 mockup):
+//! the person's native tasks, which their agent keeps in its ledger, and the Basecamp to-dos
+//! and Jira issues no task took up, in the columns **Needs you**, **To do**, **Working**,
+//! **Checking** and **Done today**. A project switcher (All projects at first), No lanes /
+//! Lanes and search sit in the toolbar; with one project, an area bar of its areas filters the
+//! board, and Lanes gives each area a lane; with all, each project gets one. A card opens its
+//! page in a panel over the board ([`crate::task_page`]); Manage areas opens the project's
+//! areas ([`crate::areas`]). [`crate::task_board`] works out what shows; this draws it.
 //!
-//! Nothing pushes tasks to the apps: the page asks each hub with `list_tasks` when it shows,
-//! on Reload, every 30 seconds while it or a project's list shows, and after a Start.
+//! A native task is the agent's: the person answers it, sends it back from checking, or moves
+//! it to another area, and Starts a tracker item. Nothing pushes tasks to the apps: the page
+//! asks each hub with `list_ledger`, `list_tasks` and `list_project_areas` when it shows, on
+//! Reload, every 30 seconds while it or a project's list shows, and after each change.
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
 use adw::prelude::*;
-use gtk::glib;
+use gtk::{glib, pango};
 use herder_client_core::{ConnectionState, Machine};
 use herder_protocol::{
-    CommandBody, CommandResult, HostId, ProjectId, SessionId, TaskSection, TaskState, Tracker,
-    TrackerTask,
+    AreaId, CommandBody, CommandResult, HostId, LedgerEntry, ProjectArea, ProjectId, Role,
+    SessionId, SessionStatus, TaskSection, TaskState, Tracker, TrackerTask,
 };
 
 use crate::design::{self, Kind, Tone};
 use crate::session_view::Sender;
+pub use crate::task_board::HubTask;
+use crate::task_board::{
+    self, Action, Arrow, Board, COLUMNS, Card, CardKey, Column, HubAreas, HubEntry, LaneOf,
+    SessionFacts, View,
+};
 use crate::trackers::OpenUrl;
 
 /// How often the hubs are asked again while Tasks or a project's list shows.
 pub const POLL: Duration = Duration::from_secs(30);
 
-/// A task as a hub listed it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct HubTask {
-    pub hub: HostId,
-    pub task: TrackerTask,
-}
-
-/// A section's tasks of one herder project, or of one tracker project no herder project takes
-/// tasks from.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Group {
-    /// The herder project's name, or "Basecamp · Website".
-    pub title: String,
-    /// Whether a herder project takes its tasks: Start runs them there.
-    pub linked: bool,
-    pub tasks: Vec<HubTask>,
-}
-
-/// A section of Tasks, its groups in order.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Section {
-    pub section: TaskSection,
-    pub groups: Vec<Group>,
-}
-
-/// A section's heading.
-pub fn section_title(section: TaskSection) -> &'static str {
-    match section {
-        TaskSection::AssignedToMe => "Assigned to me",
-        TaskSection::ForTheAgent => "For the agent",
-    }
-}
-
-/// What a section with no tasks says.
-pub fn section_empty(section: TaskSection) -> &'static str {
-    match section {
-        TaskSection::AssignedToMe => "Nothing is assigned to you",
-        TaskSection::ForTheAgent => "No tasks for the agent",
-    }
-}
-
-/// A state's word, and its dot's tone.
-pub fn state_words(state: TaskState) -> (&'static str, Tone) {
-    match state {
-        TaskState::New => ("New", Tone::Neutral),
-        TaskState::Queued => ("Queued", Tone::Info),
-        TaskState::Running => ("Running", Tone::Success),
-        TaskState::PrOpen => ("PR open", Tone::Success),
-        TaskState::Failed => ("Failed", Tone::Danger),
-        TaskState::ClosedInTracker => ("Closed in tracker", Tone::Neutral),
-    }
-}
-
-/// Whether a task has **Start**: not while its run waits or goes, which the hub refuses.
-pub fn startable(state: TaskState) -> bool {
-    !matches!(state, TaskState::Queued | TaskState::Running)
-}
-
-/// What a task's row says under its title: its state, the tracker project when the group does
-/// not say it, the hub when there are several, and why it failed.
-pub fn task_status(task: &HubTask, hub_name: Option<&str>) -> String {
-    let mut parts = vec![state_words(task.task.state).0.to_owned()];
-    if task.task.project_id.is_some() {
-        parts.push(task.task.tracker_project_name.clone());
-    }
-    if let Some(hub) = hub_name {
-        parts.push(format!("on {hub}"));
-    }
-    if task.task.state == TaskState::Failed
-        && let Some(message) = &task.task.message
-    {
-        parts.push(message.clone());
-    }
-    parts.join(" · ")
-}
-
-/// The sections, Assigned to me first, of `tasks` (of the herder project `only`, when given):
-/// each by herder project in name order, then the tracker projects no herder project takes
-/// tasks from, by name. A task keeps the order its hub listed it in.
-pub fn sections(
-    tasks: &[HubTask],
-    project_name: impl Fn(&ProjectId) -> String,
-    only: Option<&ProjectId>,
-) -> Vec<Section> {
-    [TaskSection::AssignedToMe, TaskSection::ForTheAgent]
-        .into_iter()
-        .map(|section| {
-            // (unlinked, title, key) → tasks
-            let mut groups: Vec<(bool, String, String, Vec<HubTask>)> = Vec::new();
-            for task in tasks.iter().filter(|t| {
-                t.task.section == section
-                    && only.is_none_or(|only| t.task.project_id.as_ref() == Some(only))
-            }) {
-                let (unlinked, title, key) = match &task.task.project_id {
-                    Some(project) => (false, project_name(project), project.to_string()),
-                    None => (
-                        true,
-                        format!(
-                            "{} · {}",
-                            crate::trackers::name(task.task.task.tracker),
-                            task.task.tracker_project_name
-                        ),
-                        format!(
-                            "{}/{}",
-                            task.task.task.tracker.as_str(),
-                            task.task.tracker_project
-                        ),
-                    ),
-                };
-                match groups
-                    .iter_mut()
-                    .find(|(u, _, k, _)| *u == unlinked && *k == key)
-                {
-                    Some((_, _, _, found)) => found.push(task.clone()),
-                    None => groups.push((unlinked, title, key, vec![task.clone()])),
-                }
-            }
-            groups.sort_by(|a, b| {
-                (a.0, a.1.to_lowercase(), &a.2).cmp(&(b.0, b.1.to_lowercase(), &b.2))
-            });
-            Section {
-                section,
-                groups: groups
-                    .into_iter()
-                    .map(|(unlinked, title, _, tasks)| Group {
-                        title,
-                        linked: !unlinked,
-                        tasks,
-                    })
-                    .collect(),
-            }
-        })
-        .collect()
-}
-
-/// How many of the agent's tasks of `project` are open: new, queued or running.
+/// How many of the agent's tracker items of `project` are open: new, queued or running.
 pub fn open_agent_tasks(tasks: &[HubTask], project: &ProjectId) -> usize {
     tasks
         .iter()
@@ -200,8 +75,8 @@ pub fn count_button() -> gtk::Button {
     button
 }
 
-/// Why a Start failed, in plain words: the hub's reason as a sentence after what failed.
-pub fn start_error(title: &str, why: &str) -> String {
+/// Why a command failed, in plain words: the hub's reason as a sentence after what failed.
+pub fn failed(what: &str, why: &str) -> String {
     let why = why.trim();
     let mut chars = why.chars();
     let mut sentence: String = chars
@@ -211,7 +86,12 @@ pub fn start_error(title: &str, why: &str) -> String {
     if !sentence.ends_with(['.', '!', '?']) {
         sentence.push('.');
     }
-    format!("Couldn’t start “{title}”. {sentence}")
+    format!("{what}. {sentence}")
+}
+
+/// Why a Start failed.
+pub fn start_error(title: &str, why: &str) -> String {
+    failed(&format!("Couldn’t start “{title}”"), why)
 }
 
 /// The hubs Tasks asks: those this device is on, connected.
@@ -224,7 +104,14 @@ pub fn hubs(machines: &[Machine]) -> Vec<&Machine> {
         .collect()
 }
 
-/// Every herder project the machines list, once each, by name: where Start may run a task.
+/// Whether this device is on a hub at all, connected or not.
+fn on_a_hub(machines: &[Machine]) -> bool {
+    machines
+        .iter()
+        .any(|m| crate::hub::is_hub(m) && m.role.is_some())
+}
+
+/// Every herder project the machines list, once each, by name.
 pub fn projects(machines: &[Machine]) -> Vec<(ProjectId, String)> {
     let mut projects: Vec<(ProjectId, String)> = Vec::new();
     for project in machines.iter().flat_map(|m| &m.projects) {
@@ -236,8 +123,49 @@ pub fn projects(machines: &[Machine]) -> Vec<(ProjectId, String)> {
     projects
 }
 
+/// A tracker's small mark: its initial in a hairline square.
+pub fn tracker_mark(tracker: Tracker) -> gtk::Label {
+    let mark = gtk::Label::new(Some(match tracker {
+        Tracker::Basecamp => "B",
+        Tracker::Jira => "J",
+    }));
+    mark.add_css_class("tasks-tracker");
+    mark.set_valign(gtk::Align::Center);
+    mark.set_tooltip_text(Some(crate::trackers::name(tracker)));
+    mark
+}
+
 /// Opens a session on a machine.
 pub type OpenSession = Rc<dyn Fn(&HostId, &SessionId)>;
+
+/// What the window knows of a session: its activity and PRs.
+pub type Facts = Rc<dyn Fn(&HostId, &SessionId) -> Option<SessionFacts>>;
+
+/// What was drawn last, to draw again only when it changed.
+#[derive(Clone, Debug, PartialEq)]
+struct Drawn {
+    board: Board,
+    view: View,
+    open: Option<CardKey>,
+    page: Option<Card>,
+    starting: Vec<CardKey>,
+    refusal: Option<String>,
+    errors: Vec<String>,
+    mode: Mode,
+    projects: Vec<(ProjectId, String)>,
+    chips: Vec<(Option<AreaId>, String, usize)>,
+    owner: bool,
+}
+
+/// What the page shows in place of the board.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    NoHub,
+    Offline,
+    Loading,
+    Empty,
+    Board,
+}
 
 #[derive(Default)]
 struct State {
@@ -245,25 +173,42 @@ struct State {
     sender: Option<Sender>,
     open_url: Option<OpenUrl>,
     open_session: Option<OpenSession>,
-    /// Why the last Start was refused, in plain words.
-    refusal: Option<String>,
+    facts: Option<Facts>,
     /// Told when the tasks change, for the projects' counts.
     changed: Option<Rc<dyn Fn()>>,
     /// What each hub last answered, in the machines' order.
-    read: Vec<(HostId, Result<Vec<TrackerTask>, String>)>,
-    /// The herder project the page is filtered to.
-    only: Option<ProjectId>,
-    /// The tasks being started, by hub, tracker and id.
-    starting: Vec<(HostId, Tracker, String)>,
+    ledger: Vec<(HostId, Result<Vec<LedgerEntry>, String>)>,
+    items: Vec<(HostId, Result<Vec<TrackerTask>, String>)>,
+    areas: Vec<HubAreas>,
+    view: View,
+    /// Lanes on or off, per project (`None`: All projects), as last chosen.
+    lanes: HashMap<Option<ProjectId>, bool>,
+    /// The card whose page shows.
+    open: Option<CardKey>,
+    starting: Vec<CardKey>,
+    /// Why the last action was refused, in plain words.
+    refusal: Option<String>,
+    cards: Vec<Card>,
+    drawn: Option<Drawn>,
+    /// Set while the toolbar's widgets are set from the state, not by the person.
+    syncing: bool,
 }
 
-/// The Tasks page. Cheap to clone.
+/// The Tasks board. Cheap to clone.
 // screen: tasks
 #[derive(Clone)]
 pub struct TasksPage {
     root: adw::ToolbarView,
-    status: gtk::Label,
-    column: gtk::Box,
+    counts: gtk::Box,
+    projects: gtk::DropDown,
+    no_lanes: gtk::ToggleButton,
+    lanes: gtk::ToggleButton,
+    search: gtk::SearchEntry,
+    area_bar: gtk::Box,
+    above: gtk::Box,
+    board: gtk::Box,
+    content: gtk::Stack,
+    panel: gtk::Box,
     state: Rc<RefCell<State>>,
 }
 
@@ -277,12 +222,29 @@ impl TasksPage {
     pub fn new() -> Self {
         let title = gtk::Label::builder().label("Tasks").xalign(0.0).build();
         title.add_css_class("page-title");
-        let status = gtk::Label::builder().xalign(0.0).wrap(true).build();
-        status.add_css_class("meta");
+        let counts = gtk::Box::new(gtk::Orientation::Horizontal, 10);
         let titles = gtk::Box::new(gtk::Orientation::Vertical, 0);
         titles.set_valign(gtk::Align::Center);
         titles.append(&title);
-        titles.append(&status);
+        titles.append(&counts);
+        let projects = gtk::DropDown::from_strings(&["All projects"]);
+        projects.set_tooltip_text(Some("Project"));
+        projects.update_property(&[gtk::accessible::Property::Label("Project")]);
+        let no_lanes = gtk::ToggleButton::with_label("No lanes");
+        let lanes = gtk::ToggleButton::with_label("Lanes");
+        lanes.set_group(Some(&no_lanes));
+        no_lanes.set_active(true);
+        let segmented = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        segmented.add_css_class("linked");
+        segmented.add_css_class("tasks-lanes");
+        segmented.set_valign(gtk::Align::Center);
+        segmented.append(&no_lanes);
+        segmented.append(&lanes);
+        let search = gtk::SearchEntry::builder()
+            .placeholder_text("Search")
+            .width_chars(16)
+            .valign(gtk::Align::Center)
+            .build();
         let reload = design::icon_button("view-refresh-symbolic", "Reload");
         let header = adw::HeaderBar::builder()
             .show_title(false)
@@ -290,33 +252,91 @@ impl TasksPage {
             .build();
         header.pack_start(&titles);
         header.pack_end(&reload);
-        let column = gtk::Box::new(gtk::Orientation::Vertical, 18);
-        column.set_margin_top(18);
-        column.set_margin_bottom(24);
-        column.set_margin_start(12);
-        column.set_margin_end(12);
+        header.pack_end(&search);
+        header.pack_end(&segmented);
+        header.pack_end(&projects);
+        let area_bar = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        area_bar.add_css_class("tasks-area-bar");
+        area_bar.set_visible(false);
+        let above = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        above.set_margin_start(16);
+        above.set_margin_end(16);
+        let board = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        board.add_css_class("tasks-board");
+        let column = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        column.append(&above);
+        column.append(&board);
+        let scroller = gtk::ScrolledWindow::builder()
+            .vexpand(true)
+            .hexpand(true)
+            .child(&column)
+            .build();
+        let content = gtk::Stack::new();
+        content.add_named(&scroller, Some("board"));
+        let status = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        content.add_named(&status, Some("status"));
+        let panel = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        panel.add_css_class("tasks-panel");
+        panel.set_halign(gtk::Align::End);
+        panel.set_width_request(560);
+        panel.set_visible(false);
+        let overlay = gtk::Overlay::new();
+        overlay.set_child(Some(&content));
+        overlay.add_overlay(&panel);
         let root = adw::ToolbarView::new();
         root.add_top_bar(&header);
-        root.set_content(Some(
-            &gtk::ScrolledWindow::builder()
-                .hscrollbar_policy(gtk::PolicyType::Never)
-                .vexpand(true)
-                .child(
-                    &adw::Clamp::builder()
-                        .maximum_size(920)
-                        .child(&column)
-                        .build(),
-                )
-                .build(),
-        ));
+        root.add_top_bar(&area_bar);
+        root.set_content(Some(&overlay));
         let page = Self {
             root,
-            status,
-            column,
+            counts,
+            projects,
+            no_lanes,
+            lanes,
+            search,
+            area_bar,
+            above,
+            board,
+            content,
+            panel,
             state: Rc::default(),
         };
+        page.search.set_key_capture_widget(Some(&page.root));
         let reloaded = page.clone();
         reload.connect_clicked(move |_| reloaded.refresh());
+        let picked = page.clone();
+        page.projects.connect_selected_notify(move |dropdown| {
+            if picked.state.borrow().syncing {
+                return;
+            }
+            let at = dropdown.selected() as usize;
+            let project = at
+                .checked_sub(1)
+                .and_then(|at| {
+                    projects_of(&picked.state.borrow().machines)
+                        .get(at)
+                        .cloned()
+                })
+                .map(|(id, _)| id);
+            picked.filter(project);
+        });
+        let laned = page.clone();
+        page.lanes.connect_toggled(move |button| {
+            if laned.state.borrow().syncing {
+                return;
+            }
+            laned.set_lanes(button.is_active());
+        });
+        let searched = page.clone();
+        page.search.connect_search_changed(move |entry| {
+            searched.state.borrow_mut().view.query = entry.text().to_string();
+            searched.redraw();
+        });
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        let keyed = page.clone();
+        keys.connect_key_pressed(move |_, key, _, modifiers| keyed.key(key, modifiers));
+        page.root.add_controller(keys);
         page.redraw();
         page
     }
@@ -331,6 +351,10 @@ impl TasksPage {
 
     pub fn set_open_session(&self, open: OpenSession) {
         self.state.borrow_mut().open_session = Some(open);
+    }
+
+    pub fn set_facts(&self, facts: Facts) {
+        self.state.borrow_mut().facts = Some(facts);
     }
 
     #[cfg(test)]
@@ -351,38 +375,60 @@ impl TasksPage {
         self.state.borrow_mut().machines = machines.to_vec();
         let now: Vec<HostId> = hubs(machines).iter().map(|m| m.host_id.clone()).collect();
         if before != now {
-            self.state
-                .borrow_mut()
-                .read
-                .retain(|(hub, _)| now.contains(hub));
-            self.redraw();
+            let mut state = self.state.borrow_mut();
+            state.ledger.retain(|(hub, _)| now.contains(hub));
+            state.items.retain(|(hub, _)| now.contains(hub));
+            state.areas.retain(|list| now.contains(&list.hub));
         }
+        self.redraw();
         before != now
     }
 
-    /// Filters the page to the herder project `only`, or shows every task.
+    /// The sessions changed: their activity shows on the cards.
+    pub fn sessions_changed(&self) {
+        if self.root.is_mapped() {
+            self.redraw();
+        }
+    }
+
+    /// Shows the project `only`, or every project.
     pub fn filter(&self, only: Option<ProjectId>) {
-        self.state.borrow_mut().only = only;
+        {
+            let mut state = self.state.borrow_mut();
+            let lanes = state.lanes.get(&only).copied().unwrap_or(only.is_some());
+            state.view.project = only;
+            state.view.area = None;
+            state.view.lanes = lanes;
+        }
+        self.redraw();
+        self.ask_areas();
+    }
+
+    fn set_lanes(&self, lanes: bool) {
+        {
+            let mut state = self.state.borrow_mut();
+            let project = state.view.project.clone();
+            state.lanes.insert(project, lanes);
+            state.view.lanes = lanes;
+        }
         self.redraw();
     }
 
-    /// Every task the hubs last listed.
+    /// Shows only `area` of the shown project, or all its areas.
+    pub fn pick_area(&self, area: Option<AreaId>) {
+        self.state.borrow_mut().view.area = area;
+        self.redraw();
+    }
+
+    /// Every tracker item the hubs last listed.
     pub fn tasks(&self) -> Vec<HubTask> {
-        self.state
-            .borrow()
-            .read
-            .iter()
-            .filter_map(|(hub, read)| read.as_ref().ok().map(|tasks| (hub, tasks)))
-            .flat_map(|(hub, tasks)| {
-                tasks.iter().map(|task| HubTask {
-                    hub: hub.clone(),
-                    task: task.clone(),
-                })
-            })
+        listed(&self.state.borrow().items)
+            .into_iter()
+            .map(|(hub, task)| HubTask { hub, task })
             .collect()
     }
 
-    /// Asks each hub for its tasks.
+    /// Asks each hub for its native tasks, its tracker items and the projects' areas.
     pub fn refresh(&self) {
         let (sender, hubs): (Option<Sender>, Vec<HostId>) = {
             let state = self.state.borrow();
@@ -398,6 +444,19 @@ impl TasksPage {
             return;
         };
         for hub in hubs {
+            let ledger = sender(hub.clone(), CommandBody::ListLedger);
+            let page = self.clone();
+            let from = hub.clone();
+            glib::spawn_future_local(async move {
+                let read = match ledger.await {
+                    Ok(CommandResult::Ledger { entries }) => Ok(entries),
+                    Ok(_) => Err("the hub did not list its tasks".to_owned()),
+                    // A hub too old for native tasks has none.
+                    Err(why) if why == crate::app::NEWER_HERDER => Ok(Vec::new()),
+                    Err(why) => Err(why),
+                };
+                page.took(from, |state| &mut state.ledger, read);
+            });
             let reply = sender(hub.clone(), CommandBody::ListTasks);
             let page = self.clone();
             glib::spawn_future_local(async move {
@@ -408,13 +467,76 @@ impl TasksPage {
                     Err(why) if why == crate::app::NEWER_HERDER => Ok(Vec::new()),
                     Err(why) => Err(why),
                 };
-                page.took(hub, read);
+                page.took(hub, |state| &mut state.items, read);
             });
+        }
+        self.ask_areas();
+    }
+
+    /// Asks each hub for every project's areas.
+    fn ask_areas(&self) {
+        let (sender, hubs, projects) = {
+            let state = self.state.borrow();
+            (
+                state.sender.clone(),
+                hubs(&state.machines)
+                    .iter()
+                    .map(|m| m.host_id.clone())
+                    .collect::<Vec<_>>(),
+                projects(&state.machines),
+            )
+        };
+        let Some(sender) = sender else {
+            return;
+        };
+        for hub in hubs {
+            for (project, _) in &projects {
+                let reply = sender(
+                    hub.clone(),
+                    CommandBody::ListProjectAreas {
+                        project_id: project.clone(),
+                    },
+                );
+                let (page, hub) = (self.clone(), hub.clone());
+                glib::spawn_future_local(async move {
+                    // A hub too old for areas, or one that failed, keeps what it listed.
+                    if let Ok(CommandResult::ProjectAreas { project_id, areas }) = reply.await {
+                        page.took_areas(hub, project_id, areas);
+                    }
+                });
+            }
         }
     }
 
-    /// Takes what `hub` answered; a failure to ask again keeps what it listed before.
-    fn took(&self, hub: HostId, read: Result<Vec<TrackerTask>, String>) {
+    fn took_areas(&self, hub: HostId, project: ProjectId, areas: Vec<ProjectArea>) {
+        {
+            let mut state = self.state.borrow_mut();
+            let list = HubAreas {
+                hub: hub.clone(),
+                project: project.clone(),
+                areas,
+            };
+            match state
+                .areas
+                .iter_mut()
+                .find(|l| l.hub == hub && l.project == project)
+            {
+                Some(old) if *old == list => return,
+                Some(old) => *old = list,
+                None => state.areas.push(list),
+            }
+        }
+        self.redraw();
+    }
+
+    /// Takes what `hub` answered into the list `list` picks; a failure to ask again keeps what
+    /// it listed before.
+    fn took<T: PartialEq>(
+        &self,
+        hub: HostId,
+        list: impl Fn(&mut State) -> &mut Vec<(HostId, Result<T, String>)>,
+        read: Result<T, String>,
+    ) {
         let changed = {
             let mut state = self.state.borrow_mut();
             let order: Vec<HostId> = hubs(&state.machines)
@@ -424,7 +546,8 @@ impl TasksPage {
             if !order.contains(&hub) {
                 return;
             }
-            match state.read.iter_mut().find(|(h, _)| *h == hub) {
+            let list = list(&mut state);
+            match list.iter_mut().find(|(h, _)| *h == hub) {
                 Some((_, Ok(_))) if read.is_err() => false,
                 Some((_, old)) if *old == read => false,
                 Some((_, old)) => {
@@ -432,10 +555,8 @@ impl TasksPage {
                     true
                 }
                 None => {
-                    state.read.push((hub, read));
-                    state
-                        .read
-                        .sort_by_key(|(h, _)| order.iter().position(|o| o == h));
+                    list.push((hub, read));
+                    list.sort_by_key(|(h, _)| order.iter().position(|o| o == h));
                     true
                 }
             }
@@ -464,28 +585,127 @@ impl TasksPage {
         }
     }
 
-    /// Starts `task`, in `project` when its tracker project feeds none; a refusal shows over
-    /// the tasks in plain words. The tasks are asked for again after.
-    fn start(&self, task: &HubTask, project: Option<ProjectId>) {
+    fn open_session(&self, host: &HostId, session: &SessionId) {
+        let open = self.state.borrow().open_session.clone();
+        if let Some(open) = open {
+            open(host, session);
+        }
+    }
+
+    /// Opens `key`'s page over the board.
+    pub fn open(&self, key: Option<CardKey>) {
+        self.state.borrow_mut().open = key;
+        self.redraw();
+    }
+
+    /// The card whose page shows.
+    pub fn opened(&self) -> Option<CardKey> {
+        self.state.borrow().open.clone()
+    }
+
+    /// Presses `key` on the page, as the keyboard does.
+    #[cfg(test)]
+    pub fn press_for_test(&self, key: gtk::gdk::Key) {
+        self.key(key, gtk::gdk::ModifierType::empty());
+    }
+
+    fn key(&self, key: gtk::gdk::Key, modifiers: gtk::gdk::ModifierType) -> glib::Propagation {
+        use gtk::gdk::Key;
+        if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK) && key == Key::f {
+            self.search.grab_focus();
+            return glib::Propagation::Stop;
+        }
+        let Some(open) = self.opened() else {
+            return glib::Propagation::Proceed;
+        };
+        // Arrows in a text field or a pop-up move in it, not between cards.
+        let typing = self
+            .root
+            .root()
+            .and_then(|root| root.focus())
+            .is_some_and(|focus| {
+                focus.is::<gtk::Text>() || focus.ancestor(gtk::DropDown::static_type()).is_some()
+            });
+        let arrow = match key {
+            Key::Escape => {
+                self.open(None);
+                return glib::Propagation::Stop;
+            }
+            Key::Up if !typing => Arrow::Up,
+            Key::Down if !typing => Arrow::Down,
+            Key::Left if !typing => Arrow::Left,
+            Key::Right if !typing => Arrow::Right,
+            _ => return glib::Propagation::Proceed,
+        };
+        self.step(&open, arrow);
+        glib::Propagation::Stop
+    }
+
+    /// Moves the open page to the next card that way.
+    pub fn step(&self, from: &CardKey, arrow: Arrow) {
+        let next = {
+            let state = self.state.borrow();
+            state.drawn.as_ref().and_then(|drawn| {
+                task_board::step(&task_board::columns_in_order(&drawn.board), from, arrow)
+            })
+        };
+        if let Some(next) = next {
+            self.open(Some(next));
+        }
+    }
+
+    /// Sends `command` to `hub`; a refusal shows over the board, saying what failed.
+    fn send(
+        &self,
+        hub: HostId,
+        command: CommandBody,
+        what: String,
+        done: impl FnOnce(&Self, CommandResult) + 'static,
+    ) {
         let Some(sender) = self.state.borrow().sender.clone() else {
             return;
         };
-        let key = (
-            task.hub.clone(),
-            task.task.task.tracker,
-            task.task.task.task_id.clone(),
-        );
+        let reply = sender(hub, command);
+        let page = self.clone();
+        glib::spawn_future_local(async move {
+            match reply.await {
+                Ok(result) => {
+                    page.state.borrow_mut().refusal = None;
+                    done(&page, result);
+                }
+                Err(why) => page.state.borrow_mut().refusal = Some(failed(&what, &why)),
+            }
+            page.redraw();
+            page.refresh();
+        });
+    }
+
+    /// Starts the tracker item `key`, in `project` when it feeds none.
+    fn start(&self, key: &CardKey, project: Option<ProjectId>) {
+        let CardKey::Item {
+            hub,
+            tracker,
+            task_id,
+        } = key
+        else {
+            return;
+        };
+        let title = self.card(key).map(|c| c.title).unwrap_or_default();
         self.state.borrow_mut().starting.push(key.clone());
         self.redraw();
+        let key = key.clone();
+        let Some(sender) = self.state.borrow().sender.clone() else {
+            return;
+        };
         let reply = sender(
-            task.hub.clone(),
+            hub.clone(),
             CommandBody::StartTask {
-                tracker: task.task.task.tracker,
-                task_id: task.task.task.task_id.clone(),
+                tracker: *tracker,
+                task_id: task_id.clone(),
                 project_id: project,
             },
         );
-        let (page, title) = (self.clone(), task.task.title.clone());
+        let page = self.clone();
         glib::spawn_future_local(async move {
             let answer = reply.await;
             {
@@ -493,230 +713,736 @@ impl TasksPage {
                 state.starting.retain(|k| *k != key);
                 state.refusal = answer.as_ref().err().map(|why| start_error(&title, why));
             }
-            match answer {
-                Ok(CommandResult::Task { task }) => {
-                    {
-                        let mut state = page.state.borrow_mut();
-                        if let Some((_, Ok(tasks))) =
-                            state.read.iter_mut().find(|(h, _)| *h == key.0)
-                            && let Some(old) = tasks
-                                .iter_mut()
-                                .find(|t| t.task.tracker == key.1 && t.task.task_id == key.2)
-                        {
-                            *old = task;
-                        }
-                    }
-                    page.redraw();
-                }
-                _ => page.redraw(),
-            }
+            page.redraw();
             page.refresh();
         });
     }
 
-    fn redraw(&self) {
-        while let Some(child) = self.column.first_child() {
-            self.column.remove(&child);
-        }
-        let (machines, read, only, starting, refusal) = {
-            let state = self.state.borrow();
+    /// Asks for a reply to the task `key`, and sends it: an answer, or why it goes back.
+    fn reply(&self, key: &CardKey, send_back: bool) {
+        let CardKey::Entry { hub, entry_id } = key else {
+            return;
+        };
+        let card = self.card(key);
+        let (heading, body, label) = if send_back {
             (
-                state.machines.clone(),
-                state.read.clone(),
-                state.only.clone(),
-                state.starting.clone(),
-                state.refusal.clone(),
+                "Send back",
+                "Tell the agent what is wrong. The task goes back to Working, and its checks run again once it is done.",
+                "Send back",
             )
-        };
-        let hubs = hubs(&machines);
-        let several = hubs.len() > 1;
-        let hub_name = |id: &HostId| {
-            hubs.iter()
-                .find(|m| &m.host_id == id)
-                .map_or_else(|| id.to_string(), |m| m.name.clone())
-        };
-        let projects = projects(&machines);
-        let project_name = |id: &ProjectId| {
-            projects
-                .iter()
-                .find(|(p, _)| p == id)
-                .map_or_else(|| id.to_string(), |(_, name)| name.clone())
-        };
-        let tasks = self.tasks();
-        let shown = sections(&tasks, project_name, only.as_ref());
-        let count = |section: TaskSection| {
-            shown
-                .iter()
-                .filter(|s| s.section == section)
-                .flat_map(|s| &s.groups)
-                .map(|g| g.tasks.len())
-                .sum::<usize>()
-        };
-        self.status.set_label(&if hubs.is_empty() {
-            String::new()
         } else {
-            format!(
-                "{} assigned to you · {} for the agent",
-                count(TaskSection::AssignedToMe),
-                count(TaskSection::ForTheAgent)
+            (
+                "Answer",
+                card.as_ref()
+                    .and_then(|c| c.ask.as_ref())
+                    .map_or("", |a| a.text.as_str()),
+                "Send",
             )
+        };
+        let dialog = adw::AlertDialog::new(Some(heading), Some(body));
+        dialog.add_response("cancel", "Cancel");
+        dialog.add_response("send", label);
+        dialog.set_response_appearance("send", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("send"));
+        dialog.set_close_response("cancel");
+        dialog.set_response_enabled("send", false);
+        let text = gtk::TextView::builder()
+            .wrap_mode(gtk::WrapMode::WordChar)
+            .accepts_tab(false)
+            .height_request(80)
+            .top_margin(8)
+            .bottom_margin(8)
+            .left_margin(8)
+            .right_margin(8)
+            .build();
+        text.add_css_class("card");
+        text.update_property(&[gtk::accessible::Property::Label(if send_back {
+            "Why it goes back"
+        } else {
+            "Your answer"
+        })]);
+        let enabling = dialog.clone();
+        text.buffer().connect_changed(move |buffer| {
+            let typed = buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+            enabling.set_response_enabled("send", !typed.trim().is_empty());
         });
-        if hubs.is_empty() {
-            self.column.append(
-                &adw::StatusPage::builder()
-                    .icon_name("checkbox-checked-symbolic")
-                    .title("Tasks need a hub")
-                    .description(
-                        "Basecamp to-dos and Jira issues come through a hub with the \
-                         integrations on.",
-                    )
-                    .build(),
+        dialog.set_extra_child(Some(&text));
+        let (page, hub, entry_id) = (self.clone(), hub.clone(), entry_id.clone());
+        let title = card.map(|c| c.title).unwrap_or_default();
+        dialog.connect_response(None, move |_, response| {
+            if response != "send" {
+                return;
+            }
+            let buffer = text.buffer();
+            let typed = buffer
+                .text(&buffer.start_iter(), &buffer.end_iter(), false)
+                .trim()
+                .to_owned();
+            if typed.is_empty() {
+                return;
+            }
+            let what = if send_back {
+                format!("Couldn’t send “{title}” back")
+            } else {
+                format!("Couldn’t answer “{title}”")
+            };
+            page.send(
+                hub.clone(),
+                CommandBody::ReplyToTask {
+                    entry_id: entry_id.clone(),
+                    text: typed,
+                    send_back,
+                },
+                what,
+                |_, _| {},
             );
+        });
+        dialog.present(Some(&self.root));
+    }
+
+    /// Moves the native task `key` to `area`: its spec as the hub has it now, with that area.
+    fn set_area(&self, key: &CardKey, area: AreaId) {
+        let CardKey::Entry { hub, entry_id } = key else {
+            return;
+        };
+        let Some(sender) = self.state.borrow().sender.clone() else {
+            return;
+        };
+        let title = self.card(key).map(|c| c.title).unwrap_or_default();
+        // Read afresh, so a change the agent just made is not put back.
+        let listed = sender(hub.clone(), CommandBody::ListLedger);
+        let (page, hub, entry_id) = (self.clone(), hub.clone(), entry_id.clone());
+        glib::spawn_future_local(async move {
+            let what = format!("Couldn’t move “{title}”");
+            let entry = match listed.await {
+                Ok(CommandResult::Ledger { entries }) => {
+                    entries.into_iter().find(|e| e.entry_id == entry_id)
+                }
+                Ok(_) => None,
+                Err(why) => {
+                    page.state.borrow_mut().refusal = Some(failed(&what, &why));
+                    page.redraw();
+                    return;
+                }
+            };
+            let Some(entry) = entry else {
+                page.state.borrow_mut().refusal =
+                    Some(failed(&what, "the task is no longer in your agent's list"));
+                page.redraw();
+                return;
+            };
+            let mut spec = entry.spec;
+            spec.area = Some(area);
+            spec.tasks = true;
+            spec.checks = true;
+            page.send(
+                hub,
+                CommandBody::PutLedgerEntry {
+                    entry_id: Some(entry_id),
+                    entry: spec,
+                },
+                what,
+                |_, _| {},
+            );
+        });
+    }
+
+    /// Opens the shown project's areas; with `add`, at its Add area page.
+    pub fn manage_areas(&self, add: bool) -> Option<crate::areas::AreasSheet> {
+        let (hub, project, name, owner, areas, counts, sender) = {
+            let state = self.state.borrow();
+            let project = state.view.project.clone()?;
+            let (hub, owner) = areas_hub(&state.machines, &state.areas, &project)?;
+            let areas = state
+                .areas
+                .iter()
+                .find(|l| l.hub == hub && l.project == project)
+                .map(|l| l.areas.clone())
+                .unwrap_or_default();
+            let live: Vec<&ProjectArea> = areas.iter().filter(|a| !a.archived).collect();
+            let (_, each) =
+                task_board::area_counts(&state.cards, &project, &live, task_board::today());
+            let counts: HashMap<AreaId, usize> =
+                live.iter().map(|a| a.area_id.clone()).zip(each).collect();
+            let name = task_board::project_name(&Some(project.clone()), &projects(&state.machines));
+            (
+                hub,
+                project,
+                name,
+                owner,
+                areas,
+                counts,
+                state.sender.clone()?,
+            )
+        };
+        let page = self.clone();
+        let from = hub.clone();
+        let sheet = crate::areas::AreasSheet::new(
+            hub,
+            project,
+            name,
+            owner,
+            areas,
+            counts,
+            sender,
+            Rc::new(move |project, areas| {
+                page.took_areas(from.clone(), project.clone(), areas);
+                page.refresh();
+            }),
+        );
+        sheet.present(&self.root);
+        if add && owner {
+            sheet.add_area();
+        }
+        Some(sheet)
+    }
+
+    /// The card `key`, as last worked out.
+    fn card(&self, key: &CardKey) -> Option<Card> {
+        self.state
+            .borrow()
+            .cards
+            .iter()
+            .find(|c| &c.key == key)
+            .cloned()
+    }
+
+    fn redraw(&self) {
+        let (drawn, entries, items) = {
+            let mut state = self.state.borrow_mut();
+            let machines = state.machines.clone();
+            let projects = projects(&machines);
+            let entries: Vec<HubEntry> = listed(&state.ledger)
+                .into_iter()
+                .map(|(hub, entry)| HubEntry { hub, entry })
+                .collect();
+            let items: Vec<HubTask> = listed(&state.items)
+                .into_iter()
+                .map(|(hub, task)| HubTask { hub, task })
+                .collect();
+            let facts = state.facts.clone();
+            let no_facts = |_: &HostId, _: &SessionId| None;
+            let facts: &dyn Fn(&HostId, &SessionId) -> Option<SessionFacts> = match &facts {
+                Some(facts) => facts.as_ref(),
+                None => &no_facts,
+            };
+            let today = task_board::today();
+            let cards = task_board::cards(&task_board::Sources {
+                entries: &entries,
+                items: &items,
+                areas: &state.areas,
+                machines: &machines,
+                facts,
+            });
+            // A project gone from the machines shows all of them again.
+            if let Some(project) = &state.view.project
+                && !projects.iter().any(|(id, _)| id == project)
+            {
+                state.view.project = None;
+                state.view.area = None;
+            }
+            let board = task_board::board(&cards, &state.view, &state.areas, &projects, today);
+            let errors: Vec<String> = state
+                .ledger
+                .iter()
+                .filter_map(|(hub, read)| read.as_ref().err().map(|why| (hub, why)))
+                .chain(
+                    state
+                        .items
+                        .iter()
+                        .filter_map(|(hub, read)| read.as_ref().err().map(|why| (hub, why))),
+                )
+                .map(|(hub, why)| {
+                    let name = machines
+                        .iter()
+                        .find(|m| &m.host_id == hub)
+                        .map_or_else(|| hub.to_string(), |m| m.name.clone());
+                    failed(&format!("Couldn’t list the tasks on {name}"), why)
+                })
+                .collect();
+            let mode = if !on_a_hub(&machines) {
+                Mode::NoHub
+            } else if hubs(&machines).is_empty() {
+                Mode::Offline
+            } else if state.ledger.is_empty() && state.items.is_empty() {
+                Mode::Loading
+            } else if cards.is_empty() {
+                Mode::Empty
+            } else {
+                Mode::Board
+            };
+            let (chips, owner) = match &state.view.project {
+                Some(project) => {
+                    let areas = task_board::project_areas(&state.areas, project);
+                    let (all, each) = task_board::area_counts(&cards, project, &areas, today);
+                    let mut chips = vec![(None, "All areas".to_owned(), all)];
+                    chips.extend(
+                        areas
+                            .iter()
+                            .zip(each)
+                            .map(|(a, n)| (Some(a.area_id.clone()), a.name.clone(), n)),
+                    );
+                    let owner =
+                        areas_hub(&machines, &state.areas, project).is_some_and(|(_, owner)| owner);
+                    (chips, owner)
+                }
+                None => (Vec::new(), false),
+            };
+            // A page whose card went away closes.
+            if let Some(open) = &state.open
+                && !cards.iter().any(|c| &c.key == open)
+            {
+                state.open = None;
+            }
+            let page = state
+                .open
+                .as_ref()
+                .and_then(|open| cards.iter().find(|c| &c.key == open).cloned());
+            state.cards = cards;
+            let drawn = Drawn {
+                board,
+                view: state.view.clone(),
+                open: state.open.clone(),
+                page,
+                starting: state.starting.clone(),
+                refusal: state.refusal.clone(),
+                errors,
+                mode,
+                projects,
+                chips,
+                owner,
+            };
+            if state.drawn.as_ref() == Some(&drawn) {
+                return;
+            }
+            state.drawn = Some(drawn.clone());
+            (drawn, entries, items)
+        };
+        self.draw_toolbar(&drawn);
+        self.draw_board(&drawn);
+        self.draw_panel(&drawn, &entries, &items);
+    }
+
+    fn draw_toolbar(&self, drawn: &Drawn) {
+        self.state.borrow_mut().syncing = true;
+        while let Some(child) = self.counts.first_child() {
+            self.counts.remove(&child);
+        }
+        if drawn.mode == Mode::Board {
+            for (dot, words) in task_board::counts_words(&drawn.board.counts) {
+                self.counts.append(&design::status(&words, Tone::Neutral));
+                if let Some(mark) = self.counts.last_child().and_then(|c| c.first_child()) {
+                    mark.remove_css_class("neutral");
+                    mark.add_css_class(dot);
+                }
+            }
+        }
+        let mut names = vec!["All projects".to_owned()];
+        names.extend(drawn.projects.iter().map(|(_, name)| name.clone()));
+        let model = gtk::StringList::new(&names.iter().map(String::as_str).collect::<Vec<_>>());
+        let at = drawn
+            .view
+            .project
+            .as_ref()
+            .and_then(|p| drawn.projects.iter().position(|(id, _)| id == p))
+            .map_or(0, |at| at + 1);
+        let same = self.projects.model().is_some_and(|old| {
+            old.n_items() as usize == names.len()
+                && (0..old.n_items()).all(|i| {
+                    old.item(i)
+                        .and_downcast::<gtk::StringObject>()
+                        .is_some_and(|s| s.string() == names[i as usize])
+                })
+        });
+        if !same {
+            self.projects.set_model(Some(&model));
+        }
+        self.projects.set_selected(u32::try_from(at).unwrap_or(0));
+        self.lanes.set_active(drawn.view.lanes);
+        self.no_lanes.set_active(!drawn.view.lanes);
+        self.state.borrow_mut().syncing = false;
+
+        while let Some(child) = self.area_bar.first_child() {
+            self.area_bar.remove(&child);
+        }
+        self.area_bar
+            .set_visible(drawn.view.project.is_some() && drawn.mode != Mode::NoHub);
+        if drawn.view.project.is_none() {
             return;
         }
-        if let Some(only) = &only {
-            let all = design::button("Show all", Kind::Secondary);
-            let page = self.clone();
-            all.connect_clicked(move |_| page.filter(None));
-            self.column.append(&design::callout(
-                Tone::Info,
-                &format!("Only {}’s tasks", project_name(only)),
-                "",
-                &[all],
-            ));
+        let icon = gtk::Image::from_icon_name("view-list-symbolic");
+        icon.add_css_class("dim-label");
+        icon.set_tooltip_text(Some("Areas"));
+        self.area_bar.append(&icon);
+        let mut first: Option<gtk::ToggleButton> = None;
+        for (id, name, count) in &drawn.chips {
+            let chip = gtk::ToggleButton::new();
+            chip.add_css_class("tasks-chip");
+            let inner = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            inner.append(&gtk::Label::new(Some(name)));
+            let n = gtk::Label::new(Some(&count.to_string()));
+            n.add_css_class("dim-label");
+            n.add_css_class("numeric");
+            inner.append(&n);
+            chip.set_child(Some(&inner));
+            chip.update_property(&[gtk::accessible::Property::Label(name)]);
+            match &first {
+                Some(first) => chip.set_group(Some(first)),
+                None => first = Some(chip.clone()),
+            }
+            chip.set_active(drawn.view.area == *id);
+            let (page, id) = (self.clone(), id.clone());
+            chip.connect_toggled(move |chip| {
+                if chip.is_active() {
+                    page.pick_area(id.clone());
+                }
+            });
+            self.area_bar.append(&chip);
         }
-        if let Some(refusal) = refusal {
+        if drawn.owner {
+            let add = link_button("list-add-symbolic", "Area");
+            add.set_tooltip_text(Some("Add an area"));
+            let page = self.clone();
+            add.connect_clicked(move |_| {
+                page.manage_areas(true);
+            });
+            self.area_bar.append(&add);
+        }
+        let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        spacer.set_hexpand(true);
+        self.area_bar.append(&spacer);
+        let manage = link_button("emblem-system-symbolic", "Manage areas");
+        let page = self.clone();
+        manage.connect_clicked(move |_| {
+            page.manage_areas(false);
+        });
+        self.area_bar.append(&manage);
+    }
+
+    fn draw_board(&self, drawn: &Drawn) {
+        let status_holder = self
+            .content
+            .child_by_name("status")
+            .and_downcast::<gtk::Box>();
+        for holder in [Some(&self.above), Some(&self.board), status_holder.as_ref()]
+            .into_iter()
+            .flatten()
+        {
+            while let Some(child) = holder.first_child() {
+                holder.remove(&child);
+            }
+        }
+        let status = |icon: &str, title: &str, text: &str| {
+            let holder = self
+                .content
+                .child_by_name("status")
+                .and_downcast::<gtk::Box>();
+            if let Some(holder) = holder {
+                while let Some(child) = holder.first_child() {
+                    holder.remove(&child);
+                }
+                holder.append(
+                    &adw::StatusPage::builder()
+                        .icon_name(icon)
+                        .title(title)
+                        .description(text)
+                        .vexpand(true)
+                        .build(),
+                );
+            }
+            self.content.set_visible_child_name("status");
+        };
+        match drawn.mode {
+            Mode::NoHub => {
+                return status(
+                    "checkbox-checked-symbolic",
+                    "Tasks need a hub",
+                    "Your agent’s tasks, and Basecamp to-dos and Jira issues, come through a hub.",
+                );
+            }
+            Mode::Offline => {
+                return status(
+                    "network-offline-symbolic",
+                    "Offline",
+                    "Tasks show again once a hub is connected.",
+                );
+            }
+            Mode::Loading => {
+                let holder = self
+                    .content
+                    .child_by_name("status")
+                    .and_downcast::<gtk::Box>();
+                if let Some(holder) = holder {
+                    while let Some(child) = holder.first_child() {
+                        holder.remove(&child);
+                    }
+                    let spinner = gtk::Spinner::builder()
+                        .spinning(true)
+                        .width_request(32)
+                        .height_request(32)
+                        .vexpand(true)
+                        .halign(gtk::Align::Center)
+                        .valign(gtk::Align::Center)
+                        .build();
+                    spinner.update_property(&[gtk::accessible::Property::Label("Loading tasks")]);
+                    holder.append(&spinner);
+                }
+                self.content.set_visible_child_name("status");
+                return;
+            }
+            Mode::Empty if drawn.errors.is_empty() && drawn.refusal.is_none() => {
+                return status(
+                    "checkbox-checked-symbolic",
+                    "No tasks yet",
+                    "Ask your agent for something: each request becomes a task here.",
+                );
+            }
+            Mode::Empty | Mode::Board => {}
+        }
+        self.content.set_visible_child_name("board");
+        if let Some(refusal) = &drawn.refusal {
             let dismiss = design::button("Dismiss", Kind::Secondary);
             let page = self.clone();
             dismiss.connect_clicked(move |_| {
                 page.state.borrow_mut().refusal = None;
                 page.redraw();
             });
-            self.column
-                .append(&design::callout(Tone::Danger, &refusal, "", &[dismiss]));
+            self.above
+                .append(&design::callout(Tone::Danger, refusal, "", &[dismiss]));
         }
-        for (hub, read) in &read {
-            if let Err(why) = read {
-                let again = design::button("Try again", Kind::Secondary);
-                let page = self.clone();
-                again.connect_clicked(move |_| page.refresh());
-                self.column.append(&design::callout(
-                    Tone::Danger,
-                    &format!("Couldn’t list the tasks on {}", hub_name(hub)),
-                    why,
-                    &[again],
-                ));
+        for error in &drawn.errors {
+            let again = design::button("Try again", Kind::Secondary);
+            let page = self.clone();
+            again.connect_clicked(move |_| page.refresh());
+            self.above
+                .append(&design::callout(Tone::Danger, error, "", &[again]));
+        }
+        let grid = gtk::Grid::builder()
+            .column_spacing(12)
+            .row_spacing(8)
+            .column_homogeneous(true)
+            .margin_start(16)
+            .margin_end(16)
+            .margin_top(8)
+            .margin_bottom(16)
+            .build();
+        for (at, column) in COLUMNS.iter().enumerate() {
+            grid.attach(
+                &column_head(*column, drawn.board.counts[at]),
+                at as i32,
+                0,
+                1,
+                1,
+            );
+        }
+        let mut row = 1;
+        let found: usize = drawn.board.counts.iter().sum();
+        for lane in &drawn.board.lanes {
+            if lane.of != LaneOf::All {
+                grid.attach(&lane_head(&lane.title, lane.count), 0, row, 5, 1);
+                row += 1;
             }
+            for (at, cell) in lane.cells.iter().enumerate() {
+                let stack = gtk::Box::new(gtk::Orientation::Vertical, 8);
+                stack.set_valign(gtk::Align::Start);
+                for card in cell {
+                    stack.append(&self.card_widget(card, drawn, &lane.of));
+                }
+                grid.attach(&stack, at as i32, row, 1, 1);
+            }
+            row += 1;
         }
-        if read.is_empty() {
-            let spinner = gtk::Spinner::builder()
-                .spinning(true)
-                .margin_top(48)
+        if found == 0 {
+            let none = gtk::Label::builder()
+                .label("No tasks match")
+                .margin_top(24)
                 .build();
-            self.column.append(&spinner);
-            return;
+            none.add_css_class("dim-label");
+            grid.attach(&none, 0, row, 5, 1);
+            row += 1;
         }
-        for section in shown {
-            let heading = gtk::Label::builder()
-                .label(section_title(section.section))
-                .xalign(0.0)
-                .build();
-            heading.add_css_class("title-4");
-            self.column.append(&heading);
-            if section.groups.is_empty() {
-                let group = design::group("", None);
-                let empty = adw::ActionRow::builder()
-                    .title(section_empty(section.section))
-                    .build();
-                empty.add_css_class("dim-label");
-                group.add(&empty);
-                self.column.append(&group);
+        let done = Column::Done.index() as i32;
+        if drawn.board.more_done > 0 || drawn.view.all_done {
+            let words = if drawn.view.all_done {
+                "Only today".to_owned()
+            } else {
+                format!("Show {} more · All done", drawn.board.more_done)
+            };
+            let more = gtk::Button::with_label(&words);
+            if let Some(label) = more.child() {
+                label.add_css_class("accent");
             }
-            for group in &section.groups {
-                let box_ = design::group(&group.title, None);
-                if !group.linked {
-                    box_.set_description(Some("Feeds no herder project"));
-                }
-                for task in &group.tasks {
-                    let going = starting.iter().any(|(h, t, id)| {
-                        *h == task.hub
-                            && *t == task.task.task.tracker
-                            && *id == task.task.task.task_id
-                    });
-                    let hub = several.then(|| hub_name(&task.hub));
-                    box_.add(&self.task_row(task, hub.as_deref(), going, &projects));
-                }
-                self.column.append(&box_);
-            }
-        }
-    }
-
-    /// A task's row: its tracker's logo, title and state, its session's and pull request's
-    /// links and Start; the row opens the task's page.
-    fn task_row(
-        &self,
-        task: &HubTask,
-        hub: Option<&str>,
-        going: bool,
-        projects: &[(ProjectId, String)],
-    ) -> adw::ActionRow {
-        let tracker = task.task.task.tracker;
-        let mut suffixes: Vec<gtk::Widget> = Vec::new();
-        if let (Some(host), Some(session)) = (&task.task.host_id, &task.task.session_id) {
-            let open = design::button("Session", Kind::Ghost);
-            open.set_tooltip_text(Some("Open its session in herder"));
-            let (page, host, session) = (self.clone(), host.clone(), session.clone());
-            open.connect_clicked(move |_| {
-                let open = page.state.borrow().open_session.clone();
-                if let Some(open) = open {
-                    open(&host, &session);
-                }
+            more.add_css_class("flat");
+            more.add_css_class("tasks-link");
+            more.set_halign(gtk::Align::Start);
+            let page = self.clone();
+            more.connect_clicked(move |_| {
+                let all = !page.state.borrow().view.all_done;
+                page.state.borrow_mut().view.all_done = all;
+                page.redraw();
             });
-            suffixes.push(open.upcast());
+            grid.attach(&more, done, row, 1, 1);
         }
-        if let Some(url) = &task.task.pr_url {
-            let open = design::button("Pull request", Kind::Ghost);
-            open.set_tooltip_text(Some(url));
-            let (page, url) = (self.clone(), url.clone());
-            open.connect_clicked(move |_| page.open_url(&url));
-            suffixes.push(open.upcast());
-        }
-        if startable(task.task.state) {
-            suffixes.push(self.start_button(task, going, projects));
-        }
-        let (_, tone) = state_words(task.task.state);
-        let row = design::status_row(
-            &task.task.title,
-            &task_status(task, hub),
-            Some(tone),
-            Some(&crate::integrations::logo(
-                Some(crate::trackers::logo(tracker)),
-                28,
-            )),
-            &suffixes,
-            false,
-        );
-        row.set_activatable(true);
-        row.set_tooltip_text(Some(&format!("Open in {}", crate::trackers::name(tracker))));
-        let (page, url) = (self.clone(), task.task.task.url.clone());
-        row.connect_activated(move |_| page.open_url(&url));
-        row
+        self.board.append(&grid);
     }
 
-    /// **Start**: a button for a task whose tracker project feeds a herder project; for one
-    /// that feeds none, a menu of the herder projects to run it in.
+    /// A card: its title, the ask, where it belongs, its live work, how it came in, and a
+    /// footer with its checks, PR, tracker and button.
+    // screen: task-card
+    fn card_widget(&self, card: &Card, drawn: &Drawn, lane: &LaneOf) -> gtk::Widget {
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        body.add_css_class("tasks-card");
+        body.set_focusable(true);
+        body.update_property(&[gtk::accessible::Property::Label(&card.title)]);
+        if drawn.open.as_ref() == Some(&card.key) {
+            body.add_css_class("selected");
+        }
+        body.append(&text(&card.title, &["tasks-card-title"]));
+        if let Some(ask) = &card.ask {
+            let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            let glyph = gtk::Image::from_icon_name(ask.icon);
+            glyph.add_css_class(if ask.failure { "danger" } else { "dim-label" });
+            glyph.set_valign(gtk::Align::Start);
+            glyph.add_css_class("tasks-glyph");
+            line.append(&glyph);
+            line.append(&text(&ask.text, &["tasks-meta-strong"]));
+            body.append(&line);
+        }
+        let place = task_board::where_words(card, &drawn.view, lane, &drawn.projects);
+        if !place.is_empty() {
+            body.append(&text(&place, &["tasks-meta"]));
+        }
+        if let Some(live) = &card.live {
+            let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            let icon = gtk::Image::from_icon_name(if live.checker {
+                "security-high-symbolic"
+            } else {
+                "utilities-terminal-symbolic"
+            });
+            icon.add_css_class(if live.checker { "checking" } else { "info" });
+            icon.add_css_class("tasks-glyph");
+            line.append(&icon);
+            let words = text(&live.text, &["tasks-live"]);
+            words.set_wrap(false);
+            words.set_ellipsize(pango::EllipsizeMode::End);
+            line.append(&words);
+            body.append(&line);
+        }
+        if let (Some(intake), Some(tracker)) = (&card.intake, card.tracker) {
+            let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            line.append(&tracker_mark(tracker));
+            line.append(&text(intake, &["tasks-meta"]));
+            body.append(&line);
+        }
+        if let Some(why) = &card.failed {
+            body.append(&text(&format!("Run failed · {why}"), &["tasks-meta"]));
+        }
+        let footer = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+        footer.add_css_class("tasks-card-footer");
+        if card.checks.total > 0 {
+            let checks = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+            let all = card.checks.passed == card.checks.total;
+            let icon = gtk::Image::from_icon_name(if all {
+                "object-select-symbolic"
+            } else {
+                "security-high-symbolic"
+            });
+            icon.add_css_class(if all { "success" } else { "dim-label" });
+            icon.add_css_class("tasks-glyph");
+            checks.append(&icon);
+            checks.append(&text(
+                &format!("{}/{}", card.checks.passed, card.checks.total),
+                &["tasks-meta", "numeric"],
+            ));
+            checks.set_tooltip_text(Some(&task_board::passed_words(card.checks)));
+            footer.append(&checks);
+        }
+        if let Some(pr) = &card.pr {
+            let mark = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+            let icon = gtk::Image::from_icon_name("herder-pull-request-symbolic");
+            icon.add_css_class("dim-label");
+            icon.add_css_class("tasks-glyph");
+            mark.append(&icon);
+            mark.append(&text(&pr.label(), &["tasks-meta"]));
+            if let Some((dot, word)) = pr.state {
+                let state = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+                state.add_css_class("ds-dot");
+                state.add_css_class(dot);
+                state.set_valign(gtk::Align::Center);
+                mark.append(&state);
+                mark.append(&text(word, &["tasks-meta"]));
+            }
+            footer.append(&mark);
+        }
+        if card.from_message && card.pr.is_none() && card.checks.total == 0 {
+            footer.append(&text("From your message", &["tasks-meta", "dim-label"]));
+        }
+        let spacer = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        spacer.set_hexpand(true);
+        footer.append(&spacer);
+        if let (Some(tracker), None) = (card.tracker, &card.intake) {
+            footer.append(&tracker_mark(tracker));
+        }
+        if card.start {
+            footer.append(&self.start_button(card, drawn));
+        }
+        if let Some(ask) = &card.ask {
+            let act = small_button(ask.action.label());
+            let (page, key, action) = (self.clone(), card.key.clone(), ask.action);
+            act.connect_clicked(move |_| page.act(&key, action));
+            footer.append(&act);
+        }
+        // Only the spacer: nothing to say.
+        if footer.first_child().as_ref() != Some(spacer.upcast_ref())
+            || footer.last_child().as_ref() != Some(spacer.upcast_ref())
+        {
+            body.append(&footer);
+        }
+        let click = gtk::GestureClick::new();
+        let (page, key) = (self.clone(), card.key.clone());
+        // A click on one of its buttons is the button's: the button claims it.
+        click.connect_released(move |_, _, _, _| page.open(Some(key.clone())));
+        body.add_controller(click);
+        let keys = gtk::EventControllerKey::new();
+        let (page, key) = (self.clone(), card.key.clone());
+        keys.connect_key_pressed(move |_, pressed, _, _| {
+            if matches!(
+                pressed,
+                gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter | gtk::gdk::Key::space
+            ) {
+                page.open(Some(key.clone()));
+                return glib::Propagation::Stop;
+            }
+            glib::Propagation::Proceed
+        });
+        body.add_controller(keys);
+        body.upcast()
+    }
+
+    /// A Needs-you card's button.
+    pub fn act(&self, key: &CardKey, action: Action) {
+        match action {
+            Action::Answer => self.reply(key, false),
+            Action::Review => self.open(Some(key.clone())),
+            Action::Merge => {
+                self.open(Some(key.clone()));
+                if let Some(pr) = self.card(key).and_then(|c| c.pr) {
+                    self.open_url(&pr.url);
+                }
+            }
+        }
+    }
+
+    /// **Start**: a button for a tracker item whose project takes its tasks; for one that
+    /// feeds none, a menu of the herder projects to run it in.
     // screen: task-start
-    fn start_button(
-        &self,
-        task: &HubTask,
-        going: bool,
-        projects: &[(ProjectId, String)],
-    ) -> gtk::Widget {
-        if task.task.project_id.is_some() {
-            let start = design::button("Start", Kind::Secondary);
+    fn start_button(&self, card: &Card, drawn: &Drawn) -> gtk::Widget {
+        let going = drawn.starting.contains(&card.key);
+        if card.place.project.is_some() {
+            let start = small_button("Start");
             start.set_sensitive(!going);
-            let (page, task) = (self.clone(), task.clone());
-            start.connect_clicked(move |_| page.start(&task, None));
+            let (page, key) = (self.clone(), card.key.clone());
+            start.connect_clicked(move |_| page.start(&key, None));
             return start.upcast();
         }
         let list = gtk::Box::new(gtk::Orientation::Vertical, 0);
@@ -730,18 +1456,18 @@ impl TasksPage {
         heading.add_css_class("dim-label");
         list.append(&heading);
         let popover = gtk::Popover::new();
-        for (id, name) in projects {
+        for (id, name) in &drawn.projects {
             let entry = design::button(name, Kind::Ghost);
             entry.set_halign(gtk::Align::Fill);
-            let (page, task, id, popover) =
-                (self.clone(), task.clone(), id.clone(), popover.clone());
+            let (page, key, id, popover) =
+                (self.clone(), card.key.clone(), id.clone(), popover.clone());
             entry.connect_clicked(move |_| {
                 popover.popdown();
-                page.start(&task, Some(id.clone()));
+                page.start(&key, Some(id.clone()));
             });
             list.append(&entry);
         }
-        if projects.is_empty() {
+        if drawn.projects.is_empty() {
             list.append(
                 &gtk::Label::builder()
                     .label("No herder projects yet")
@@ -758,339 +1484,258 @@ impl TasksPage {
             .tooltip_text("Pick the herder project to run it in")
             .sensitive(!going)
             .build();
+        menu.add_css_class("tasks-small");
         menu.upcast()
+    }
+
+    fn draw_panel(&self, drawn: &Drawn, entries: &[HubEntry], items: &[HubTask]) {
+        while let Some(child) = self.panel.first_child() {
+            self.panel.remove(&child);
+        }
+        let Some(card) = &drawn.page else {
+            self.panel.set_visible(false);
+            return;
+        };
+        let entry = match &card.key {
+            CardKey::Entry { hub, entry_id } => entries
+                .iter()
+                .find(|e| &e.hub == hub && &e.entry.entry_id == entry_id)
+                .map(|e| &e.entry),
+            CardKey::Item { .. } => None,
+        };
+        let item = match &card.key {
+            CardKey::Item {
+                hub,
+                tracker,
+                task_id,
+            } => items
+                .iter()
+                .find(|t| {
+                    &t.hub == hub
+                        && t.task.task.tracker == *tracker
+                        && &t.task.task.task_id == task_id
+                })
+                .map(|t| &t.task),
+            CardKey::Entry { .. } => None,
+        };
+        let (areas_lists, machines) = {
+            let state = self.state.borrow();
+            (state.areas.clone(), state.machines.clone())
+        };
+        let areas = card
+            .place
+            .project
+            .as_ref()
+            .map(|p| task_board::project_areas(&areas_lists, p))
+            .unwrap_or_default();
+        let session = |id: &SessionId| -> Option<(HostId, String, String)> {
+            machines.iter().find_map(|machine| {
+                machine
+                    .sessions
+                    .iter()
+                    .find(|h| &h.session_id == id)
+                    .map(|head| {
+                        let host = head
+                            .host_id
+                            .clone()
+                            .unwrap_or_else(|| machine.host_id.clone());
+                        let name = head
+                            .title
+                            .clone()
+                            .or_else(|| head.task.clone())
+                            .unwrap_or_else(|| "Session".to_owned());
+                        let state = match head.status {
+                            SessionStatus::Running => "running",
+                            SessionStatus::NeedsYou => "needs you",
+                            SessionStatus::Archived => "archived",
+                            SessionStatus::Error => "stopped on an error",
+                            _ => "idle",
+                        };
+                        let on = machines
+                            .iter()
+                            .find(|m| m.host_id == host)
+                            .map_or_else(String::new, |m| format!(" on {}", m.name));
+                        (host, format!("{name}{on}"), state.to_owned())
+                    })
+            })
+        };
+        let data = crate::task_page::PageData {
+            card,
+            entry,
+            item,
+            project_name: task_board::project_name(&card.place.project, &drawn.projects),
+            areas,
+            session: &session,
+            starting: drawn.starting.contains(&card.key),
+        };
+        let key = card.key.clone();
+        let page = self.clone();
+        let actions = crate::task_page::PageActions {
+            close: {
+                let page = page.clone();
+                Rc::new(move || page.open(None))
+            },
+            open_url: {
+                let page = page.clone();
+                Rc::new(move |url| page.open_url(url))
+            },
+            open_session: {
+                let page = page.clone();
+                Rc::new(move |host, session| page.open_session(host, session))
+            },
+            send_back: {
+                let (page, key) = (page.clone(), key.clone());
+                Rc::new(move || page.reply(&key, true))
+            },
+            answer: {
+                let (page, key) = (page.clone(), key.clone());
+                Rc::new(move || page.reply(&key, false))
+            },
+            set_area: {
+                let (page, key) = (page.clone(), key.clone());
+                Rc::new(move |area| page.set_area(&key, area))
+            },
+            start: {
+                let (page, key) = (page.clone(), key.clone());
+                Rc::new(move || page.start(&key, None))
+            },
+        };
+        self.panel.append(&crate::task_page::task_page(
+            &data,
+            &actions,
+            task_board::today(),
+        ));
+        self.panel.set_visible(true);
     }
 }
 
-#[cfg(test)]
-pub mod fixtures {
-    use herder_protocol::{
-        HostId, ProjectId, SessionId, TaskRef, TaskSection, TaskState, Tracker, TrackerTask,
+/// What every hub listed, in order, of those that answered.
+fn listed<T: Clone>(lists: &[(HostId, Result<Vec<T>, String>)]) -> Vec<(HostId, T)> {
+    lists
+        .iter()
+        .filter_map(|(hub, read)| read.as_ref().ok().map(|list| (hub, list)))
+        .flat_map(|(hub, list)| list.iter().map(|item| (hub.clone(), item.clone())))
+        .collect()
+}
+
+fn projects_of(machines: &[Machine]) -> Vec<(ProjectId, String)> {
+    projects(machines)
+}
+
+/// The hub that keeps `project`'s areas, and whether this device owns it: the first that
+/// lists any, else the first this device owns, else the first.
+fn areas_hub(
+    machines: &[Machine],
+    areas: &[HubAreas],
+    project: &ProjectId,
+) -> Option<(HostId, bool)> {
+    let hubs = hubs(machines);
+    let owner = |hub: &HostId| {
+        hubs.iter()
+            .any(|m| &m.host_id == hub && m.role == Some(Role::Owner))
     };
+    areas
+        .iter()
+        .find(|l| {
+            &l.project == project && !l.areas.is_empty() && hubs.iter().any(|m| m.host_id == l.hub)
+        })
+        .map(|l| l.hub.clone())
+        .or_else(|| {
+            hubs.iter()
+                .find(|m| m.role == Some(Role::Owner))
+                .or(hubs.first())
+                .map(|m| m.host_id.clone())
+        })
+        .map(|hub| {
+            let owner = owner(&hub);
+            (hub, owner)
+        })
+}
 
-    /// A task of the fake trackers.
-    pub fn task(
-        tracker: Tracker,
-        id: &str,
-        title: &str,
-        section: TaskSection,
-        project: Option<&str>,
-        state: TaskState,
-    ) -> TrackerTask {
-        let (tracker_project, tracker_project_name, url) = match tracker {
-            Tracker::Basecamp => (
-                "2085958499",
-                "Website",
-                format!("https://3.basecamp.com/1/buckets/2085958499/todos/{id}"),
-            ),
-            Tracker::Jira => (
-                "WEB",
-                "WEB",
-                format!("https://acme.atlassian.net/browse/{id}"),
-            ),
-        };
-        let ran = !matches!(state, TaskState::New);
-        TrackerTask {
-            task: TaskRef {
-                tracker,
-                task_id: id.to_owned(),
-                url,
-            },
-            title: title.to_owned(),
-            tracker_project: tracker_project.to_owned(),
-            tracker_project_name: tracker_project_name.to_owned(),
-            section,
-            project_id: project.map(ProjectId::new),
-            state,
-            host_id: ran.then(|| HostId::new("devbox")),
-            session_id: (ran && state != TaskState::Queued).then(|| SessionId::new("s-r5")),
-            pr_url: (state == TaskState::PrOpen)
-                .then(|| "https://github.com/herder-sh/herder/pull/1400".to_owned()),
-            message: (state == TaskState::Failed)
-                .then(|| "the run ended without a pull request".to_owned()),
-            entry_id: None,
-            area_id: None,
-        }
+fn text(words: &str, classes: &[&str]) -> gtk::Label {
+    let label = gtk::Label::builder()
+        .label(words)
+        .xalign(0.0)
+        .wrap(true)
+        .wrap_mode(pango::WrapMode::WordChar)
+        .build();
+    for class in classes {
+        label.add_css_class(class);
     }
+    label
+}
 
-    /// The tasks home-hub lists: one in every state, assigned to the person and the agent's,
-    /// linked to `project` or not.
-    pub fn tasks(project: &str) -> Vec<TrackerTask> {
-        use TaskSection::{AssignedToMe, ForTheAgent};
-        use TaskState::*;
-        vec![
-            task(
-                Tracker::Jira,
-                "WEB-12",
-                "Fix the login redirect",
-                AssignedToMe,
-                Some(project),
-                New,
-            ),
-            task(
-                Tracker::Jira,
-                "WEB-31",
-                "Cache the avatars",
-                AssignedToMe,
-                None,
-                PrOpen,
-            ),
-            task(
-                Tracker::Basecamp,
-                "7001",
-                "Add a dark mode toggle",
-                ForTheAgent,
-                Some(project),
-                Running,
-            ),
-            task(
-                Tracker::Basecamp,
-                "7002",
-                "Translate the settings page",
-                ForTheAgent,
-                Some(project),
-                Queued,
-            ),
-            task(
-                Tracker::Basecamp,
-                "7003",
-                "Update the pricing table",
-                ForTheAgent,
-                Some(project),
-                PrOpen,
-            ),
-            task(
-                Tracker::Basecamp,
-                "7004",
-                "Retire the old API keys",
-                ForTheAgent,
-                Some(project),
-                Failed,
-            ),
-            task(
-                Tracker::Basecamp,
-                "7005",
-                "Move the blog to the new host",
-                ForTheAgent,
-                Some(project),
-                ClosedInTracker,
-            ),
-            task(
-                Tracker::Jira,
-                "WEB-40",
-                "Index the search page",
-                ForTheAgent,
-                Some(project),
-                New,
-            ),
-        ]
+fn small_button(label: &str) -> gtk::Button {
+    let button = gtk::Button::with_label(label);
+    button.add_css_class("tasks-small");
+    button.set_valign(gtk::Align::Center);
+    button
+}
+
+/// A quiet action in the accent: an icon and a word.
+fn link_button(icon: &str, words: &str) -> gtk::Button {
+    let button = gtk::Button::new();
+    let inner = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let image = gtk::Image::from_icon_name(icon);
+    image.add_css_class("accent");
+    inner.append(&image);
+    let label = gtk::Label::new(Some(words));
+    label.add_css_class("accent");
+    inner.append(&label);
+    button.set_child(Some(&inner));
+    button.add_css_class("flat");
+    button.add_css_class("tasks-link");
+    button.update_property(&[gtk::accessible::Property::Label(words)]);
+    button
+}
+
+/// A column's head: its dot, title and count; Needs you has a red badge instead.
+fn column_head(column: Column, count: usize) -> gtk::Box {
+    let head = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    head.add_css_class("tasks-column-head");
+    if column != Column::NeedsYou {
+        let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        dot.add_css_class("ds-dot");
+        dot.add_css_class(match column {
+            Column::ToDo => "neutral",
+            Column::Working => "info",
+            Column::Checking => "checking",
+            _ => "success",
+        });
+        dot.set_valign(gtk::Align::Center);
+        head.append(&dot);
     }
+    head.append(&text(column.title(), &["heading"]));
+    let n = gtk::Label::new(Some(&count.to_string()));
+    n.set_valign(gtk::Align::Center);
+    if column == Column::NeedsYou {
+        n.add_css_class("tasks-badge");
+        n.set_visible(count > 0);
+    } else {
+        n.add_css_class("dim-label");
+        n.add_css_class("caption");
+        n.add_css_class("numeric");
+    }
+    head.append(&n);
+    head
+}
+
+/// A lane's head: a hairline, its name and count.
+fn lane_head(title: &str, count: usize) -> gtk::Box {
+    let head = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    head.add_css_class("tasks-lane-head");
+    head.append(&text(title, &["heading"]));
+    let n = gtk::Label::new(Some(&count.to_string()));
+    n.add_css_class("dim-label");
+    n.add_css_class("caption");
+    n.add_css_class("numeric");
+    head.append(&n);
+    head
 }
 
 #[cfg(test)]
 mod tests {
-    use herder_protocol::{HostId, ProjectId, TaskSection, TaskState, Tracker};
-
-    use super::fixtures::task;
     use super::*;
-
-    fn on(hub: &str, task: TrackerTask) -> HubTask {
-        HubTask {
-            hub: HostId::new(hub),
-            task,
-        }
-    }
-
-    fn named(id: &ProjectId) -> String {
-        match id.to_string().as_str() {
-            "p-site" => "Website".to_owned(),
-            "p-app" => "app".to_owned(),
-            other => other.to_owned(),
-        }
-    }
-
-    #[test]
-    fn tasks_are_grouped_by_herder_project_with_unlinked_tracker_projects_last() {
-        use TaskSection::{AssignedToMe, ForTheAgent};
-        let tasks = vec![
-            on(
-                "h",
-                task(
-                    Tracker::Jira,
-                    "WEB-1",
-                    "unlinked",
-                    AssignedToMe,
-                    None,
-                    TaskState::New,
-                ),
-            ),
-            on(
-                "h",
-                task(
-                    Tracker::Jira,
-                    "WEB-2",
-                    "site",
-                    AssignedToMe,
-                    Some("p-site"),
-                    TaskState::New,
-                ),
-            ),
-            on(
-                "h",
-                task(
-                    Tracker::Basecamp,
-                    "3",
-                    "app",
-                    AssignedToMe,
-                    Some("p-app"),
-                    TaskState::New,
-                ),
-            ),
-            on(
-                "h",
-                task(
-                    Tracker::Basecamp,
-                    "4",
-                    "agent",
-                    ForTheAgent,
-                    Some("p-app"),
-                    TaskState::Running,
-                ),
-            ),
-            on(
-                "h",
-                task(
-                    Tracker::Basecamp,
-                    "5",
-                    "app again",
-                    AssignedToMe,
-                    Some("p-app"),
-                    TaskState::New,
-                ),
-            ),
-        ];
-        let shown = sections(&tasks, named, None);
-        assert_eq!(shown.len(), 2);
-        assert_eq!(shown[0].section, AssignedToMe);
-        let groups: Vec<(&str, bool, Vec<&str>)> = shown[0]
-            .groups
-            .iter()
-            .map(|g| {
-                (
-                    g.title.as_str(),
-                    g.linked,
-                    g.tasks.iter().map(|t| t.task.title.as_str()).collect(),
-                )
-            })
-            .collect();
-        assert_eq!(
-            groups,
-            vec![
-                ("app", true, vec!["app", "app again"]),
-                ("Website", true, vec!["site"]),
-                ("Jira · WEB", false, vec!["unlinked"]),
-            ]
-        );
-        assert_eq!(shown[1].section, ForTheAgent);
-        assert_eq!(shown[1].groups.len(), 1);
-        assert_eq!(shown[1].groups[0].tasks[0].task.title, "agent");
-    }
-
-    #[test]
-    fn a_project_filters_tasks_to_its_own() {
-        let tasks: Vec<HubTask> = fixtures::tasks("p-app")
-            .into_iter()
-            .map(|t| on("h", t))
-            .collect();
-        let only = ProjectId::new("p-app");
-        let shown = sections(&tasks, named, Some(&only));
-        let all: Vec<&HubTask> = shown
-            .iter()
-            .flat_map(|s| &s.groups)
-            .flat_map(|g| &g.tasks)
-            .collect();
-        assert_eq!(all.len(), 7);
-        assert!(
-            all.iter()
-                .all(|t| t.task.project_id.as_ref() == Some(&only))
-        );
-    }
-
-    #[test]
-    fn a_projects_count_is_its_open_agent_tasks() {
-        let tasks: Vec<HubTask> = fixtures::tasks("p-app")
-            .into_iter()
-            .map(|t| on("h", t))
-            .collect();
-        // Running, queued and new; not the PR open, failed, closed or assigned ones.
-        assert_eq!(open_agent_tasks(&tasks, &ProjectId::new("p-app")), 3);
-        assert_eq!(open_agent_tasks(&tasks, &ProjectId::new("p-site")), 0);
-        assert_eq!(count_words(1), "1 agent task");
-        assert_eq!(count_words(3), "3 agent tasks");
-    }
-
-    #[test]
-    fn each_state_has_its_word_and_start_waits_for_a_run_to_end() {
-        let words: Vec<&str> = [
-            TaskState::New,
-            TaskState::Queued,
-            TaskState::Running,
-            TaskState::PrOpen,
-            TaskState::Failed,
-            TaskState::ClosedInTracker,
-        ]
-        .into_iter()
-        .map(|s| state_words(s).0)
-        .collect();
-        assert_eq!(
-            words,
-            [
-                "New",
-                "Queued",
-                "Running",
-                "PR open",
-                "Failed",
-                "Closed in tracker"
-            ]
-        );
-        assert!(startable(TaskState::New));
-        assert!(startable(TaskState::Failed));
-        assert!(startable(TaskState::PrOpen));
-        assert!(startable(TaskState::ClosedInTracker));
-        assert!(!startable(TaskState::Queued));
-        assert!(!startable(TaskState::Running));
-    }
-
-    #[test]
-    fn a_rows_status_says_state_tracker_project_hub_and_why_it_failed() {
-        let failed = on(
-            "h",
-            task(
-                Tracker::Basecamp,
-                "9",
-                "t",
-                TaskSection::ForTheAgent,
-                Some("p-app"),
-                TaskState::Failed,
-            ),
-        );
-        assert_eq!(
-            task_status(&failed, Some("home-hub")),
-            "Failed · Website · on home-hub · the run ended without a pull request"
-        );
-        let unlinked = on(
-            "h",
-            task(
-                Tracker::Jira,
-                "WEB-1",
-                "t",
-                TaskSection::AssignedToMe,
-                None,
-                TaskState::New,
-            ),
-        );
-        assert_eq!(task_status(&unlinked, None), "New");
-    }
 
     #[test]
     fn a_refused_start_says_why_in_a_sentence() {
@@ -1102,9 +1747,30 @@ mod tests {
             start_error("Fix it", "connect your own Jira account to start its tasks"),
             "Couldn’t start “Fix it”. Connect your own Jira account to start its tasks."
         );
-        assert_eq!(
-            start_error("Fix it", crate::app::NEWER_HERDER),
-            format!("Couldn’t start “Fix it”. {}", crate::app::NEWER_HERDER)
-        );
+    }
+
+    #[test]
+    fn a_projects_count_is_its_open_agent_tasks() {
+        use herder_protocol::{TaskState, Tracker};
+        let project = crate::task_board::fixtures::TRIP;
+        let item = |id: &str, state| HubTask {
+            hub: HostId::new("h"),
+            task: crate::task_board::fixtures::item(
+                Tracker::Basecamp,
+                id,
+                "t",
+                Some(project),
+                None,
+                state,
+            ),
+        };
+        let tasks = vec![
+            item("1", TaskState::New),
+            item("2", TaskState::Running),
+            item("3", TaskState::PrOpen),
+        ];
+        assert_eq!(open_agent_tasks(&tasks, &ProjectId::new(project)), 2);
+        assert_eq!(count_words(1), "1 agent task");
+        assert_eq!(count_words(3), "3 agent tasks");
     }
 }

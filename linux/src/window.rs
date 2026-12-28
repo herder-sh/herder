@@ -689,6 +689,23 @@ impl MainWindow {
         let counted = this.clone();
         this.tasks
             .set_changed(Rc::new(move || counted.show_project_tasks()));
+        // A task's card shows what its session does now, and its PR's state.
+        let weak = Rc::downgrade(&this.state);
+        this.tasks.set_facts(Rc::new(move |host_id, session_id| {
+            let state = weak.upgrade()?;
+            let state = state.try_borrow().ok()?;
+            let key = SessionKey {
+                host_id: host_id.clone(),
+                session_id: session_id.clone(),
+            };
+            state
+                .sessions
+                .get(&key)
+                .map(|session| crate::task_board::SessionFacts {
+                    activity: lists::activity(session),
+                    prs: session.prs.clone(),
+                })
+        }));
         // The hubs are asked again while Tasks or a project's list shows; nothing pushes tasks.
         let weak = Rc::downgrade(&this.state);
         let polled = this.tasks.clone();
@@ -1788,6 +1805,7 @@ impl MainWindow {
     fn show_lists(&self) {
         self.draw_lists();
         self.show_agent();
+        self.tasks.sessions_changed();
     }
 
     /// Redraws the sidebar and the list pane from the state.
@@ -2900,6 +2918,12 @@ impl MainWindow {
     #[cfg(test)]
     pub fn tasks_page_for_test(&self) -> gtk::Widget {
         self.tasks.widget().clone().upcast()
+    }
+
+    /// Tasks, to drive it as the person does.
+    #[cfg(test)]
+    pub fn tasks_for_test(&self) -> TasksPage {
+        self.tasks.clone()
     }
 
     /// The shown project's count of its open agent tasks, while it shows.

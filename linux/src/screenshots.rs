@@ -3425,62 +3425,78 @@ fn trackers_screenshots() {
     capture(&window.root(), &dir.join("task-source.png"));
 }
 
-/// Tasks (P42.8), against a hub listing a task in every state: both sections in dark and
-/// light, Start's project menu on an unlinked task, a refused Start, and a project's count
-/// with Tasks filtered to it: `cargo test -p herder-gtk tasks_screenshots -- --ignored` writes
-/// them to `docs/screenshots/linux-tasks/`.
+/// Tasks as a board (P43.6), against a hub listing the board's made-up tasks: All projects
+/// with lanes by project, trip-planner with lanes by area, a card's page over the board, and
+/// trip-planner's areas with an area's page; each in dark and light.
+/// `cargo test -p herder-gtk tasks_screenshots -- --ignored` writes them to
+/// `docs/screenshots/linux-tasks-board/`.
 #[gtk::test]
 #[ignore = "writes the PR's screenshots; needs a display"]
 fn tasks_screenshots() {
+    use crate::task_board::{CardKey, SessionFacts, fixtures};
+    use herder_protocol::{HostId, LedgerEntryId, ProjectId};
     crate::theme::load();
     if let Some(settings) = gtk::Settings::default() {
         settings.set_gtk_enable_animations(false);
     }
-    let dir = out_dir("linux-tasks");
+    let dir = out_dir("linux-tasks-board");
     let style = adw::StyleManager::default();
-    let (window, _, _) = crate::view_tests::tasks_window();
-    window.set_size(1280, 1000);
+    let (window, _, _) = crate::view_tests::board_window();
+    let tasks = window.tasks_for_test();
+    // What the running sessions do now, as their events would say it.
+    tasks.set_facts(std::rc::Rc::new(
+        |_: &HostId, session: &herder_protocol::SessionId| {
+            let activity = match session.as_str() {
+                "s-pins" => "Edit src/map/MapView.tsx",
+                "s-checker" => "Replay 20 streamed replies",
+                _ => return None,
+            };
+            Some(SessionFacts {
+                activity: activity.to_owned(),
+                prs: Vec::new(),
+            })
+        },
+    ));
+    window.set_size(1480, 980);
     settle(Duration::from_millis(1000));
+    let trip = ProjectId::new(fixtures::TRIP);
+    let spaces = CardKey::Entry {
+        hub: HostId::new(fixtures::HUB),
+        entry_id: LedgerEntryId::new("t-spaces"),
+    };
     for (scheme, name) in [
         (adw::ColorScheme::ForceDark, "dark"),
         (adw::ColorScheme::ForceLight, "light"),
     ] {
         style.set_color_scheme(scheme);
         window.pick_for_test(crate::lists::Section::Tasks);
+        tasks.filter(None);
+        crate::view_tests::press_tasks_button(&window, "Lanes");
         settle(Duration::from_millis(800));
-        capture(&window.root(), &dir.join(format!("tasks-{name}.png")));
+        capture(
+            &window.root(),
+            &dir.join(format!("all-projects-{name}.png")),
+        );
+        tasks.filter(Some(trip.clone()));
+        settle(Duration::from_millis(800));
+        capture(&window.root(), &dir.join(format!("one-project-{name}.png")));
+        tasks.filter(None);
+        crate::view_tests::press_tasks_button(&window, "No lanes");
+        tasks.open(Some(spaces.clone()));
+        settle(Duration::from_millis(800));
+        capture(&window.root(), &dir.join(format!("task-page-{name}.png")));
+        tasks.open(None);
+        tasks.filter(Some(trip.clone()));
+        settle(Duration::from_millis(300));
+        let sheet = tasks.manage_areas(false).expect("the areas");
+        settle(Duration::from_millis(800));
+        capture(&window.root(), &dir.join(format!("areas-{name}.png")));
+        sheet.open_area(&herder_protocol::AreaId::new("a-design"));
+        settle(Duration::from_millis(800));
+        capture(&window.root(), &dir.join(format!("area-page-{name}.png")));
+        sheet.dialog().force_close();
+        settle(Duration::from_millis(300));
     }
-    style.set_color_scheme(adw::ColorScheme::ForceDark);
-    let mut menus: Vec<gtk::MenuButton> = Vec::new();
-    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut menus);
-    let menu = menus
-        .into_iter()
-        .find(|m| m.label().as_deref() == Some("Start"))
-        .expect("an unlinked task's Start");
-    menu.popup();
-    settle(Duration::from_millis(800));
-    // The popover is a surface of its own, drawn apart from the window.
-    capture(
-        &menu.popover().expect("its projects"),
-        &dir.join("start-in-project.png"),
-    );
-    menu.popdown();
-    settle(Duration::from_millis(300));
-    // The failed task's Start, which the hub refuses.
-    crate::view_tests::press_task(&window, "Retire the old API keys", "Start");
-    settle(Duration::from_millis(800));
-    capture(&window.root(), &dir.join("start-refused.png"));
-    window.pick_for_test(crate::lists::Section::Project(
-        herder_protocol::ProjectId::new(crate::jobs::fixtures::PROJECT),
-    ));
-    settle(Duration::from_millis(800));
-    capture(&window.root(), &dir.join("project-count.png"));
-    window
-        .project_tasks_for_test()
-        .expect("the project's count")
-        .emit_clicked();
-    settle(Duration::from_millis(800));
-    capture(&window.root(), &dir.join("tasks-filtered.png"));
 }
 
 /// The person `p1`'s personal agent, Juniper (P39.7): on `box` (h1), paired here and backing
