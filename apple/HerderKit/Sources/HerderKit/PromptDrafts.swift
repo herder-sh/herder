@@ -196,6 +196,12 @@ final class PromptDrafts {
         remove(heldFile(id))
     }
 
+    /// The session of the request `id` is there and shows its prompt, which the machine refused:
+    /// it is listed no more, though still on disk for the next launch until `placed`.
+    func shelve(_ id: String) {
+        sent.removeAll { $0.request?.id == id }
+    }
+
     /// Puts what is held for the request `id` back in its draft, before whatever was written
     /// there since. Nothing held changes nothing.
     func putBack(_ id: String) {

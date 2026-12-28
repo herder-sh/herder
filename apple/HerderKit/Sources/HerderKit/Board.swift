@@ -361,7 +361,9 @@ struct BoardView: View {
             }
             // A search that finds the agent found something.
             let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
-            if sections.isEmpty && !(searching && agent) {
+            let drafted = searching && draft != nil
+                && !DraftRows.isEmpty(in: fleet, drafts: drafts, query: query) { !$0.isChat }
+            if sections.isEmpty && !(searching && agent) && !drafted {
                 Group {
                     if !searching {
                         EmptyState(symbol: "square.stack.3d.up", title: "Nothing open",

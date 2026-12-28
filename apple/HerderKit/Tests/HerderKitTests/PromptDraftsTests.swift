@@ -254,6 +254,16 @@ struct PromptDraftsTests {
         #expect(drafts.holdsAny(from: app.key))
     }
 
+    @Test func aRefusedFirstPromptIsOnDiskUntilItsSessionIsDoneWithIt() {
+        let app = Draft(hostId: "mac", projectId: "app")
+        let id = drafts.hold(.init(text: "fix it", images: []), from: app, for: "mac")
+        drafts.shelve(id)
+        #expect(drafts.sent.isEmpty && drafts.unsent.isEmpty)
+        #expect(PromptDrafts(directory: directory).held(id)?.text == "fix it")
+        drafts.placed(id)
+        #expect(PromptDrafts(directory: directory).sent.isEmpty)
+    }
+
     @Test func whatCannotBeWrittenIsKeptWhileTheAppRuns() throws {
         // A file where the folder would go, so nothing can be written in it.
         try Data().write(to: directory)

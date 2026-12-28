@@ -82,6 +82,9 @@ struct DraftRows: View {
         let awaited = fleet.awaited(in: drafts).filter { shows($0.draft) && Self.matches($0.prompt, query) }
         let cards = Self.cards(open: draft, typed: typed, unsent: drafts.unsent,
                                sent: Set(drafts.sent.compactMap { $0.request?.draftKey }), query: query, shows: shows)
+        // Room for a row's fill, which reaches past the row and would be cut off at the edges.
+        let padded = !listed && !(starting.isEmpty && awaited.isEmpty && cards.isEmpty)
+        if padded { Color.clear.frame(height: Space.p8) }
         ForEach(starting) { start in
             row { StartingCard(start: start, fleet: fleet) }
         }
@@ -103,9 +106,7 @@ struct DraftRows: View {
                 }
             }
         }
-        if !listed, !(starting.isEmpty && awaited.isEmpty && cards.isEmpty) {
-            Color.clear.frame(height: Space.p4)
-        }
+        if padded { Color.clear.frame(height: Space.p8) }
     }
 
     private func open(_ next: Draft) {
