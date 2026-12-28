@@ -2531,7 +2531,7 @@ async fn a_hub_a_browser_cant_reach_is_signed_in_to_through_herder_on_this_compu
         .into_iter()
         .find(|machine| machine.fingerprint == daemon.hub_fingerprint)
         .expect("the hub, signed in to");
-    let bridge = herder_web::bridge::url(daemon.hub_fingerprint);
+    let bridge = herder_web::bridge::url(daemon.hub_fingerprint).unwrap();
     assert_eq!(reached.address.as_deref(), Some(bridge.as_str()));
     assert!(
         reached.addresses.contains(&bridge),
