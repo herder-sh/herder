@@ -55,7 +55,7 @@ struct AgentLine: Equatable {
         }
         // By the mark, not the state: a quiet turn that runs leaves an unseen answer unseen.
         if fleet.done.keys.contains(where: { $0 == agent.key || fleet.listed($0) == agent.key }), let said = session?.lastMessage {
-            return AgentLine(text: firstLine(said), tone: .news)
+            return AgentLine(text: plain(said), tone: .news)
         }
         if agent.state == .waiting { return AgentLine(text: agent.state.label) }
         if session?.agentState(fleet.queue(of: agent.key), activity: false) == .running {
@@ -72,9 +72,15 @@ struct AgentLine: Equatable {
         case .question(let question, let choices, let multiSelect):
             let simple = choices.count == 2 && choices.allSatisfy { $0.count <= longestChoice }
                 && !multiSelect && request.more == 0 && request.step == nil
-            return AgentLine(text: question, tone: .attention, badge: .needsYou,
+            return AgentLine(text: plain(question), tone: .attention, badge: .needsYou,
                              act: simple ? .choices(choices) : .answer, request: request)
         }
+    }
+
+    /// The first line of `text` without its Markdown marks.
+    static func plain(_ text: String) -> String {
+        let line = firstLine(text).replacing(/^(#{1,6}\s+|>\s*|[-*+]\s+)/, with: "")
+        return String(MarkdownText.markdown(line).characters)
     }
 
     /// The line while no agent runs: why, as the hub says it.
@@ -270,6 +276,9 @@ struct AgentLineBar: View {
                     .accessibilityLabel("\(fleet.agentName), your agent, \(line.text)")
                     .accessibilityIdentifier("agent-line")
                     AgentLineAnswers(fleet: fleet, line: line, open: open)
+                    #if os(macOS)
+                    AgentTalkButton(fleet: fleet)
+                    #endif
                 }
                 .padding(.horizontal, Space.p12)
                 .frame(height: touch ? 44 : 36)
@@ -399,6 +408,8 @@ private struct AgentAway: View {
     let fleet: Fleet
     let drafts: PromptDrafts
     @State private var kept = PromptDrafts.Content(text: "", images: [])
+    /// Which composer of the draft this is; see `PromptDrafts.composer`.
+    @State private var id = UUID()
 
     var body: some View {
         let name = fleet.agentName
@@ -421,7 +432,11 @@ private struct AgentAway: View {
         .multilineTextAlignment(.center)
         .padding(Space.p12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { if let content = drafts.load(PromptDrafts.agentKey) { kept = content } }
+        .onAppear {
+            if let content = drafts.load(PromptDrafts.agentKey) { kept = content }
+            drafts.composer(id, of: PromptDrafts.agentKey) { kept.text = Dictation.appending($0, to: kept.text) }
+        }
+        .onDisappear { drafts.composer(id, of: PromptDrafts.agentKey, add: nil) }
         // At once: the agent's own composer reads it as soon as one runs.
         .onChange(of: kept.text) { drafts.save(kept, for: PromptDrafts.agentKey) }
     }

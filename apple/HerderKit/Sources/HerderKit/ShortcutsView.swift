@@ -144,6 +144,7 @@ struct ShortcutsSettings: View {
                 Section(group.rawValue) {
                     ForEach(group.shortcuts) { shortcut in row(shortcut, keymap: keymap) }
                 }
+                if group == .general { AgentVoiceSettings() }
             }
             ForEach(KeyGroup.fixed) { group in
                 Section {
@@ -195,6 +196,9 @@ struct ShortcutsSettings: View {
         } label: {
             Text(shortcut.title)
             if let note = shortcut.note { Text(note) }
+            if shortcut == .talkToAgent, AgentVoiceMac.shared.keyTaken {
+                Text("macOS, another app or another shortcut here has this key. Choose another one.").foregroundStyle(Theme.attention)
+            }
         }
     }
 

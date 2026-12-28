@@ -8,7 +8,7 @@ import AppKit
 #endif
 
 /// Ada's agent Juniper on `studio`, its helper and two sessions of hers, all made up.
-@MainActor private enum Sample {
+@MainActor enum AgentSample {
     typealias Chat = AgentScript
     static let agent = SessionKey(hostId: "studio", sessionId: id("AA"))
     static let helper = SessionKey(hostId: "studio", sessionId: id("AB"))
@@ -104,7 +104,7 @@ import AppKit
     private typealias Chat = AgentScript
 
     @Test func thereIsNoLineWithoutAnAgentOrAHubThatRunsThem() throws {
-        let fleet = try Sample.empty()
+        let fleet = try AgentSample.empty()
         #expect(AgentLine.now(fleet) == nil)
         fleet.personalAgent = PersonalAgent(name: "Collie", named: false, defaultName: "Collie", prompt: "")
         #expect(AgentLine.now(fleet) == nil)
@@ -115,15 +115,16 @@ import AppKit
         #expect(AgentLine.now(fleet) == AgentLine(text: "Starting…"))
         fleet.personalAgent?.waiting = "no online machine runs hub work"
         #expect(AgentLine.now(fleet) == AgentLine(text: "Waiting: no online machine runs hub work", tone: .attention))
-        #expect(CommandRoute(.agentChat, fleet: fleet, item: .board) == .agentChat)
+        #expect(CommandRoute(.agentChat, fleet: fleet, item: .board) == .agentChat(toggles: true))
+        #expect(CommandRoute(.openAgentChat, fleet: fleet, item: .board) == .agentChat(toggles: false))
         // Off, but one still listed: its requests stay in reach.
-        fleet.setMachinesForTesting([Sample.machine()])
+        fleet.setMachinesForTesting([AgentSample.machine()])
         fleet.personalAgent = PersonalAgent(name: "Collie", named: false, defaultName: "Collie", prompt: "")
         #expect(AgentLine.now(fleet) != nil)
     }
 
     @Test func atRestTheLineSaysWhatTheAgentFollows() throws {
-        let fleet = try Sample.fleet()
+        let fleet = try AgentSample.fleet()
         #expect(AgentLine.now(fleet) == AgentLine(text: "Ready"))
         fleet.agentFollows = 1
         #expect(AgentLine.now(fleet)?.text == "Following 1 session")
@@ -145,34 +146,34 @@ import AppKit
     }
 
     @Test func aTurnThePersonWaitsForSaysItWorks() throws {
-        let working = try Sample.fleet(Chat.turn("t1", [Chat.asks("t1", "Go on.")], Chat.runs("t1"), ends: false))
+        let working = try AgentSample.fleet(Chat.turn("t1", [Chat.asks("t1", "Go on.")], Chat.runs("t1"), ends: false))
         #expect(AgentLine.now(working) == AgentLine(text: "Working…"))
         // On a note of herder's it stays quiet.
-        let quiet = try Sample.fleet(Chat.turn("t1", [Chat.note("t1")], Chat.runs("t1"), ends: false))
+        let quiet = try AgentSample.fleet(Chat.turn("t1", [Chat.note("t1")], Chat.runs("t1"), ends: false))
         #expect(AgentLine.now(quiet) == AgentLine(text: "Ready"))
-        let limited = try Sample.fleet([.sessionStatusChanged(status: .waitingForCapacity, retryAt: nil)])
+        let limited = try AgentSample.fleet([.sessionStatusChanged(status: .waitingForCapacity, retryAt: nil)])
         #expect(AgentLine.now(limited) == AgentLine(text: "Waiting for capacity"))
-        let signedOut = try Sample.fleet([.sessionStatusChanged(status: .needsLogin, retryAt: nil)])
+        let signedOut = try AgentSample.fleet([.sessionStatusChanged(status: .needsLogin, retryAt: nil)])
         #expect(AgentLine.now(signedOut) == AgentLine(text: "Needs sign-in", tone: .attention, badge: .needsYou))
-        let failed = try Sample.fleet([.sessionStatusChanged(status: .error, retryAt: nil)])
+        let failed = try AgentSample.fleet([.sessionStatusChanged(status: .error, retryAt: nil)])
         #expect(AgentLine.now(failed) == AgentLine(text: "Error", tone: .failure, badge: .error))
     }
 
     /// Two short choices to one question are answered in the line; anything longer in the chat.
     @Test func onlyASimpleQuestionIsAnsweredInTheLine() throws {
-        let publish = try Sample.fleet(Sample.waits([Sample.question()]))
+        let publish = try AgentSample.fleet(AgentSample.waits([AgentSample.question()]))
         let simple = try #require(AgentLine.now(publish))
         #expect(simple.text == "Publish the release notes now?")
         #expect(simple.act == .choices(["Publish", "Wait"]))
         #expect(simple.tone == .attention && simple.badge == .needsYou)
         #expect(simple.request?.requestId == "q")
         for asked in [
-            [Sample.question("Which day?", ["Today", "Tomorrow", "Friday"])], [Sample.question("Which day?", [])],
-            [Sample.question("Which?", ["Publish", "Wait until Friday’s sync"])],
-            [Sample.question("Which?", ["Web", "App"], multiSelect: true)],
-            [Sample.question(), Sample.question("And the post?", id: "r")],
+            [AgentSample.question("Which day?", ["Today", "Tomorrow", "Friday"])], [AgentSample.question("Which day?", [])],
+            [AgentSample.question("Which?", ["Publish", "Wait until Friday’s sync"])],
+            [AgentSample.question("Which?", ["Web", "App"], multiSelect: true)],
+            [AgentSample.question(), AgentSample.question("And the post?", id: "r")],
         ] {
-            let fleet = try Sample.fleet(Sample.waits(asked))
+            let fleet = try AgentSample.fleet(AgentSample.waits(asked))
             #expect(AgentLine.now(fleet)?.act == .answer, "\(asked)")
         }
     }
@@ -180,61 +181,84 @@ import AppKit
     /// An approval is never settled from the line: its button opens the chat, whose card shows
     /// what it allows. The agent's own request comes before a helper's.
     @Test func anApprovalIsOnlyReviewedFromTheLine() throws {
-        let release = try Sample.fleet(Sample.waits([Sample.approval]))
+        let release = try AgentSample.fleet(AgentSample.waits([AgentSample.approval]))
         let own = try #require(AgentLine.now(release))
         #expect(own.text == "Needs your approval")
         #expect(own.act == .review)
-        let helpers = try Sample.fleet(helper: Sample.waits([Sample.approval]))
+        let helpers = try AgentSample.fleet(helper: AgentSample.waits([AgentSample.approval]))
         #expect(AgentLine.now(helpers)?.act == .review)
-        #expect(AgentLine.now(helpers)?.request?.session.key == Sample.helper)
+        #expect(AgentLine.now(helpers)?.request?.session.key == AgentSample.helper)
         // Of two helpers', the one that waits longest: its events since put it before the other's.
         let since = Array(repeating: EventBody.sessionStatusChanged(status: .needsYou, retryAt: nil), count: 3)
-        let two = try Sample.fleet(helper: Sample.waits([Sample.approval]), second: Sample.waits([Sample.approval]) + since)
+        let two = try AgentSample.fleet(helper: AgentSample.waits([AgentSample.approval]), second: AgentSample.waits([AgentSample.approval]) + since)
         #expect(two.lists.requests.count == 2)
-        #expect(AgentLine.now(two)?.request?.session.key == Sample.other)
-        let both = try Sample.fleet(Sample.waits([Sample.question()]), helper: Sample.waits([Sample.approval]))
-        #expect(AgentLine.now(both)?.request?.session.key == Sample.agent)
+        #expect(AgentLine.now(two)?.request?.session.key == AgentSample.other)
+        let both = try AgentSample.fleet(AgentSample.waits([AgentSample.question()]), helper: AgentSample.waits([AgentSample.approval]))
+        #expect(AgentLine.now(both)?.request?.session.key == AgentSample.agent)
     }
 
     /// An answer not seen on this device is the line's news, by its first line, until the chat
     /// showed it; the quiet turns after it leave it.
     @Test func anUnseenAnswerIsNews() async throws {
-        let fleet = try Sample.fleet()
+        let fleet = try AgentSample.fleet()
         fleet.isScrolling = { false }
-        var script = Script(Sample.agent.sessionId, host: Sample.agent.hostId)
+        var script = Script(AgentSample.agent.sessionId, host: AgentSample.agent.hostId)
         _ = script.event(Chat.created)
         func receive(_ bodies: [EventBody]) async {
             for body in bodies {
                 let update = SessionUpdate(events: [script.event(body)], streaming: [])
-                #expect(await fleet.receive(update, for: Sample.agent))
+                #expect(await fleet.receive(update, for: AgentSample.agent))
             }
-            fleet.setMachinesForTesting([Sample.machine()])
+            fleet.setMachinesForTesting([AgentSample.machine()])
         }
         await receive([.sessionStatusChanged(status: .idle, retryAt: nil)])
-        await receive(Sample.answered)
+        await receive(AgentSample.answered)
         #expect(AgentLine.now(fleet) == AgentLine(text: "It is merged.", tone: .news))
         await receive(Array(Chat.quiet("t2").prefix(5)))
         #expect(AgentLine.now(fleet)?.text == "It is merged.")
-        fleet.watch(Sample.agent)
-        fleet.unwatch(Sample.agent)
+        fleet.watch(AgentSample.agent)
+        fleet.unwatch(AgentSample.agent)
         #expect(AgentLine.now(fleet)?.text == "Ready")
+    }
+
+    /// A turn set aside for a newer message, or stopped, said nothing to read.
+    @Test func aTurnThatWasStoppedIsNoNews() async throws {
+        let fleet = try AgentSample.fleet()
+        fleet.isScrolling = { false }
+        var script = Script(AgentSample.agent.sessionId, host: AgentSample.agent.hostId)
+        _ = script.event(Chat.created)
+        for body in [EventBody.sessionStatusChanged(status: .idle, retryAt: nil)]
+            + Chat.turn("t1", [Chat.asks("t1", "Where does it stand?")], Chat.runs("t1") + [Chat.says("t1", "Let me look.")], ends: false)
+            + [.turnInterrupted(turnId: "t1"), .sessionStatusChanged(status: .idle, retryAt: nil)] {
+            let update = SessionUpdate(events: [script.event(body)], streaming: [])
+            #expect(await fleet.receive(update, for: AgentSample.agent))
+        }
+        fleet.setMachinesForTesting([AgentSample.machine()])
+        #expect(AgentLine.now(fleet)?.text == "Ready")
+    }
+
+    /// The line has no Markdown marks.
+    @Test func theLineIsPlainText() {
+        #expect(AgentLine.plain("## **Merged** `fix/sign-in`\nMore") == "Merged fix/sign-in")
+        #expect(AgentLine.plain("- [the PR](https://example.com) is ready") == "the PR is ready")
+        #expect(AgentLine.plain("Publish 2 * 3 notes?") == "Publish 2 * 3 notes?")
     }
 
     /// The chat closing over the session it just opened in full leaves that one seen.
     @Test func anAnswerReadInFullIsNoNews() async throws {
-        let fleet = try Sample.fleet()
+        let fleet = try AgentSample.fleet()
         fleet.isScrolling = { false }
-        var script = Script(Sample.agent.sessionId, host: Sample.agent.hostId)
+        var script = Script(AgentSample.agent.sessionId, host: AgentSample.agent.hostId)
         _ = script.event(Chat.created)
         let chat = UUID(), full = UUID()
-        fleet.watch(Sample.agent, by: chat)
-        fleet.watch(Sample.agent, by: full)
-        fleet.unwatch(Sample.agent, by: chat)
-        for body in [EventBody.sessionStatusChanged(status: .idle, retryAt: nil)] + Sample.answered {
+        fleet.watch(AgentSample.agent, by: chat)
+        fleet.watch(AgentSample.agent, by: full)
+        fleet.unwatch(AgentSample.agent, by: chat)
+        for body in [EventBody.sessionStatusChanged(status: .idle, retryAt: nil)] + AgentSample.answered {
             let update = SessionUpdate(events: [script.event(body)], streaming: [])
-            #expect(await fleet.receive(update, for: Sample.agent))
+            #expect(await fleet.receive(update, for: AgentSample.agent))
         }
-        fleet.setMachinesForTesting([Sample.machine()])
+        fleet.setMachinesForTesting([AgentSample.machine()])
         #expect(AgentLine.now(fleet)?.text == "Ready")
     }
 
@@ -250,15 +274,15 @@ import AppKit
     /// The page on top, else the open session, else the section; the lists of everything and the
     /// agent's own session name nothing.
     @Test func thePageOnScreenHasOneName() throws {
-        let fleet = try Sample.fleet()
+        let fleet = try AgentSample.fleet()
         func name(_ page: Page? = nil, _ session: SessionKey? = nil, _ item: SidebarItem = .board) -> String? {
             AgentPage.name(page: page, session: session, item: item, in: fleet)
         }
         #expect(name() == nil)
         #expect(name(nil, nil, .chats) == nil)
-        #expect(name(nil, Sample.agent) == nil)
-        #expect(name(nil, Sample.task) == "Add a dark theme")
-        #expect(name(.skills, Sample.task) == Page.skills.title(in: fleet))
+        #expect(name(nil, AgentSample.agent) == nil)
+        #expect(name(nil, AgentSample.task) == "Add a dark theme")
+        #expect(name(.skills, AgentSample.task) == Page.skills.title(in: fleet))
         #expect(name(nil, nil, .hub(.machines)) == HubSection.machines.title)
         #expect(name(nil, nil, .integrations) == "Integrations")
         let project = try #require(fleet.lists.projects.first)
@@ -268,24 +292,24 @@ import AppKit
 
     /// One draft for the agent, whichever session it runs in, and for no session of another's.
     @Test func theAgentsDraftFollowsItToAnotherSession() throws {
-        let fleet = try Sample.fleet()
+        let fleet = try AgentSample.fleet()
         let drafts = PromptDrafts(directory: temporaryProfile())
         drafts.save(.init(text: "Half a thought", images: []), for: PromptDrafts.agentKey)
-        #expect(drafts.load(PromptDrafts.key(Sample.agent, in: fleet))?.text == "Half a thought")
-        #expect(drafts.load(PromptDrafts.key(Sample.task, in: fleet)) == nil)
-        var moved = Sample.machine()
+        #expect(drafts.load(PromptDrafts.key(AgentSample.agent, in: fleet))?.text == "Half a thought")
+        #expect(drafts.load(PromptDrafts.key(AgentSample.task, in: fleet)) == nil)
+        var moved = AgentSample.machine()
         moved.sessions[0].personalAgent = nil
         moved.sessions[3].personalAgent = "p1"
         moved.sessions[3].chat = true
         fleet.setMachinesForTesting([moved])
-        #expect(drafts.load(PromptDrafts.key(Sample.other, in: fleet))?.text == "Half a thought")
+        #expect(drafts.load(PromptDrafts.key(AgentSample.other, in: fleet))?.text == "Half a thought")
     }
 
     /// A session that turns out to be the agent's while it is open takes what was typed to the
     /// agent's draft, after what that held, and never empties it.
     @Test func anOpenComposerKeepsTheAgentsDraft() {
         let drafts = PromptDrafts(directory: temporaryProfile())
-        let old = PromptDrafts.key(Sample.agent), agent = PromptDrafts.agentKey
+        let old = PromptDrafts.key(AgentSample.agent), agent = PromptDrafts.agentKey
         drafts.save(.init(text: "Half a thought", images: []), for: agent)
         #expect(drafts.carry(.init(text: "", images: []), from: old, to: agent).text == "Half a thought")
         #expect(drafts.load(agent)?.text == "Half a thought")
@@ -310,7 +334,7 @@ import AppKit
         var script = Script(), asking = Script(), working = Script()
         let rests = script.model([Chat.created])
         #expect(rests.agentHint([], activity: false, name: "Juniper") == "Message Juniper")
-        let asks = asking.model([Chat.created] + Sample.waits([Sample.question()]))
+        let asks = asking.model([Chat.created] + AgentSample.waits([AgentSample.question()]))
         #expect(asks.agentHint([], activity: false, name: "Juniper") == asks.composerHint([], activity: false))
         let works = working.model([Chat.created] + Chat.turn("t1", [Chat.asks("t1", "Go on.")], [], ends: false))
         #expect(works.agentHint([], activity: false, name: "Juniper") == "Queue a follow-up…")
@@ -330,32 +354,32 @@ import AppKit
     private static func fleet(_ state: String) throws -> Fleet {
         switch state {
         case "starting", "waiting":
-            let fleet = try Sample.empty()
-            var machine = Sample.machine()
+            let fleet = try AgentSample.empty()
+            var machine = AgentSample.machine()
             machine.sessions.removeFirst()
             fleet.setMachinesForTesting([machine])
             fleet.personalAgent = PersonalAgent(enabled: true, name: "Juniper", named: true, defaultName: "Collie", prompt: "",
                                                 waiting: state == "waiting" ? "no machine marked 24/7 that has you on it is online" : nil)
             return fleet
         case "ready":
-            let fleet = try Sample.fleet(Sample.answered)
+            let fleet = try AgentSample.fleet(AgentSample.answered)
             fleet.agentFollows = 5
             return fleet
         case "working":
-            return try Sample.fleet(Chat.turn("t1", [Chat.asks("t1", "Get the release out.")], Chat.runs("t1"), ends: false))
+            return try AgentSample.fleet(Chat.turn("t1", [Chat.asks("t1", "Get the release out.")], Chat.runs("t1"), ends: false))
         case "news":
-            let fleet = try Sample.fleet(Sample.answered)
+            let fleet = try AgentSample.fleet(AgentSample.answered)
             // As the turn's end marks it on a device that has not shown it.
-            fleet.observe(Sample.agent, before: .running, wasLoaded: true)
+            fleet.observe(AgentSample.agent, before: .running, wasLoaded: true)
             return fleet
-        case "question": return try Sample.fleet(Sample.waits([Sample.question()]))
+        case "question": return try AgentSample.fleet(AgentSample.waits([AgentSample.question()]))
         case "answer":
-            return try Sample.fleet(Sample.waits([Sample.question("Which day should the release notes go out?",
+            return try AgentSample.fleet(AgentSample.waits([AgentSample.question("Which day should the release notes go out?",
                                                                  ["Today", "Tomorrow", "Friday"])]))
-        case "approval": return try Sample.fleet(Sample.waits([Sample.approval]))
-        case "sign-in": return try Sample.fleet([.sessionStatusChanged(status: .needsLogin, retryAt: nil)])
-        case "error": return try Sample.fleet([.sessionStatusChanged(status: .error, retryAt: nil)])
-        default: return try Sample.fleet([.sessionStatusChanged(status: .waitingForCapacity, retryAt: nil)])
+        case "approval": return try AgentSample.fleet(AgentSample.waits([AgentSample.approval]))
+        case "sign-in": return try AgentSample.fleet([.sessionStatusChanged(status: .needsLogin, retryAt: nil)])
+        case "error": return try AgentSample.fleet([.sessionStatusChanged(status: .error, retryAt: nil)])
+        default: return try AgentSample.fleet([.sessionStatusChanged(status: .waitingForCapacity, retryAt: nil)])
         }
     }
 
@@ -385,8 +409,11 @@ import AppKit
         UserDefaults.standard.set(false, forKey: "sidebarCollapsed")
         defer { UserDefaults.standard.removeObject(forKey: "sidebarCollapsed") }
         let fleet = try Self.fleet(what == "closed" ? "news" : what)
+        // The microphone is on the line of the fleet that is talked to.
+        AgentVoice.shared.fleet = fleet
+        defer { AgentVoice.shared.fleet = nil }
         let view = DesktopShell(fleet: fleet, sheet: .constant(nil), item: .constant(.board), pages: .constant(PageStack()),
-                                session: .constant(Sample.task), draft: .constant(nil), people: FleetPeople(fleet: fleet),
+                                session: .constant(AgentSample.task), draft: .constant(nil), people: FleetPeople(fleet: fleet),
                                 opened: { _ in }, perform: { _ in },
                                 agent: Self.access(open: what != "closed", page: "Add a dark theme"),
                                 drafts: PromptDrafts(directory: temporaryProfile()))
