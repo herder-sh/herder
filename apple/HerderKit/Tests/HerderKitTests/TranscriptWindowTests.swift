@@ -50,12 +50,16 @@ struct TranscriptWindowTests {
     @Test func aJumpLaysOutWhatItGoesTo() {
         let all = blocks(0..<1000)
         var window = TranscriptWindow()
-        #expect(!window.show("b999", in: all))
-        #expect(!window.show("gone", in: all))
+        // `#expect` cannot take a call that changes the window.
+        func show(_ id: String) -> Bool { window.show(id, in: all) }
+        let there = show("b999"), gone = show("gone")
+        #expect(!there && !gone)
         #expect(window == TranscriptWindow())
-        #expect(window.show("b500", in: all))
+        let middle = show("b500")
+        #expect(middle)
         #expect(window.range(in: all) == 470..<560)
-        #expect(window.show("b2", in: all))
+        let start = show("b2")
+        #expect(start)
         #expect(window.range(in: all) == 0..<62)
     }
 
