@@ -845,13 +845,19 @@ private struct FollowsEnd: ViewModifier {
         let readerMoves = scrolling || moving.now || handJustMoved || wheeled
         guard !follows, !readerMoves || place.cameAbove else {
             place.hold(state.visible)
-            if !follows { extendWindow(state, readerMoves: true) }
+            if !follows {
+                extendWindow(state, readerMoves: true)
+                extendOnceStill()
+            }
             return
         }
         switch place.place(in: state.visible) {
         case .kept:
             place.hold(state.visible)
             extendWindow(state, readerMoves: readerMoves)
+        case .moved(let drift) where state.offsetY + drift < -state.insetTop && window.range(in: latest.blocks).lowerBound > 0:
+            // Above the first row laid out, where the view cannot go: once more rows are there.
+            extendWindow(state, readerMoves: false)
         case .moved(let drift):
             log.kept(drift: drift, key: key)
             position.scrollTo(y: state.offsetY + drift)
@@ -861,9 +867,28 @@ private struct FollowsEnd: ViewModifier {
         }
     }
 
-    /// Up the transcript, lays out more rows before the reader comes to the last of them: three
-    /// screens ahead while the view is still. While it moves, rows above only within a screen,
-    /// as keeping the reader's place then stops a flick.
+    /// Lays out the rows ahead once the view has stood still for half a second. By the view, not
+    /// the scroll's phase: a mouse's wheel leaves that at interacting. A finger on a phone's
+    /// screen holds it, though it stands still.
+    private func extendOnceStill() {
+        guard !latest.waiting else { return }
+        latest.waiting = true
+        let before = latest.state
+        onMainRunLoop(after: 0.5) {
+            latest.waiting = false
+            guard !follows, let state = latest.state else { return }
+            #if os(iOS)
+            let still = state == before && !scrolling
+            #else
+            let still = state == before
+            #endif
+            if still { extendWindow(state, readerMoves: false) } else { extendOnceStill() }
+        }
+    }
+
+    /// Up the transcript, lays out more rows before the reader comes to the last of them: five
+    /// screens ahead while the view is still, more than a flick goes. While it moves, rows above
+    /// only when it is about to run out of them, as keeping the reader's place then holds it up.
     ///
     /// Only where the reader's place is kept, and once for a geometry: asked again before the
     /// rows it added had moved the view down, it added more, and one scroll up went all the way
@@ -873,10 +898,10 @@ private struct FollowsEnd: ViewModifier {
         let blocks = latest.blocks
         let screen = state.container.height
         let range = window.range(in: blocks)
-        if range.lowerBound > 0, state.offsetY < (readerMoves ? 1 : 3) * screen {
+        if range.lowerBound > 0, state.offsetY < (readerMoves ? 0.25 : 5) * screen {
             latest.extended = state
             window.extendUp(in: blocks)
-        } else if range.upperBound < blocks.count, state.endOffset - state.offsetY < 3 * screen {
+        } else if range.upperBound < blocks.count, state.endOffset - state.offsetY < (range.count < TranscriptWindow.most ? 5 : 1) * screen {
             latest.extended = state
             window.extendDown(in: blocks)
         }
@@ -1004,6 +1029,10 @@ private struct FollowsEnd: ViewModifier {
             .onChange(of: blocks[window.range(in: blocks)].first?.id) { old, _ in
                 if old != nil { place.cameAbove = true }
             }
+            // The history came in, and the line that said it loads went from above the rows.
+            .onChange(of: blocks.first?.id) { old, _ in
+                if old != nil { place.cameAbove = true }
+            }
             // A message the reader sends shows where they look for it, at the end, even when
             // they had scrolled up: out of view it looks lost.
             .onChange(of: blocks.lastSentAt) { old, sent in
@@ -1054,6 +1083,8 @@ private struct FollowsEnd: ViewModifier {
     var blocks: [TranscriptBlock] = []
     /// The geometry more blocks were last laid out for.
     var extended: TranscriptScrollState?
+    /// A check for the view standing still is due.
+    var waiting = false
 }
 
 /// The transcript's last row: its bottom margin, under the last block by the stack's spacing.
