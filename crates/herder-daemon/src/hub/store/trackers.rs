@@ -200,6 +200,23 @@ impl HubStore {
             .collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The connection of the other scope than `scope` on `tracker` signed in as the same
+    /// account (`account_id` on `site`): for a project connection, a person's own connection
+    /// to that account; for a person's own, the project connection. The project connection
+    /// must be an account of its own, never a person's (P42.9).
+    pub fn same_account(
+        &self,
+        tracker: Tracker,
+        scope: ConnectionScope,
+        account_id: &str,
+        site: &str,
+    ) -> Result<Option<TrackerLink>> {
+        Ok(self
+            .tracker_links(tracker)?
+            .into_iter()
+            .find(|link| link.scope != scope && link.account_id == account_id && link.site == site))
+    }
+
     /// Forgets a connection, as [`Self::tracker_link`] finds it; the removed one, so its
     /// tokens' secret can be deleted, or `None` when there was none.
     pub fn delete_tracker_link(
@@ -278,12 +295,12 @@ impl HubStore {
         }
         tx.prepare_cached(
             "INSERT INTO task_settings (project_id, template, at_once, provider, model,
-                account_id, permission)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                account_id, permission, auto_pickup)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT (project_id) DO UPDATE SET template = excluded.template,
                 at_once = excluded.at_once, provider = excluded.provider,
                 model = excluded.model, account_id = excluded.account_id,
-                permission = excluded.permission",
+                permission = excluded.permission, auto_pickup = excluded.auto_pickup",
         )?
         .execute(params![
             project,
@@ -293,6 +310,7 @@ impl HubStore {
             settings.model,
             settings.account_id.as_ref().map(AccountId::as_str),
             wire_name(&settings.permission)?,
+            settings.auto_pickup,
         ])?;
         tx.prepare_cached("DELETE FROM task_sources WHERE project_id = ?1")?
             .execute([project])?;
@@ -470,7 +488,7 @@ const LINK: &str = "SELECT tracker, project, person_id, method, secret, account_
 
 /// A project's task settings' columns, in the order [`settings_from_row`] reads them.
 const SETTINGS: &str = "SELECT project_id, template, at_once, provider, model, account_id,
-       permission
+       permission, auto_pickup
      FROM task_settings";
 
 fn link_from_row(row: &Row<'_>) -> rusqlite::Result<TrackerLink> {
@@ -500,6 +518,7 @@ fn settings_from_row(row: &Row<'_>) -> rusqlite::Result<ProjectTaskSettings> {
     Ok(ProjectTaskSettings {
         project_id: ProjectId::new(row.get::<_, String>(0)?),
         sources: Vec::new(),
+        auto_pickup: row.get(7)?,
         template: row.get(1)?,
         at_once: row.get(2)?,
         provider: row.get::<_, Option<String>>(3)?.map(Provider::from),
@@ -607,6 +626,45 @@ mod tests {
     }
 
     #[test]
+    fn projects_set_before_auto_pickup_existed_pick_up_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hub.db");
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        let before = super::super::MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("ADD COLUMN auto_pickup"))
+            .unwrap();
+        for sql in &super::super::MIGRATIONS[..before] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", before as u32)
+            .unwrap();
+        conn.execute_batch(
+            "INSERT INTO task_settings (project_id, template, at_once, provider, model,
+                 account_id, permission)
+                 VALUES ('github.com/herder-sh/herder', NULL, 2, NULL, NULL, NULL, 'full_access');
+             INSERT INTO task_sources (tracker, tracker_project, project_id, name)
+                 VALUES ('basecamp', '42', 'github.com/herder-sh/herder', 'Web app');",
+        )
+        .unwrap();
+        drop(conn);
+
+        let mut store = HubStore::open(&path).unwrap();
+        let settings = store.task_settings(&herder()).unwrap();
+        assert_eq!(settings.sources.len(), 1);
+        assert!(!settings.auto_pickup, "a project set before is off");
+        assert!(!ProjectTaskSettings::new(herder()).auto_pickup);
+
+        // Turned on, it stays on; turned off, off.
+        let mut on = settings.clone();
+        on.auto_pickup = true;
+        store.set_task_settings(&on).unwrap();
+        assert!(store.task_settings(&herder()).unwrap().auto_pickup);
+        store.set_task_settings(&settings).unwrap();
+        assert!(!store.task_settings(&herder()).unwrap().auto_pickup);
+    }
+
+    #[test]
     fn tracker_tables_read_back_after_a_reopen() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("hub.db");
@@ -654,6 +712,7 @@ mod tests {
         settings.model = Some("opus".into());
         settings.account_id = Some(AccountId::new("claude-main"));
         settings.permission = PermissionMode::AutoEdit;
+        settings.auto_pickup = true;
         assert_eq!(store.set_task_settings(&settings).unwrap(), None);
 
         // A picked-up task and its run.

@@ -2632,6 +2632,9 @@ pub struct TaskSource {
 pub struct ProjectTaskSettings {
     pub project_id: ProjectId,
     pub sources: Vec<TaskSource>,
+    // Defaulted, so Swift and Kotlin code that builds one need not name it: off.
+    #[uniffi(default = false)]
+    pub auto_pickup: bool,
     pub template: Option<String>,
     pub at_once: u32,
     pub provider: Option<Provider>,

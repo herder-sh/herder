@@ -49,6 +49,13 @@ const PROVIDERS: [Provider; 6] = [
 /// The most a project's **At once** offers.
 const MOST_AT_ONCE: u32 = 20;
 
+/// The project's automatic pickup switch, and what turning it on does: the same words as the
+/// Mac app's `TrackerWords`.
+const AUTO_PICKUP: &str = "Start tasks on their own";
+const AUTO_PICKUP_HINT: &str = "Starts an agent run, which opens a pull request, for every task \
+    in these sources assigned to the project connection, or in Jira matched by the source’s \
+    JQL. Off, a task starts only when someone clicks Start.";
+
 /// A tracker's name.
 pub fn name(tracker: Tracker) -> &'static str {
     match tracker {
@@ -1274,6 +1281,7 @@ impl ProjectTasks {
                     groups.push(group);
                 }
                 groups.push(self.sources(&settings));
+                groups.push(self.pickup(&settings));
                 groups.push(self.runs(&settings));
                 groups.push(self.template(&settings));
             }
@@ -1321,6 +1329,26 @@ impl ProjectTasks {
             );
             group.add(&row);
         }
+        group
+    }
+
+    /// Whether the hub starts its sources' tasks on its own.
+    fn pickup(&self, settings: &ProjectTaskSettings) -> adw::PreferencesGroup {
+        let group = design::group("Automatic pickup", None);
+        group.set_description(Some(AUTO_PICKUP_HINT));
+        group.set_sensitive(self.owned);
+        let row = adw::SwitchRow::builder()
+            .title(AUTO_PICKUP)
+            .active(settings.auto_pickup)
+            .build();
+        let (this, current) = (self.clone(), settings.auto_pickup);
+        row.connect_active_notify(move |row| {
+            let on = row.is_active();
+            if on != current {
+                this.set(|settings| settings.auto_pickup = on);
+            }
+        });
+        group.add(&row);
         group
     }
 

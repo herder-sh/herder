@@ -203,6 +203,12 @@ pub struct ProjectTaskSettings {
     /// Its sources; none takes no task into it automatically.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<TaskSource>,
+    /// Whether the hub picks up the agent's tasks in its sources on its own: it starts a run,
+    /// which opens a pull request, for every task assigned to the project connection in them.
+    /// Off unless an owner turns it on. While off no source picks up or runs anything, and
+    /// tasks start only by hand. A peer that does not know the field sends none, which is off.
+    #[serde(default)]
+    pub auto_pickup: bool,
     /// Its own first prompt for a task's session; [`DEFAULT_TASK_TEMPLATE`] when absent.
     /// `{title}`, `{url}`, `{description}`, `{comments}`, `{attachments}` (each one's name and
     /// URL) and `{tracker}` are replaced as plain text.
@@ -236,12 +242,13 @@ fn full_access() -> PermissionMode {
 }
 
 impl ProjectTaskSettings {
-    /// A project's settings before an owner sets any: no source, the default template, two at
-    /// once, the project's provider and full permission.
+    /// A project's settings before an owner sets any: no source, no automatic pickup, the
+    /// default template, two at once, the project's provider and full permission.
     pub fn new(project_id: ProjectId) -> Self {
         Self {
             project_id,
             sources: Vec::new(),
+            auto_pickup: false,
             template: None,
             at_once: DEFAULT_TASKS_AT_ONCE,
             provider: None,

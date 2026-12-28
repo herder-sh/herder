@@ -6325,6 +6325,11 @@
           "default": 2,
           "minimum": 0
         },
+        "auto_pickup": {
+          "description": "Whether the hub picks up the agent's tasks in its sources on its own: it starts a run,\nwhich opens a pull request, for every task assigned to the project connection in them.\nOff unless an owner turns it on. While off no source picks up or runs anything, and\ntasks start only by hand. A peer that does not know the field sends none, which is off.",
+          "type": "boolean",
+          "default": false
+        },
         "model": {
           "description": "The model; absent uses the provider's default.",
           "type": [
