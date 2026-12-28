@@ -23,6 +23,8 @@
 //!   would have killed one compiler.
 //! - `OOMPolicy=continue` kills only the process that ran out, such as one `rustc`, and leaves
 //!   the agent running to see its command fail; systemd's default would stop the whole scope.
+//!   systemd before 253 refuses the property on a scope, and never stops one for running out,
+//!   so it is left out there.
 //! - The limits come from the daemon's `[resources]` table ([`ResourcesConfig`]), computed from
 //!   the host's memory at start. Child sessions get a smaller CPU weight than primaries.
 //!
@@ -266,8 +268,12 @@ pub fn cores() -> u32 {
     std::thread::available_parallelism().map_or(1, |n| u32::try_from(n.get()).unwrap_or(u32::MAX))
 }
 
+/// Keeps a scope running when one of its processes runs out of memory; systemd 253 and later.
+const OOM_POLICY: &str = "OOMPolicy=continue";
+
 /// The `systemd-run` launcher for a scope named `unit` with `limits`; the CLI follows it.
-pub fn launcher(unit: &str, limits: &Limits) -> Vec<OsString> {
+/// `oom_policy` says whether this host's systemd takes `OOMPolicy` on a scope.
+pub fn launcher(unit: &str, limits: &Limits, oom_policy: bool) -> Vec<OsString> {
     let mut argv: Vec<String> = ["systemd-run", "--user", "--scope", "--quiet", "--collect"]
         .map(str::to_owned)
         .to_vec();
@@ -279,8 +285,10 @@ pub fn launcher(unit: &str, limits: &Limits) -> Vec<OsString> {
     properties.extend([
         format!("MemoryMax={}", limits.memory_max),
         "MemorySwapMax=0".to_owned(),
-        "OOMPolicy=continue".to_owned(),
     ]);
+    if oom_policy {
+        properties.push(OOM_POLICY.to_owned());
+    }
     for property in properties {
         argv.push(format!("--property={property}"));
     }
@@ -323,6 +331,8 @@ pub struct Scopes {
     config: ResourcesConfig,
     host: Host,
     on: bool,
+    /// Whether this host's systemd takes `OOMPolicy` on a scope.
+    oom_policy: bool,
     state: Mutex<State>,
     oom: OomCheck,
 }
@@ -333,6 +343,7 @@ impl std::fmt::Debug for Scopes {
             .field("config", &self.config)
             .field("host", &self.host)
             .field("on", &self.on)
+            .field("oom_policy", &self.oom_policy)
             .field("state", &self.state)
             .finish_non_exhaustive()
     }
@@ -369,6 +380,7 @@ impl Scopes {
             config,
             host,
             on,
+            oom_policy: true,
             state: Mutex::new(State {
                 next,
                 scopes: HashMap::new(),
@@ -387,14 +399,19 @@ impl Scopes {
     /// one, or when the host cannot be read, sessions run without limits and a warning says so.
     pub async fn detect(config: ResourcesConfig) -> Self {
         let probed = match Host::read() {
-            Ok(host) => probe().await.map(|()| host),
+            Ok(host) => probe(run_in_scope)
+                .await
+                .map(|oom_policy| (host, oom_policy)),
             Err(err) => Err(format!("reading the host's memory: {err:#}")),
         };
-        let host = probed.as_ref().copied().unwrap_or(Host {
-            memory_total: 0,
-            cores: 1,
-            nice: 0,
-        });
+        let (host, oom_policy) = probed.as_ref().copied().unwrap_or((
+            Host {
+                memory_total: 0,
+                cores: 1,
+                nice: 0,
+            },
+            true,
+        ));
         let on = match probed {
             Ok(_) => {
                 let limits = config.limits(&host, false);
@@ -404,6 +421,7 @@ impl Scopes {
                     cpu_weight = limits.cpu_weight,
                     child_cpu_weight = config.child_cpu_weight,
                     nice = limits.nice,
+                    oom_policy,
                     "agent sessions run in systemd scopes"
                 );
                 true
@@ -416,7 +434,10 @@ impl Scopes {
                 false
             }
         };
-        Self::new(config, host, on)
+        Self {
+            oom_policy,
+            ..Self::new(config, host, on)
+        }
     }
 
     /// Whether sessions run in scopes; false where the host has no systemd user session.
@@ -438,7 +459,7 @@ impl Scopes {
         let mut state = self.lock();
         let unit = unit_name(session, state.next);
         state.next += 1;
-        let launcher = launcher(&unit, limits);
+        let launcher = launcher(&unit, limits, self.oom_policy);
         state.scopes.insert(
             session.clone(),
             Live {
@@ -463,7 +484,7 @@ impl Scopes {
             state.next += 1;
             unit_name(session, state.next - 1)
         };
-        launcher(&unit, limits)
+        launcher(&unit, limits, self.oom_policy)
     }
 
     /// The unit of `session`'s latest scope, while the daemon tracks it.
@@ -612,11 +633,25 @@ fn unit_prefix(session: &SessionId) -> String {
     unit.strip_suffix("0.scope").unwrap_or(&unit).to_owned()
 }
 
-/// Runs a no-op command in a scope, the way sessions will.
-async fn probe() -> Result<(), String> {
+/// Whether scopes work here, trying one with `run`, and if so whether they take `OOMPolicy`:
+/// an older systemd refuses to start a scope with a property it does not know.
+async fn probe<F>(run: impl Fn(Option<&'static str>) -> F) -> Result<bool, String>
+where
+    F: Future<Output = Result<(), String>>,
+{
+    if run(Some(OOM_POLICY)).await.is_ok() {
+        return Ok(true);
+    }
+    run(None).await.map(|()| false)
+}
+
+/// Runs a no-op command in a scope with `property`, the way sessions will.
+async fn run_in_scope(property: Option<&'static str>) -> Result<(), String> {
     let mut command = Command::new("systemd-run");
     command
-        .args(["--user", "--scope", "--quiet", "--collect", "--", "true"])
+        .args(["--user", "--scope", "--quiet", "--collect"])
+        .args(property.map(|property| format!("--property={property}")))
+        .args(["--", "true"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .kill_on_drop(true);

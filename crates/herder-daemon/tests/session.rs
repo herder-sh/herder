@@ -2520,7 +2520,7 @@ async fn with_limits_on_each_cli_start_runs_in_a_scope_of_its_own() {
     let unit = scopes.unit(&session).unwrap();
     assert!(unit.starts_with(&format!("herder-{session}-")), "{unit}");
     let limits = scopes.limits(false);
-    assert_eq!(start.launcher, resources::launcher(&unit, &limits));
+    assert_eq!(start.launcher, resources::launcher(&unit, &limits, true));
     assert_eq!(limits.cpu_weight, 100);
     assert_eq!(limits.memory_max, 4_000);
     daemon.stop().await;

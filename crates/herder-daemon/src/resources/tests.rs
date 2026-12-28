@@ -31,7 +31,7 @@ fn launcher_runs_the_cli_in_a_limited_collected_scope() {
         nice: 10,
     };
     let argv = |limits: &Limits| -> Vec<String> {
-        strings(&launcher("herder-s1-7.scope", limits))
+        strings(&launcher("herder-s1-7.scope", limits, true))
             .into_iter()
             .map(str::to_owned)
             .collect()
@@ -61,6 +61,40 @@ fn launcher_runs_the_cli_in_a_limited_collected_scope() {
     });
     assert!(!unthrottled.iter().any(|arg| arg.contains("MemoryHigh")));
     assert!(unthrottled.contains(&"--property=MemoryMax=2000".to_owned()));
+}
+
+/// systemd before 253, as on Ubuntu 22.04, refuses to start a scope with `OOMPolicy`: sessions
+/// there run in scopes with every other limit.
+#[tokio::test]
+async fn a_systemd_without_a_scope_oom_policy_still_runs_scopes() {
+    let old = |property: Option<&'static str>| async move {
+        match property {
+            Some(property) => Err(format!("Unknown assignment: {property}")),
+            None => Ok(()),
+        }
+    };
+    assert_eq!(probe(old).await, Ok(false));
+    assert_eq!(probe(|_| async { Ok(()) }).await, Ok(true));
+    let none = |_| async { Err("no user session".to_owned()) };
+    assert_eq!(probe(none).await, Err("no user session".to_owned()));
+
+    let scopes = Scopes {
+        oom_policy: false,
+        ..Scopes::new(ResourcesConfig::default(), host(), true)
+    };
+    let session = SessionId::new("s1");
+    let limits = scopes.limits(false);
+    for argv in [
+        scopes.launch(&session, &limits),
+        scopes.launch_aside(&session, &limits),
+    ] {
+        let argv = strings(&argv);
+        assert!(
+            !argv.iter().any(|arg| arg.contains("OOMPolicy")),
+            "{argv:?}"
+        );
+        assert!(argv.contains(&"--property=MemorySwapMax=0"), "{argv:?}");
+    }
 }
 
 #[test]
@@ -240,7 +274,7 @@ async fn the_sampler_publishes_changes_then_one_zero_once_the_scope_is_gone() {
 
 /// The output of `script` run by `sh` in a fresh scope with `limits`.
 async fn run_in_scope(unit: &str, limits: &Limits, script: &str) -> std::process::Output {
-    let argv = launcher(unit, limits);
+    let argv = launcher(unit, limits, true);
     Command::new(&argv[0])
         .args(&argv[1..])
         .args(["sh", "-c", script])
