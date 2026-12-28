@@ -117,8 +117,8 @@ final class AgentVoice {
         }
         try await fleet.deliver(command, about: key)
     }
-    /// Waits until the agent's session can be sent to, and is known up to now.
-    @ObservationIgnored var ready: @MainActor (Fleet, SessionKey) async throws -> Void = { _, _ in }
+    /// Told once the agent's machine has a message.
+    @ObservationIgnored var arrived: (() -> Void)?
     /// Started from outside herder, by whoever holds the iPhone, locked or not (`AgentControl`):
     /// what is said never answers a question, and says where it was spoken.
     @ObservationIgnored let outside: Bool
@@ -368,6 +368,7 @@ final class AgentVoice {
             delivering[said.id] = nil
             underway.removeAll { $0.id == said.id }
             let kept = drafted.remove(said.id) != nil
+            if sent { arrived?() }
             if sent, kept {
                 drafts.remove(said.words, from: PromptDrafts.agentKey)
             } else if !sent {
@@ -388,7 +389,6 @@ final class AgentVoice {
         let session = fleet.session(agent)
         let before = session?.loaded == true ? session?.agent?.answers ?? 0 : nil
         do {
-            try await ready(fleet, agent)
             if let question = said.question, Self.asks(question, in: fleet) {
                 do {
                     let answer = HeldAnswer(questionId: question.id, answer: Self.answer(said.words, to: question))
@@ -400,14 +400,9 @@ final class AgentVoice {
                 }
             }
             let text = outside ? Self.spokenOutside(said.words) : AgentPage.adding(said.page, to: said.words)
-            let asked = fleet.session(agent)?.times(asked: text) ?? 0
             try await post(fleet, .sendPrompt(sessionId: agent.sessionId, text: text, images: [], files: []), agent)
-            if outside {
-                // An iPhone that slept first hears of all it missed, older answers too.
-                follow(agent) { $0.times(asked: text) > asked ? $0.answer(to: text) : nil }
-            } else {
-                follow(agent, after: before)
-            }
+            // From outside herder nothing shows of the chat.
+            if !outside { follow(agent, after: before) }
             return true
         } catch {
             return false
@@ -560,27 +555,19 @@ final class AgentVoice {
     /// Shows the agent's answer once a turn has ended with one. `before` is how many there were,
     /// `nil` while the session's journal has not loaded, whose answers are all old.
     private func follow(_ agent: SessionKey, after before: Int?) {
-        var before = before
-        follow(agent) { session in
-            let answers = session.agent?.answers ?? 0
-            guard let known = before else {
-                before = answers
-                return nil
-            }
-            return answers > known ? session.lastMessage : nil
-        }
-    }
-
-    /// Shows what `answer` finds in the agent's session, once it does.
-    private func follow(_ agent: SessionKey, _ answer: @escaping @MainActor (SessionModel) -> String?) {
         answering?.cancel()
         answering = Task { [weak self] in
+            var before = before
             // The person has gone on to other things after ten minutes.
             for _ in 0..<1200 {
                 guard (try? await Task.sleep(for: .milliseconds(500))) != nil, let self, let fleet = self.fleet else { return }
                 guard let session = fleet.session(agent), session.loaded else { continue }
-                let said = answer(session)
-                guard self.state == .idle, let said else { continue }
+                let answers = session.agent?.answers ?? 0
+                guard let known = before else {
+                    before = answers
+                    continue
+                }
+                guard self.state == .idle, answers > known, let said = session.lastMessage else { continue }
                 return show(.answer(said))
             }
         }

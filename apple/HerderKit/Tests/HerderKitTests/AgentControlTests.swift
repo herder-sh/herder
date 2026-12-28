@@ -6,21 +6,19 @@ import Herder
 import Testing
 
 /// An iPhone that is locked: a microphone that hears `words` for as long as the test lets it, and
-/// what its Live Activity and notifications showed.
+/// what its Live Activity showed.
 @MainActor private final class LockedPhone: AgentControlPhone {
     struct Refused: Error {}
     enum Step: Equatable { case session, activity, microphone, closed }
 
     var showsActivities = true
     var refusesSession = false, refusesActivity = false, refusesMicrophone = false
-    var previews = false
     private(set) var records = false
     /// What it was asked to open, in order.
     private(set) var steps: [Step] = []
     /// Every state the Live Activity showed, the last one it ended with too.
     private(set) var shown: [AgentActivityState] = []
     private(set) var ended: AgentActivityState?
-    private(set) var notified: [String] = []
     /// iOS's time for herder in the background is over.
     private(set) var over: (@MainActor () -> Void)?
     private(set) var asleep = false, awake = false
@@ -67,8 +65,6 @@ import Testing
         shown.append(state)
         ended = state
     }
-    func showsPreviews() async -> Bool { previews }
-    func notify(_ answer: String, from name: String, of agent: SessionKey) async { notified.append(answer) }
     func stayAwake(_ over: @escaping @MainActor () -> Void) {
         self.over = over
         awake = true
@@ -363,39 +359,22 @@ extension DictationTests {
             #expect(test.kept == "Merge it.")
         }
 
-        /// The answer: its words where notifications show theirs on a locked iPhone; elsewhere only
-        /// that it came, with a notification, whose words iOS hides.
-        @Test(arguments: [true, false]) func theAnswerFollowsThePreviews(previews: Bool) async throws {
+        /// Only sending: the Lock Screen says that the message arrived, and nothing of the answer
+        /// or of anything else in the chat, however much comes while herder is awake.
+        @Test func showsNothingOfTheChat() async throws {
             let test = Control("How is it going?", fleet: try AgentSample.fleet())
-            test.phone.previews = previews
             try await test.control.press()
             try await test.control.press()
-            #expect(await eventually(within: 20) { !test.sent.isEmpty })
-            #expect(await eventually(within: 20) { test.phone.shown.last?.hint == "The answer shows here." })
-            // First what it missed while it slept, which is no answer to this.
-            test.agentAnswers("And yesterday’s?", turn: "t8", "An older answer.")
-            try await Task.sleep(for: .milliseconds(1_200))
-            #expect(test.phone.ended == nil)
-            test.agentAnswers(try #require(test.prompts.first))
             let last = await test.ends()
-            if previews {
-                #expect(last == AgentActivityState(.answer, "Juniper", text: "It is merged.\nThe button works on every screen now."))
-                #expect(test.phone.notified.isEmpty)
-            } else {
-                #expect(last == AgentActivityState(.answer, "Juniper answered", hint: "Unlock to read it."))
-                #expect(test.phone.notified == ["It is merged.\nThe button works on every screen now."])
-            }
-        }
-
-        /// The time is over before the answer: the hub's notification tells it.
-        @Test func anAnswerThatTakesLongerIsANotification() async throws {
-            let test = Control("How is it going?", fleet: try AgentSample.fleet())
-            try await test.control.press()
-            try await test.control.press()
-            #expect(await eventually(within: 20) { !test.sent.isEmpty && !test.control.voice.pending })
-            test.phone.over?()
-            #expect(test.phone.ended == AgentControl.unanswered(name: "Juniper"))
-            #expect(test.kept == nil)
+            #expect(last == AgentActivityState(.ended, "Sent to Juniper", hint: "Its answer will be in the chat."))
+            #expect(test.prompts.count == 1)
+            #expect(test.phone.asleep)
+            let shown = test.phone.shown.count
+            test.agentAnswers(try #require(test.prompts.first))
+            try await Task.sleep(for: .milliseconds(1_500))
+            #expect(test.phone.shown.count == shown)
+            #expect(test.control.voice.state == .idle)
+            #expect(!test.phone.shown.contains { "\($0)".contains("merged") })
         }
 
         /// It sends unless the person turned that off here, whatever else they set.

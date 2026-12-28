@@ -123,23 +123,6 @@ extension SessionModel {
         apply(SessionUpdate(events: events, streaming: []))
     }
 
-    /// How many of the person's messages say exactly `prompt`.
-    func times(asked prompt: String) -> Int { log.count { $0.asks(prompt) } }
-
-    /// The agent's reply to the last of the person's messages that says `prompt`, once the turn
-    /// it came in, or one that ran it again, has ended with one.
-    func answer(to prompt: String) -> String? {
-        guard let agent, let asked = log.lastIndex(where: { $0.asks(prompt) }), case .item(let message) = log[asked] else { return nil }
-        for case .item(let item) in log[asked...] {
-            guard case .assistantMessage(let text) = item.body, let turn = agent.turns[item.turnId],
-                  turn.ended, turn.reply == item.id, turn.turnId == message.turnId || !turn.prompted,
-                  !log.contains(where: { if case .failure(let failure) = $0 { failure.turnId == turn.turnId } else { false } })
-            else { continue }
-            return text
-        }
-        return nil
-    }
-
     /// The prompts of `queue` its view lists: a personal agent's leaves out the notes that wait,
     /// unless the person asked to see the agent's `activity`.
     func listed(_ queue: [QueuedPrompt], activity: Bool) -> [QueuedPrompt] {
@@ -198,14 +181,5 @@ struct NoteLine: View {
             if expanded.wrappedValue.contains(id) { QuotedPrompt(text: text) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private extension LogEntry {
-    /// Whether it is the person's message `prompt`.
-    func asks(_ prompt: String) -> Bool {
-        guard case .item(let item) = self, item.parentCallId == nil, item.agentMessage == nil,
-              case .userMessage(let text, _) = item.body else { return false }
-        return text == prompt
     }
 }

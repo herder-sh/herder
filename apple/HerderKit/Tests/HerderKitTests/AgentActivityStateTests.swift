@@ -3,15 +3,12 @@ import Foundation
 import Testing
 
 @Suite struct AgentActivityStateTests {
-    /// Apple allows a Live Activity 4 KB: of long speech the latest words show, of a long answer
-    /// the first.
+    /// Apple allows a Live Activity 4 KB: of long speech the latest words show.
     @Test func longWordsFit() throws {
         let words = "first " + String(repeating: "é ", count: 5_000) + "last"
         let said = AgentActivityState(.listening, "Listening", text: words)
         #expect(said.text?.hasPrefix("…") == true && said.text?.hasSuffix("last") == true)
-        let answer = AgentActivityState(.answer, "Juniper", text: words)
-        #expect(answer.text?.hasPrefix("first") == true && answer.text?.hasSuffix("…") == true)
-        for state in [said, answer] { #expect(try JSONEncoder().encode(state).count < 2_000) }
+        #expect(try JSONEncoder().encode(said).count < 2_000)
         #expect(AgentActivityState(.listening, "Listening", text: "").text == nil)
     }
 
@@ -21,8 +18,8 @@ import Testing
         #expect(listening.shown(stale: false) == listening)
         let left = listening.shown(stale: true)
         #expect(left.kind == .failed && left.text == nil && left.action == nil)
-        let answer = AgentActivityState(.answer, "Juniper", text: "Merged.")
-        #expect(answer.shown(stale: true) == answer)
+        let ended = AgentActivityState(.ended, "Sent to Juniper")
+        #expect(ended.shown(stale: true) == ended)
     }
 }
 
@@ -38,14 +35,12 @@ import SwiftUI
     @Test func drawsEveryState() async throws {
         let voice = AgentVoice(outside: true), name = "Juniper"
         func shown(_ state: AgentVoice.State) -> AgentActivityState { AgentControl.shown(state, voice: voice, name: name) }
-        let answer = "The sign-in fix is merged, and the release notes are ready.\nShall I publish them?"
         try await shoot([
             shown(.listening),
             AgentActivityState(.listening, "Listening", text: "How is the sign-in fix going, and are the release notes ready",
                                hint: "Ends when you stop talking.", action: .send),
             shown(.finishing), shown(.sent(answered: false)), shown(.idle),
-            AgentControl.answered(answer, name: name, previews: true), AgentControl.answered(answer, name: name, previews: false),
-            AgentControl.unanswered(name: name),
+            AgentControl.arrived(name: name), AgentControl.unsure(name: name), AgentControl.unfinished,
         ], named: "talking")
         try await shoot([
             shown(.takenBack), shown(.silent), shown(.problem(.kept)), shown(.problem(.notSent)), shown(.problem(.away)),
