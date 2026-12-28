@@ -4675,15 +4675,14 @@ async fn waiting_logins_leave_the_gate_to_known_devices() {
         over.recv().await,
         ServerMessage::SignInChallenge { .. }
     ));
+    let nonce = ulid::Ulid::generate().to_string();
     over.send(&ClientMessage::SignIn(SignIn::StartLogin {
-        commitment: herder_protocol::login_commitment("nonce"),
+        commitment: herder_protocol::login_commitment(&nonce),
     }))
     .await;
     assert!(matches!(over.recv().await, ServerMessage::LoginSeed { .. }));
-    over.send(&ClientMessage::SignIn(SignIn::RevealLogin {
-        nonce: "nonce".into(),
-    }))
-    .await;
+    over.send(&ClientMessage::SignIn(SignIn::RevealLogin { nonce }))
+        .await;
     let ServerMessage::Error { error, .. } = over.recv().await else {
         panic!("a login past the cap was taken");
     };
