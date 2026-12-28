@@ -23,7 +23,7 @@ import Testing
     private(set) var notified: [String] = []
     /// iOS's time for herder in the background is over.
     private(set) var over: (@MainActor () -> Void)?
-    private(set) var asleep = false
+    private(set) var asleep = false, awake = false
     private(set) var link: URL?
     /// A call takes the microphone.
     private(set) var interrupts: () -> Void = {}
@@ -69,8 +69,14 @@ import Testing
     }
     func showsPreviews() async -> Bool { previews }
     func notify(_ answer: String, from name: String, of agent: SessionKey) async { notified.append(answer) }
-    func stayAwake(_ over: @escaping @MainActor () -> Void) { self.over = over }
-    func sleep(_ fleet: Fleet?) { asleep = true }
+    func stayAwake(_ over: @escaping @MainActor () -> Void) {
+        self.over = over
+        awake = true
+    }
+    func sleep(_ fleet: Fleet?) {
+        asleep = true
+        awake = false
+    }
 }
 
 /// A speech model that takes its time while the test says so: to load, or to write down words.
@@ -315,13 +321,18 @@ extension DictationTests {
             #expect(test.control.voice.state == .finishing)
             test.phone.over?()
             #expect(test.phone.ended == AgentControl.unfinished)
+            #expect(!test.phone.awake)
+            // Frozen by iOS, herder has time again only once the control asks for it.
+            async let press: Void = test.control.press()
+            #expect(await eventually(within: 5) { test.phone.awake })
+            #expect(test.control.voice.state == .finishing)
             test.model.writing = false
-            #expect(await eventually(within: 20) { test.kept == "Merge it." })
-            #expect(await test.reaches(.problem(.notSent)))
-            #expect(test.sent.isEmpty)
-            try await test.control.press()
+            try await press
+            // The press then listens, as whoever pressed it expects.
             #expect(test.control.voice.state == .listening)
+            #expect(test.kept == "Merge it.")
             test.control.voice.cancel()
+            #expect(test.sent.isEmpty)
         }
 
         /// A call takes the microphone while the person talks: half a sentence is never sent.
