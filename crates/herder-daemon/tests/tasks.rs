@@ -2472,13 +2472,16 @@ async fn a_published_page_carries_its_tailwind_css_and_icons() {
 #[derive(Default)]
 struct Commands {
     ran: Mutex<Vec<(UserId, CommandBody)>>,
+    /// What `overview` finds on the host.
+    sessions: Vec<SessionHead>,
 }
 
 impl mcp::Control for Commands {
     fn overview(&self) -> mcp::ControlFuture<mcp::Overview> {
+        let sessions = self.sessions.clone();
         Box::pin(async {
             Ok(mcp::Overview {
-                sessions: Vec::new(),
+                sessions,
                 projects: Vec::new(),
                 accounts: Vec::new(),
             })
@@ -2516,6 +2519,43 @@ impl mcp::Control for Commands {
             })
         })
     }
+}
+
+/// A summary says what a session at work is doing; an idle one's title is enough to find it.
+#[tokio::test]
+async fn overview_leaves_out_idle_sessions_summaries_unless_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::open(dir.path()).await;
+    let primary = daemon.primary(PermissionMode::Ask).await;
+    let mut tools = daemon.connect(&primary);
+    let head = |status: &str| -> SessionHead {
+        serde_json::from_value(json!({
+            "session_id": status,
+            "head_seq": 1,
+            "status": status,
+            "title": "Fix the padding",
+            "summary": "Fixes the list's padding.",
+            "account_id": "main",
+            "children_need_you": 0,
+        }))
+        .unwrap()
+    };
+    let commands = Commands {
+        sessions: vec![head("idle"), head("running"), head("needs_you")],
+        ..Commands::default()
+    };
+    daemon.manager.serve_control(Arc::new(commands)).unwrap();
+    let summarized = |overview: &Value| -> Vec<bool> {
+        let sessions = overview["sessions"].as_array().unwrap();
+        let has = |head: &Value| head.get("summary").is_some();
+        sessions.iter().map(has).collect()
+    };
+
+    let overview = tools.ok("overview", json!({})).await;
+    assert_eq!(summarized(&overview), [false, true, true], "{overview}");
+    assert_eq!(overview["sessions"][0]["title"], "Fix the padding");
+    let all = tools.ok("overview", json!({ "archived": true })).await;
+    assert_eq!(summarized(&all), [true, true, true], "{all}");
 }
 
 #[tokio::test]

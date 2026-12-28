@@ -291,8 +291,9 @@ impl Tool {
                  queue; every project; every account with its usage; and, when this host has a \
                  hub, `machines`: every other machine of the hub, whether it is online, and its \
                  sessions with title, project, status, branch and pull requests, as the person \
-                 who prompted you may see them. Use it to find the ids \
-                 the command tool takes. Returns at once."
+                 who prompted you may see them. Archived sessions, and the summaries of idle \
+                 ones, are left out unless you pass `archived`. Use it to find the ids the \
+                 command tool takes. Returns at once."
             }
             Tool::Command => {
                 "Run a herder command on the daemon you run in, as the herder apps do: create, \

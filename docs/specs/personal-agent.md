@@ -187,7 +187,9 @@ The owner has not reviewed these yet. Change them here before they are built:
   per-daemon user, not by passkey, is refused before anything reaches the hub.
 - `overview` keeps this host's `sessions` and adds `machines`: every other machine that
   replicates to the hub, whether it is online, and its sessions as the hub's index summarizes
-  them (title, project, status, branch, PRs, parent, task, summary). A
+  them (title, project, status, branch, PRs, parent, task, summary). Archived sessions, and
+  idle ones' summaries, are left out unless the call passes `archived`: with them the result
+  outgrows what an agent's CLI takes, and the personal agent has no shell to search it. A
   person on the hub sees every machine's sessions, as in their own app. With
   the hub out of reach or the person refused, `machines_unavailable` says why and the call
   still succeeds. Without a hub neither field is present.

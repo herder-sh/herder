@@ -529,6 +529,57 @@ fn listed(overview: &Value, host: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// `overview` leaves archived sessions out, on this host and the hub's other machines, unless
+/// asked for them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn overview_lists_archived_sessions_only_when_asked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &[]).await;
+    let devbox = Daemon::start(
+        &tmp.path().join("devbox"),
+        "devbox",
+        &[],
+        Some(hub.host_config("devbox")),
+    )
+    .await;
+    let mac = Daemon::start(
+        &tmp.path().join("mac"),
+        "mac",
+        &[],
+        Some(hub.host_config("mac")),
+    )
+    .await;
+    hub.online(&["devbox", "mac"]).await;
+
+    let agent = devbox.session("alice", PermissionMode::FullAccess).await;
+    let mut old = Vec::new();
+    for daemon in [&devbox, &mac] {
+        let session_id = daemon.session("alice", PermissionMode::AutoEdit).await;
+        let archive = CommandBody::ArchiveSession {
+            session_id: session_id.clone(),
+        };
+        let by = daemon.user("alice");
+        daemon.sessions.handle(by, archive).await.unwrap();
+        old.push(session_id.to_string());
+    }
+    // Written after the archived one, so once the hub lists it, it knows of the archiving.
+    let current = mac.session("alice", PermissionMode::AutoEdit).await;
+    let mut tools = devbox.connect(&agent);
+    let here = |overview: &Value| -> Vec<String> {
+        let sessions = overview["sessions"].as_array().unwrap();
+        let id = |head: &Value| head["session_id"].as_str().unwrap().to_owned();
+        sessions.iter().map(id).collect()
+    };
+
+    let overview = listed_eventually(&mut tools, "mac", &current).await;
+    assert_eq!(here(&overview), [agent.to_string()]);
+    assert_eq!(listed(&overview, "mac"), [current.to_string()]);
+
+    let all = tools.ok("overview", json!({ "archived": true })).await;
+    assert!(here(&all).contains(&old[0]), "{all}");
+    assert!(listed(&all, "mac").contains(&old[1]), "{all}");
+}
+
 /// Whether `event` is the prompt of `text` from the session `from`.
 fn message_from(event: &Event, from: &SessionId, text: &str) -> bool {
     matches!(&event.body, EventBody::ItemAdded { item }
