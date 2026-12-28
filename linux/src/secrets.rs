@@ -466,6 +466,7 @@ pub fn request_card(
     age: &gtk::Label,
     decline: impl Fn() + 'static,
     context: &[gtk::Label],
+    focus: impl FnOnce(gtk::Widget),
 ) -> gtk::Box {
     let card = vbox(10);
     card.add_css_class("request");
@@ -814,10 +815,7 @@ pub fn request_card(
             }
         });
     }
-    let focus = field.clone();
-    glib::idle_add_local_once(move || {
-        focus.grab_focus();
-    });
+    focus(field.upcast());
     card
 }
 

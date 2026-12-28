@@ -349,6 +349,15 @@ pub fn first_line(markdown: &str) -> String {
                     | TagEnd::Link
                     | TagEnd::Image
             ),
+            // A list inside an item starts without ending the item's own line.
+            Mark::Start(tag) => !matches!(
+                tag,
+                Tag::Emphasis
+                    | Tag::Strong
+                    | Tag::Strikethrough
+                    | Tag::Link { .. }
+                    | Tag::Image { .. }
+            ),
             _ => false,
         };
         if ends && !line.trim().is_empty() {

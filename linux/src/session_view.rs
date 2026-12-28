@@ -167,6 +167,8 @@ pub struct PromptDraft {
     cursor: i32,
     anchor: i32,
     images: Vec<Attached>,
+    /// How many of its images are still loading, which join it where it goes.
+    loading: usize,
 }
 
 impl PromptDraft {
@@ -176,7 +178,7 @@ impl PromptDraft {
             text,
             cursor,
             anchor: cursor,
-            images: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -207,6 +209,18 @@ impl PromptDraft {
         both.images.extend(other.images);
         both
     }
+}
+
+/// Which other view holds a session's unsent prompt, and where its toasts show.
+pub type Elsewhere = Rc<dyn Fn(&SessionKey) -> Option<(SessionView, adw::ToastOverlay)>>;
+
+fn toast_on(toasts: &adw::ToastOverlay, message: &str) {
+    toasts.add_toast(
+        adw::Toast::builder()
+            .title(glib::markup_escape_text(message))
+            .timeout(10)
+            .build(),
+    );
 }
 
 /// A prompt sent from here, waiting to join the transcript, with its images.
@@ -773,14 +787,22 @@ impl SessionView {
         }
     }
 
-    /// Gives `widget`, a new request's, the keyboard; not from outside the agent's chat, where
-    /// the person may be writing to another session.
+    /// Gives `widget`, a new request's, the keyboard; not to or from the agent's chat, where
+    /// the person may be writing to another session: the next letter would answer this one.
     fn focus_request(&self, widget: gtk::Widget) {
         let view = self.clone();
         glib::idle_add_local_once(move || {
             let focus = view.page.root().and_then(|root| root.focus());
-            let inside = focus.is_some_and(|focus| focus.is_ancestor(&view.page));
-            if inside || !view.state.borrow().in_chat {
+            let inside = |focus: &gtk::Widget| focus.is_ancestor(&view.page);
+            let in_a_chat = |focus: &gtk::Widget| {
+                std::iter::successors(Some(focus.clone()), gtk::Widget::parent)
+                    .any(|widget| widget.has_css_class("agent-chat"))
+            };
+            let mine = match &focus {
+                Some(focus) => inside(focus) || !in_a_chat(focus) && !view.state.borrow().in_chat,
+                None => !view.state.borrow().in_chat,
+            };
+            if mine {
                 widget.grab_focus();
             }
         });
@@ -792,20 +814,61 @@ impl SessionView {
             let draft = self.state.borrow_mut().drafts.remove(key);
             return draft.unwrap_or_default();
         }
-        let draft = self.composed();
-        self.state.borrow_mut().sends_when_loaded = false;
+        let mut draft = self.composed();
+        {
+            let mut state = self.state.borrow_mut();
+            draft.loading = std::mem::take(&mut state.loading);
+            state.sends_when_loaded = false;
+        }
         self.restore_prompt(PromptDraft::default());
         draft
     }
 
+    /// The text of [`Self::take_draft`], left where it is.
+    pub fn draft_text(&self, key: &SessionKey) -> String {
+        if self.key().as_ref() == Some(key) {
+            return self.composed().text;
+        }
+        let state = self.state.borrow();
+        let draft = state.drafts.get(key);
+        draft.map(|draft| draft.text.clone()).unwrap_or_default()
+    }
+
+    /// Has `changed` told each change of the words in the composer.
+    pub fn connect_typed(&self, changed: impl Fn() + 'static) {
+        let buffer = self.composer.text.buffer();
+        buffer.connect_changed(move |_| changed());
+    }
+
+    /// Has `elsewhere` say which other view holds a session's unsent prompt now, if one does,
+    /// and where to say what went wrong with it.
+    pub fn set_elsewhere(&self, elsewhere: Elsewhere) {
+        *self.elsewhere.borrow_mut() = Some(elsewhere);
+    }
+
+    fn elsewhere(&self, key: &SessionKey) -> Option<(SessionView, adw::ToastOverlay)> {
+        let elsewhere = self.elsewhere.borrow().clone();
+        elsewhere.and_then(|elsewhere| elsewhere(key))
+    }
+
+    /// The view that holds the unsent prompt of `key`, which was in this one; none when this
+    /// one shows another session by now.
+    fn holder(&self, key: Option<&SessionKey>) -> Option<SessionView> {
+        let elsewhere = self.elsewhere(key?).map(|(view, _)| view);
+        elsewhere.or_else(|| (self.key().as_ref() == key).then(|| self.clone()))
+    }
+
     /// Adds `draft` to the unsent prompt of `key`, shown or not.
     pub fn add_draft(&self, key: &SessionKey, draft: PromptDraft) {
-        if draft.is_empty() {
+        if draft.is_empty() && draft.loading == 0 {
             return;
         }
-        let both = self.take_draft(key).and(draft);
+        let own = self.take_draft(key);
+        let loading = own.loading + draft.loading;
+        let both = own.and(draft);
         if self.key().as_ref() == Some(key) {
             self.restore_prompt(both);
+            self.state.borrow_mut().loading = loading;
         } else {
             self.state.borrow_mut().drafts.insert(key.clone(), both);
         }
@@ -821,6 +884,7 @@ impl SessionView {
             cursor: buffer.cursor_position(),
             anchor: buffer.iter_at_mark(&buffer.selection_bound()).offset(),
             images: self.state.borrow().attached.clone(),
+            loading: 0,
         }
     }
 
@@ -875,6 +939,7 @@ impl SessionView {
                         cursor: buffer.cursor_position(),
                         anchor: buffer.iter_at_mark(&buffer.selection_bound()).offset(),
                         images: std::mem::take(&mut state.attached),
+                        loading: 0,
                     };
                     state.drafts.insert(previous, draft);
                 }
@@ -1638,7 +1703,10 @@ impl SessionView {
             approval.reason,
             approval.note.as_deref(),
         );
-        crate::secrets::request_card(asked, secret, &age, decline, &context)
+        let view = self.clone();
+        crate::secrets::request_card(asked, secret, &age, decline, &context, move |field| {
+            view.focus_request(field);
+        })
     }
 
     // screen: request-card
@@ -2438,7 +2506,16 @@ impl SessionView {
         self.begin_load();
         glib::spawn_future_local(async move {
             let loaded = loading.await;
+            // The prompt may have moved between the agent's chat and its session in full.
+            let Some(view) = view.holder(key.as_ref()) else {
+                return;
+            };
             if view.key() != key {
+                if let (Some(key), Ok(image)) = (&key, loaded) {
+                    let mut draft = PromptDraft::default();
+                    draft.images.push(image);
+                    view.add_draft(key, draft);
+                }
                 return;
             }
             let result = loaded.and_then(|attached| {
@@ -2492,9 +2569,9 @@ impl SessionView {
                     .await
                     .ok()
                     .and_then(|value| value.get::<gdk::FileList>().ok());
-                if view.key() != key {
+                let Some(view) = view.holder(key.as_ref()).filter(|v| v.key() == key) else {
                     return;
-                }
+                };
                 let read = files.is_some();
                 if let Some(files) = files {
                     view.attach_files(files.files());
@@ -2508,9 +2585,9 @@ impl SessionView {
             self.begin_load();
             glib::spawn_future_local(async move {
                 let texture = clipboard.read_texture_future().await;
-                if view.key() != key {
+                let Some(view) = view.holder(key.as_ref()).filter(|v| v.key() == key) else {
                     return;
-                }
+                };
                 let read = matches!(texture, Ok(Some(_)));
                 match texture {
                     Ok(Some(texture)) => {
@@ -2601,12 +2678,7 @@ impl SessionView {
     }
 
     fn toast(&self, message: &str) {
-        self.toasts.add_toast(
-            adw::Toast::builder()
-                .title(glib::markup_escape_text(message))
-                .timeout(10)
-                .build(),
-        );
+        toast_on(&self.toasts, message);
     }
 
     fn interrupt(&self) {
@@ -2653,7 +2725,13 @@ impl SessionView {
         glib::spawn_future_local(async move {
             if let Err(message) = reply.await {
                 view.restore_refused(&key, &pending);
-                view.toast(&message);
+                // What the person writes to it now is in another view: this one is not seen.
+                if let Some((holder, toasts)) = view.elsewhere(&key) {
+                    holder.add_draft(&key, view.take_draft(&key));
+                    toast_on(&toasts, &message);
+                } else {
+                    view.toast(&message);
+                }
             }
         });
     }
