@@ -6841,7 +6841,7 @@ fn add_bot_stays_open_until_the_bot_is_saved() {
     let is_stuck = Rc::clone(&stuck);
     window.set_sender(Rc::new(move |host_id: HostId, command: CommandBody| {
         log.borrow_mut().push((host_id, command.clone()));
-        let (linked, stuck) = (is_linked.get(), is_stuck.get());
+        let (linked, stuck) = (is_linked.get(), Rc::clone(&is_stuck));
         Box::pin(async move {
             Ok(match command {
                 CommandBody::ListBots => CommandResult::Bots { bots: Vec::new() },
@@ -6862,7 +6862,12 @@ fn add_bot_stays_open_until_the_bot_is_saved() {
                     secrets: Vec::new(),
                 },
                 // The hub went away: its answer comes whenever it is back.
-                CommandBody::GrantSecretSet { .. } if stuck => std::future::pending().await,
+                CommandBody::GrantSecretSet { .. } => {
+                    while stuck.get() {
+                        glib::timeout_future(Duration::from_millis(5)).await;
+                    }
+                    CommandResult::Applied
+                }
                 _ => CommandResult::Applied,
             })
         })
@@ -6915,15 +6920,16 @@ fn add_bot_stays_open_until_the_bot_is_saved() {
     until("the dialog closed", || closed.get());
 
     stuck.set(false);
+    settle(Duration::from_millis(100));
+    let put = |(host, command): &(HostId, CommandBody)| {
+        host.as_str() == "studio"
+            && matches!(command, CommandBody::PutBot { bot } if bot.name == "ops")
+    };
+    assert!(!sent.borrow().iter().any(put), "saved after Cancel");
     let (dialog, closed) = open();
     click_response(&dialog, "Add bot");
     until("the dialog closed", || closed.get());
-    assert!(
-        sent.borrow()
-            .iter()
-            .any(|(host, command)| host.as_str() == "studio"
-                && matches!(command, CommandBody::PutBot { bot } if bot.name == "ops"))
-    );
+    assert!(sent.borrow().iter().any(put));
 }
 
 /// An API token Jira's form can't send keeps the dialog open, to fill in what is missing.

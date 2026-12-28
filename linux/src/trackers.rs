@@ -989,9 +989,10 @@ impl TrackerPage {
             token.set_text("");
             crate::mcp::show(&message, "Checking the token with Jira…", false);
             dialog.set_response_enabled("connect", false);
+            let closing = dialog.clone();
             let (page, dialog, message) = (page.clone(), dialog.clone(), message.clone());
             let close = Rc::clone(&close);
-            glib::spawn_future_local(async move {
+            let connecting = glib::spawn_future_local(async move {
                 match page.connect_token(site, email, &value).await {
                     Ok(integration) => {
                         close();
@@ -1005,6 +1006,8 @@ impl TrackerPage {
                     }
                 }
             });
+            // Cancelled, it sends nothing more.
+            closing.connect_closed(move |_| connecting.abort());
         });
         dialog.present(Some(anchor));
     }
