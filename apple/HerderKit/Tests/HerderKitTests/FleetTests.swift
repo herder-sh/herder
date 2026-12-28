@@ -86,6 +86,25 @@ struct FleetTests {
         #expect(await eventually { fleet.machines.first?.connection == .connected })
     }
 
+    /// A window replaced by another, whose view follows before the first one's stops.
+    @Test(.enabled(if: FakeDaemon.path != nil, "needs HERDER_FAKE_DAEMON"))
+    func theNextWindowFollowsOnceTheFirstIsGone() async throws {
+        let daemon = try FakeDaemon()
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            Issue.record("cannot open a fresh profile")
+            return
+        }
+        let first = Task { await fleet.follow() }
+        await Task.yield()
+        let second = Task { await fleet.follow() }
+        defer { second.cancel() }
+        await Task.yield()
+        first.cancel()
+
+        try await fleet.signIn(to: daemon)
+        #expect(await eventually { fleet.machines.first?.connection == .connected })
+    }
+
     @Test(.enabled(if: FakeDaemon.path != nil, "needs HERDER_FAKE_DAEMON"))
     func aSessionStartedFromTheAppShowsLiveRenamesAndArchives() async throws {
         let daemon = try FakeDaemon()

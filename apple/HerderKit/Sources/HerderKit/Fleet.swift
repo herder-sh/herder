@@ -534,23 +534,19 @@ public final class Fleet {
         try? client.showSessions(hostId: hostId, sessionIds: shown)
     }
 
-    @ObservationIgnored private var keepsFollowing = false
-    /// A window follows them.
-    @ObservationIgnored private var follows = false
+    /// Follows the client's changes. There is one, which no window owns: a window that goes
+    /// takes nothing from the next one, or from an app without any.
+    @ObservationIgnored private var following: Task<Void, Never>?
 
     /// Follows the client's changes for as long as the app runs, with or without a window.
     func keepFollowing() {
-        guard !keepsFollowing, !follows else { return }
-        keepsFollowing = true
-        Task { await followChanges() }
+        if following == nil { following = Task { await followChanges() } }
     }
 
-    /// Follows the client's changes until it stops; runs for as long as the fleet is shown.
+    /// Follows the client's changes until it stops.
     public func follow() async {
-        guard !keepsFollowing, !follows else { return }
-        follows = true
-        defer { follows = false }
-        await followChanges()
+        keepFollowing()
+        await following?.value
     }
 
     private func followChanges() async {
