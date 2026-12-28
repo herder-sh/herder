@@ -29,8 +29,11 @@ struct ApprovalRequest: Equatable, Hashable {
 
     /// A terminal's waiting login, as its machine tells of it.
     enum Login: Equatable, Hashable {
-        /// What the device calls itself, where it connects from, and since when it waits.
-        case known(client: String, address: String?, route: LoginRoute, startedAt: String)
+        /// What the device calls itself, where it connects from, and since when it waits; the
+        /// device's certificate fingerprint, which approving names, and the socket its
+        /// connection came in on, when the machine tells them.
+        case known(client: String, address: String?, route: LoginRoute, startedAt: String,
+                   device: String? = nil, peer: String? = nil)
         /// The machine's herder is from before it tells.
         case untold
 
@@ -38,14 +41,42 @@ struct ApprovalRequest: Equatable, Hashable {
         /// know the command is thrown: then there is nothing to approve.
         @MainActor static func read(_ inspect: () async throws -> CommandResult) async throws -> Login {
             do {
-                guard case .waitingLogin(let client, let address, let route, let startedAt, _, _) = try await inspect()
+                guard case .waitingLogin(let client, let address, let route, let startedAt, let device, let peer) = try await inspect()
                 else { throw HerderError.Local(detail: "The machine answered something else.") }
-                return .known(client: client, address: address, route: route, startedAt: startedAt)
+                return .known(client: client, address: address, route: route, startedAt: startedAt,
+                              device: device, peer: peer)
             } catch let error as HerderError where error.needsNewerHerder {
                 return .untold
             } catch HerderError.Rejected(let info) where info.code == .notFound {
                 throw HerderError.Local(detail: "Nothing waits to sign in with that code there. Check the code, or start the login again.")
             }
+        }
+
+        /// The device approving names, so no other is approved in its place.
+        var device: String? {
+            guard case .known(_, _, _, _, let device, _) = self else { return nil }
+            return device
+        }
+    }
+
+    /// A login that came through the bridge of herder on this computer: the stream the daemon
+    /// here carries to the machine, for the page the browser runs (docs/specs/web-local-bridge.md).
+    struct ThisComputer: Equatable, Hashable {
+        /// What the page says it is: the `Origin` the bridge let in.
+        let origin: String
+
+        /// Whether `login`, to the machine of `fingerprint`, came through this computer's
+        /// bridge: the machine's word for the socket it came in on (`peer`), and that of the
+        /// daemon on this computer, `gateway`, asked through `inspect`, that a stream it carries
+        /// to that machine has that socket now. Nil whenever either can't tell: with no daemon
+        /// here answering, from a machine that doesn't tell the socket, or a daemon that
+        /// doesn't know the question. Only then is the sheet the ordinary one.
+        @MainActor static func check(_ login: Login?, fingerprint: String, gateway: GatewayState,
+                                     inspect: (HostId, CommandBody) async throws -> CommandResult) async -> ThisComputer? {
+            guard case .known(_, _, _, _, _, let peer?)? = login, case .through(let own) = gateway,
+                  case .bridgeStream(let origin, _)? = try? await inspect(own, .inspectBridge(target: fingerprint.lowercased(), peer: peer))
+            else { return nil }
+            return ThisComputer(origin: origin)
         }
     }
 
@@ -63,6 +94,8 @@ struct ApprovalRequest: Equatable, Hashable {
     var browser: Browser?
     /// A terminal's login, once its machine answered for its code.
     var login: Login?
+    /// The bridge of herder on this computer that carried the login, once its daemon said so.
+    var thisComputer: ThisComputer?
 
     /// A `herder://own` link of `herder service install`, or a `herder://login` link of
     /// `herder login`; nil for another link, or one missing what it needs.
@@ -111,8 +144,14 @@ struct ApprovalRequest: Equatable, Hashable {
         case .machine:
             return about.isEmpty ? [] : [Fact(name: "Address", value: about)]
         case .login:
-            guard case .known(let client, let address, let route, let startedAt)? = login else { return [] }
-            return [Fact(name: "Calls itself", value: client.isEmpty ? "No name given" : client),
+            guard case .known(let client, let address, let route, let startedAt, _, _)? = login else { return [] }
+            let calls = Fact(name: "Calls itself", value: client.isEmpty ? "No name given" : client)
+            if let thisComputer {
+                // Its address is this computer's own: what counts is the page it says it is.
+                return [Fact(name: "From", value: "A page that says it is \(thisComputer.origin)"), calls,
+                        Fact(name: "Started", value: Self.started(startedAt, now: now))]
+            }
+            return [calls,
                     Fact(name: "Address", value: Self.origin(address, route)),
                     Fact(name: "Started", value: Self.started(startedAt, now: now))]
         case .browser:
@@ -274,7 +313,8 @@ extension Fleet {
             guard case .passkeyChallenge(let challenge, _) = try await client.send(hostId: hostId, command: .passkeyChallenge)
             else { throw HerderError.Local(detail: "\(request.name) did not send a challenge") }
             let assertion = try await authenticator.sign(challenge)
-            _ = try await client.send(hostId: hostId, command: .approveLogin(code: request.code, assertion: assertion, device: nil))
+            _ = try await client.send(hostId: hostId, command: .approveLogin(code: request.code, assertion: assertion,
+                                                                              device: request.login?.device))
             return nil
         case .browser:
             guard let browser = request.browser else {
@@ -296,6 +336,11 @@ extension Fleet {
         var request = request
         request.login = try await ApprovalRequest.Login.read {
             try await client.send(hostId: hostId, command: .inspectLogin(code: request.code))
+        }
+        request.thisComputer = await ApprovalRequest.ThisComputer.check(
+            request.login, fingerprint: request.fingerprint, gateway: client.gateway()
+        ) { own, question in
+            try await client.send(hostId: own, command: question)
         }
         return request
     }
