@@ -47,6 +47,12 @@ for watch in "$app"/Watch/*.app; do
   done
   codesign --force --sign - "$watch"
 done
+# Its extensions too: the controls, which need no entitlements.
+for extension in "$app"/PlugIns/*.appex; do
+  if [ -d "$extension" ]; then
+    codesign --force --sign - "$extension"
+  fi
+done
 # The export signs with the entitlements it finds in the archived app's signature, and an
 # unsigned app has none: without this ad-hoc signature carrying them, the app lacks
 # webcredentials:herder.sh and every passkey approval fails as "not associated with domain".

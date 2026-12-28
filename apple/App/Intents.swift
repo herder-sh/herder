@@ -21,22 +21,6 @@ struct SpeakToChatIntent: AppIntent {
     }
 }
 
-/// herder opens listening for your personal agent. Opening it asks for Face ID or the passcode on
-/// a locked iPhone, so nothing is recorded before.
-struct TalkToAgentIntent: AppIntent {
-    static var title: LocalizedStringResource { "Talk to your agent" }
-    static var description: IntentDescription {
-        IntentDescription("Opens herder, listening for your personal agent.")
-    }
-    static var openAppWhenRun: Bool { true }
-
-    @MainActor
-    func perform() async throws -> some IntentResult {
-        ShortcutActions.talkToAgent()
-        return .result()
-    }
-}
-
 /// A chat started with what you say or type, on the machine New Chat picks.
 struct AskIntent: AppIntent {
     static var title: LocalizedStringResource { "Ask herder" }
