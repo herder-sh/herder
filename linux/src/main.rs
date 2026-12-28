@@ -52,6 +52,7 @@ const fn shown(url: &'static str) -> &'static str {
 mod add_device;
 #[cfg(target_os = "linux")]
 mod agent_line;
+#[cfg(target_os = "linux")]
 mod agents;
 #[cfg(target_os = "linux")]
 mod always_on;
