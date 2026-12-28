@@ -117,7 +117,7 @@ private struct SessionPane: View {
                 // rows around the reader.
                 // Its jumps (the rail, Find, the arrow to the end) go unanimated: rows can still
                 // resize while an animated one is on its way, and it lands where they were.
-                VStack(alignment: .leading, spacing: Space.p16) {
+                reproStack {
                     if fleet.loadingEarlier(key) {
                         HStack(spacing: Space.p8) {
                             ProgressView().controlSize(.small).tint(Theme.secondary)
@@ -143,10 +143,10 @@ private struct SessionPane: View {
                             .environment(\.findHighlight, find.highlight(block.id))
                             // In the content's space, which scrolling does not change: only
                             // layout does.
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TranscriptPlace.space)) } action: {
-                                place.laid(block.id, $0)
+                            .repro("norowgeo") {
+                                $0.onGeometryChange(for: CGRect.self) { $0.frame(in: .named(TranscriptPlace.space)) } action: { place.laid(block.id, $0) }
+                                    .onDisappear { place.laid(block.id, nil) }
                             }
-                            .onDisappear { place.laid(block.id, nil) }
                     }
                     // A turn waiting for its usage limit to reset says so in its failure's card.
                     if model?.loaded == true && model?.status == .waitingForCapacity && model?.retryAt == nil {
@@ -156,8 +156,8 @@ private struct SessionPane: View {
                     // The bottom margin is the stack's spacing above this row.
                     Color.clear.frame(height: 1).id(TranscriptEnd.id)
                 }
-                .scrollTargetLayout()
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .repro("notarget") { $0.scrollTargetLayout() }
+                .repro("noframe") { $0.frame(maxWidth: .infinity, alignment: .leading) }
                 // In the session's column, so a user's message ends on the composer's right edge.
                 // By padding from the measured width, not `SessionColumnLayout`: a layout that
                 // sized the stack itself left the end of a long session blank on the Mac.
@@ -290,6 +290,11 @@ private struct SessionPane: View {
         }
         #endif
         }
+    }
+
+    @ViewBuilder private func reproStack<C: View>(@ViewBuilder _ content: () -> C) -> some View {
+        if Repro.off == "lazy" { LazyVStack(alignment: .leading, spacing: Space.p16) { content() } }
+        else { VStack(alignment: .leading, spacing: Space.p16) { content() } }
     }
 
     /// Scrolls the transcript to the block `id`. The reader no longer follows the end, unless
@@ -742,8 +747,11 @@ private struct FollowsEnd: ViewModifier {
     /// reports none, and the offset kept took it back up as the next block came, no longer
     /// following the end.
     private func scroll(toOffset y: CGFloat) {
+        Repro.note("position to \(y)")
         position.scrollTo(y: y)
-        onMainRunLoop(after: 0) {
+        guard Repro.off != "noreset" else { return }
+        onMainRunLoop(after: Repro.off == "latereset" ? 0.1 : 0) {
+            Repro.note("let go, y=\(position.y.map { "\($0)" } ?? "-")")
             if position.y != nil { position = ScrollPosition() }
         }
     }
@@ -753,6 +761,7 @@ private struct FollowsEnd: ViewModifier {
     /// later. A session opened 692 pt short of its end and stayed there.
     private func toEnd() {
         movedAt = .now
+        Repro.note("toEnd")
         if window.reachesEnd(in: latest.blocks) {
             proxy.scrollTo(TranscriptEnd.id, anchor: .bottom)
         } else {
@@ -768,6 +777,7 @@ private struct FollowsEnd: ViewModifier {
         // their move, which SwiftUI reports later, and going to its end took back a wheel's
         // first tick up.
         onMainRunLoop(after: 0.15) {
+            Repro.note("check follows=\(follows) scrolling=\(scrolling) wheeled=\(wheeled) up=\(wheeledUpSinceMoved) hand=\(handJustMoved) offset=\(latest.state?.offsetY ?? -1) end=\(latest.state?.endOffset ?? -1)")
             guard follows, !scrolling, !wheeled, !wheeledUpSinceMoved, !handJustMoved,
                   let state = latest.state, !state.fits,
                   state.shortOfEnd else { return }
@@ -960,12 +970,12 @@ private struct FollowsEnd: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .scrollPosition($position)
+            .repro("noposition") { $0.scrollPosition($position) }
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .alignment)
             // Anchored at the bottom, growth anywhere pushes what is read up; unanchored, the
             // view keeps its offset, and `TranscriptPlace` the reader's rows.
-            .defaultScrollAnchor(follows || growsAbove ? .bottom : nil, for: .sizeChanges)
+            .defaultScrollAnchor(Repro.off != "noanchor" && (follows || growsAbove) ? .bottom : nil, for: .sizeChanges)
             .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in
                 let ids = ids.filter { $0 != TranscriptEnd.id }
                 top.id = ids.first
@@ -992,6 +1002,7 @@ private struct FollowsEnd: ViewModifier {
             }
             .onScrollGeometryChange(for: TranscriptScrollState.self, of: { TranscriptScrollState($0) }) { old, state in
                 log.geometry(state, blocks: blocks.count, key: key)
+                Repro.note("geometry offset=\(state.offsetY) end=\(state.endOffset) was=\(old.offsetY) position=\(position.y.map { "\($0)" } ?? "-")")
                 latest.state = state
                 // A clamp has moved the view: let go of its offset.
                 if position.y != nil { position = ScrollPosition() }
@@ -1017,6 +1028,7 @@ private struct FollowsEnd: ViewModifier {
                 // The last row laid out is not the session's: at it, the reader is not at the end.
                 if !follows && !window.reachesEnd(in: blocks) { next.follows = false }
                 follows = next.follows
+                Repro.note("next \(next.move) follows=\(next.follows)")
                 switch next.move {
                 case .none: break
                 case .toEnd where handJustMoved:

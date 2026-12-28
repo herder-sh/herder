@@ -146,6 +146,42 @@ final class TranscriptScrollTests {
         self.fleet = fleet
     }
 
+    @Test(arguments: ["base", "noreset", "latereset", "noposition", "noanchor", "norowgeo", "notarget", "noframe", "lazy"])
+    func whoMovesTheView(_ off: String) async throws {
+        Repro.off = off
+        defer { Repro.off = "" }
+        load()
+        let scroll = try await open()
+        scroll.contentView.postsBoundsChangedNotifications = true
+        let last = LastTop(scroll.top)
+        let watch = NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: nil) { _ in
+            let stack: [String] = Thread.callStackSymbols
+            MainActor.assumeIsolated {
+                guard scroll.top != last.top else { return }
+                last.top = scroll.top
+                Repro.note("VIEW to \(scroll.top) fromEnd=\(scroll.fromEnd)")
+                for frame in stack.dropFirst(4).prefix(34) {
+                    let words = frame.split(separator: " ").dropFirst(1).filter { !$0.hasPrefix("0x") }
+                    Repro.lines.append("    " + String(words.joined(separator: " ").prefix(170)))
+                }
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(watch) }
+        Repro.lines = []
+        Repro.began = .now
+        var short: [String] = []
+        for line in 1...8 {
+            Repro.note("== height \(700 - 16 * line)")
+            window.setContentSize(NSSize(width: 900, height: 700 - 16 * line))
+            await Self.settle(scroll)
+            await Self.spin(0.6)
+            Repro.note("== ends fromEnd=\(scroll.fromEnd)")
+            if !scroll.atEnd { short.append("\(line):\(scroll.fromEnd)") }
+        }
+        print("HOSTED \(off) short=\(short.count) \(short)")
+        for line in Repro.lines.prefix(off == "base" ? 900 : 500) { print("TRACE \(off) \(line)") }
+    }
+
     @Test func aLongSessionOpensAtItsEndAndFollowsWhatComes() async throws {
         load()
         let scroll = try await open()
@@ -980,4 +1016,9 @@ struct FoldSpotTests {
         #expect(FoldSpot.anchor(of: CGRect(x: 0, y: -2000, width: 80, height: 20), in: viewport).y == 0)
         #expect(FoldSpot.anchor(of: .zero, in: .zero) == .bottom)
     }
+}
+
+@MainActor private final class LastTop {
+    var top: CGFloat
+    init(_ top: CGFloat) { self.top = top }
 }
