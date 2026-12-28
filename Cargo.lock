@@ -2829,6 +2829,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "herder-agent-line"
+version = "0.33.1"
+dependencies = [
+ "herder-client-core",
+ "herder-protocol",
+ "pulldown-cmark",
+]
+
+[[package]]
 name = "herder-client-core"
 version = "0.33.1"
 dependencies = [
@@ -2977,6 +2986,7 @@ version = "0.33.1"
 dependencies = [
  "gtk4",
  "herder-adapters",
+ "herder-agent-line",
  "herder-client-core",
  "herder-daemon",
  "herder-protocol",

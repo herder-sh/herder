@@ -39,6 +39,7 @@ getrandom-02 = { package = "getrandom", version = "0.2", features = ["js"] }
 gloo-timers = { version = "0.3", features = ["futures"] }
 gtk = { package = "gtk4", version = "0.11", features = ["v4_12"] }
 herder-adapters = { path = "crates/herder-adapters" }
+herder-agent-line = { path = "crates/herder-agent-line" }
 herder-client-core = { path = "crates/herder-client-core" }
 herder-daemon = { path = "crates/herder-daemon" }
 herder-protocol = { path = "crates/herder-protocol" }
