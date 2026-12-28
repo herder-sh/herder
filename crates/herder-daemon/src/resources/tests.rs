@@ -75,8 +75,14 @@ async fn a_systemd_without_a_scope_oom_policy_still_runs_scopes() {
     };
     assert_eq!(probe(old).await, Ok(false));
     assert_eq!(probe(|_| async { Ok(()) }).await, Ok(true));
-    let none = |_| async { Err("no user session".to_owned()) };
-    assert_eq!(probe(none).await, Err("no user session".to_owned()));
+    // Anything else that fails is no answer about the property.
+    let slow = |property: Option<&'static str>| async move {
+        property.map_or(Ok(()), |_| Err("systemd-run did not answer".to_owned()))
+    };
+    assert_eq!(
+        probe(slow).await,
+        Err("systemd-run did not answer".to_owned())
+    );
 
     let scopes = Scopes {
         oom_policy: false,

@@ -23,8 +23,8 @@
 //!   would have killed one compiler.
 //! - `OOMPolicy=continue` kills only the process that ran out, such as one `rustc`, and leaves
 //!   the agent running to see its command fail; systemd's default would stop the whole scope.
-//!   systemd before 253 refuses the property on a scope, and never stops one for running out,
-//!   so it is left out there.
+//!   systemd before 253 refuses the property on a scope, so it is left out there: 252 then
+//!   kills the whole scope, and older ones only the process.
 //! - The limits come from the daemon's `[resources]` table ([`ResourcesConfig`]), computed from
 //!   the host's memory at start. Child sessions get a smaller CPU weight than primaries.
 //!
@@ -634,15 +634,16 @@ fn unit_prefix(session: &SessionId) -> String {
 }
 
 /// Whether scopes work here, trying one with `run`, and if so whether they take `OOMPolicy`:
-/// an older systemd refuses to start a scope with a property it does not know.
+/// an older systemd refuses to start a scope with it, naming it.
 async fn probe<F>(run: impl Fn(Option<&'static str>) -> F) -> Result<bool, String>
 where
     F: Future<Output = Result<(), String>>,
 {
-    if run(Some(OOM_POLICY)).await.is_ok() {
-        return Ok(true);
+    match run(Some(OOM_POLICY)).await {
+        Ok(()) => Ok(true),
+        Err(err) if err.contains("OOMPolicy") => run(None).await.map(|()| false),
+        Err(err) => Err(err),
     }
-    run(None).await.map(|()| false)
 }
 
 /// Runs a no-op command in a scope with `property`, the way sessions will.
