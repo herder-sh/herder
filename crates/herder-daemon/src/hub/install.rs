@@ -25,6 +25,9 @@ pub const PORT: u16 = DEFAULT_PORT + 1;
 /// How long the installer waits for the hub to take a pairing request.
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// How long the installer waits between tries.
+const RETRY: Duration = Duration::from_millis(250);
+
 /// The hub this machine runs, or may run, next to its daemon.
 #[derive(Clone)]
 pub struct LocalHub {
@@ -139,19 +142,35 @@ impl LocalHub {
 
     /// The hub's answer to `request`, once it takes requests: it may be starting.
     fn ask(&self, request: &Request) -> Result<Response> {
-        let started = Instant::now();
+        self.ask_within(request, START_TIMEOUT)
+    }
+
+    /// [`Self::ask`], giving up after `wait`: each try waits for its answer only as long as
+    /// is left of it.
+    fn ask_within(&self, request: &Request, wait: Duration) -> Result<Response> {
+        let deadline = Instant::now() + wait;
         loop {
-            match control::request(&self.dir, request) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            match control::request_within(&self.dir, request, left) {
                 Ok(answer) => return Ok(answer),
-                Err(err) if started.elapsed() >= START_TIMEOUT => {
+                Err(_) if Instant::now() < deadline => std::thread::sleep(RETRY),
+                Err(err) => {
+                    let log = self.services.log_hint(&self.service());
+                    // It took the request: it started, and asking again is safe.
+                    if err.is::<control::NoAnswer>() {
+                        bail!(
+                            "the hub did not answer within {} s: this machine may be busy; \
+                             see why in {log}",
+                            wait.as_secs()
+                        );
+                    }
                     return Err(err).with_context(|| {
                         format!(
-                            "the hub did not start; see why in {}",
-                            self.services.log_hint(&self.service())
+                            "the hub did not start within {} s; see why in {log}",
+                            wait.as_secs()
                         )
                     });
                 }
-                Err(_) => std::thread::sleep(Duration::from_millis(250)),
             }
         }
     }
@@ -311,6 +330,36 @@ mod tests {
         fn log_hint(&self, _: &Service) -> String {
             "nowhere".into()
         }
+    }
+
+    #[test]
+    fn a_hub_that_never_answers_is_given_up_on_after_the_wait() {
+        let tmp = tempfile::tempdir().unwrap();
+        // It takes the connection, as a loaded hub's socket does, and never answers.
+        let _listener =
+            std::os::unix::net::UnixListener::bind(tmp.path().join(control::SOCKET)).unwrap();
+        let hub = LocalHub {
+            dir: tmp.path().to_path_buf(),
+            port: None,
+            services: Arc::new(Recorded::default()),
+            cliproxyapi: None,
+        };
+        let started = Instant::now();
+        let err = hub
+            .ask_within(&Request::Own, Duration::from_secs(1))
+            .unwrap_err();
+        assert!(
+            started.elapsed() < Duration::from_secs(3),
+            "{:?}",
+            started.elapsed()
+        );
+        let message = format!("{err:#}");
+        assert!(
+            message.contains("the hub did not answer within 1 s"),
+            "{message}"
+        );
+        assert!(!message.contains("did not start"), "{message}");
+        assert!(!message.contains("check before"), "{message}");
     }
 
     #[test]

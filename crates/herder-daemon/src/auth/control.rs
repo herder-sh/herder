@@ -12,7 +12,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use herder_protocol::{DeviceId, Role, RouteStatus, SecretValue, Timestamp, UserInfo};
 use nix::ifaddrs::getifaddrs;
 use nix::net::if_::InterfaceFlags;
@@ -342,8 +342,21 @@ pub fn request(data_dir: &Path, request: &Request) -> Result<Response> {
     request_within(data_dir, request, ANSWER_TIMEOUT)
 }
 
+/// The daemon took the request but did not answer in time: [`request_within`]'s error then.
+/// Callers that retry tell it apart, to say what their own wait came to.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "the herder daemon did not answer within {} s: this machine may be busy. The daemon may \
+     still have done what you asked; check before you try again",
+    .waited.as_secs()
+)]
+pub struct NoAnswer {
+    /// How long the request waited for the answer.
+    pub waited: Duration,
+}
+
 /// [`request`], waiting `timeout` for the answer.
-fn request_within(data_dir: &Path, request: &Request, timeout: Duration) -> Result<Response> {
+pub fn request_within(data_dir: &Path, request: &Request, timeout: Duration) -> Result<Response> {
     let path = data_dir.join(SOCKET);
     let mut stream = StdUnixStream::connect(&path).with_context(|| {
         format!(
@@ -351,7 +364,8 @@ fn request_within(data_dir: &Path, request: &Request, timeout: Duration) -> Resu
             path.display()
         )
     })?;
-    stream.set_read_timeout(Some(timeout))?;
+    // A zero timeout is refused; a caller's deadline that just ran out leaves one.
+    stream.set_read_timeout(Some(timeout.max(Duration::from_millis(1))))?;
     let mut text = serde_json::to_string(request)?;
     text.push('\n');
     stream.write_all(text.as_bytes())?;
@@ -359,11 +373,7 @@ fn request_within(data_dir: &Path, request: &Request, timeout: Duration) -> Resu
     if let Err(err) = BufReader::new(stream).read_line(&mut line) {
         // What a read that timed out fails with depends on the system.
         if matches!(err.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) {
-            bail!(
-                "the herder daemon did not answer within {} s: this machine may be busy. The \
-                 daemon may still have done what you asked; check before you try again",
-                timeout.as_secs()
-            );
+            return Err(NoAnswer { waited: timeout }.into());
         }
         return Err(err).context("reading the daemon's answer");
     }
