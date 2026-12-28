@@ -46,6 +46,6 @@ for round in $(seq 60); do
       grep "REPRO count" "$out/case.log" | head -30 | sed "s/.*REPRO/REPRO/" | cut -c1-200 || true
       [ "$r" = FROZE ] || xcrun xcresulttool get test-results summary --path "$out/tests.xcresult" 2>/dev/null | jq -r '.testFailures[]?.failureText' | head -5 || true
     fi
-    [ $((SECONDS - began)) -lt 5200 ] || { echo "out of time"; exit 0; }
+    [ $((SECONDS - began)) -lt 3000 ] || { echo "out of time"; exit 0; }
   done
 done
