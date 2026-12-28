@@ -132,6 +132,21 @@ struct RequestAlerts {
         }
     }
 
+    /// Tells of the `answer` of the person's agent, `name`. iOS shows its words on a locked iPhone
+    /// only where the person lets it. A hub's push of the same answer takes its place: both go by
+    /// the session's id.
+    func answered(_ answer: String, from name: String, of agent: SessionKey) async {
+        guard enabled else { return }
+        let content = UNMutableNotificationContent()
+        content.title = name
+        content.body = answer
+        content.sound = .default
+        content.categoryIdentifier = SessionPush.category
+        content.threadIdentifier = "\(agent.hostId)/\(agent.sessionId)"
+        try? await UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: agent.sessionId, content: content, trigger: nil))
+    }
+
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {

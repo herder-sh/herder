@@ -117,7 +117,7 @@ struct AgentCapsule: View {
                 Button(inApp ? "Open Settings" : "Open System Settings") { act(.openSettings) }.buttonStyle(.primary)
                 Button("Type instead") { act(.openChat) }.buttonStyle(.secondary)
             case .microphone, .recognition: Button("Type instead") { act(.openChat) }.buttonStyle(.primary)
-            case .away, .notSent: Button("Open chat") { act(.openChat) }.buttonStyle(.primary)
+            case .away, .notSent, .kept: Button("Open chat") { act(.openChat) }.buttonStyle(.primary)
             // Here already.
             case .noHub, .off: if !inApp { Button("Open herder") { act(.openHerder) }.buttonStyle(.primary) }
             }

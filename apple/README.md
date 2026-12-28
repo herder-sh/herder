@@ -63,6 +63,11 @@ through an App Store Connect API key. The release needs these secrets:
   its private key, as a base64 `.p12`, and its password. Cloud-managed signing cannot make a
   Developer ID certificate for this team.
 
+Every bundle in the app needs its App ID in the developer account. Register a new one before the
+first upload that has it: the export stopped with "No profiles found" at the watch app's (#842).
+They are `sh.herder.Herder`, `sh.herder.Herder.controls` (the iPhone's controls, no
+capability), `sh.herder.Herder.watchkitapp` and `sh.herder.Herder.watchkitapp.widgets`.
+
 App Store Connect needs an app record for `sh.herder.Herder`, with the iOS platform, before the
 first upload. Once a build has processed, the testers in the app's internal TestFlight group get
 it in the TestFlight app on the iPhone.
