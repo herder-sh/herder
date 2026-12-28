@@ -8492,6 +8492,50 @@ fn start_runs_a_task_and_asks_for_the_project_of_an_unlinked_one() {
     });
 }
 
+/// The tasks' window on a project with a long name, its list showing.
+pub(crate) fn long_project_window() -> MainWindow {
+    let (window, _, _) = tasks_window();
+    until("the tasks", || {
+        settle(Duration::from_millis(10));
+        has(&window.tasks_texts(), "Fix the login redirect")
+    });
+    let mut fleet = jobs_fleet();
+    let project = herder_protocol::ProjectId::new(crate::jobs::fixtures::PROJECT);
+    for machine in &mut fleet {
+        for known in &mut machine.projects {
+            if known.project_id == project {
+                known.name = "storefront-checkout-service".to_owned();
+            }
+        }
+    }
+    window.show_machines(&fleet);
+    window.pick_for_test(crate::lists::Section::Project(project));
+    window
+}
+
+#[gtk::test]
+fn a_projects_header_keeps_its_status_whole_beside_its_task_count() {
+    crate::theme::load();
+    let window = long_project_window();
+    // Three panes, two, two at their narrowest, then one at its widest and a phone's.
+    for width in [1010, 900, 700, 670, 360] {
+        window.set_size(width, 700);
+        until("the width", || {
+            settle(Duration::from_millis(50));
+            window.root().width() == width
+        });
+        assert!(window.project_tasks_for_test().is_some());
+        let (title, status) = window.list_header_for_test();
+        assert_eq!(title.label(), "storefront-checkout-service");
+        assert!(!status.layout().is_ellipsized(), "cut at {width}");
+        assert_eq!(status.layout().line_count(), 1, "wrapped at {width}");
+        assert_eq!(title.layout().line_count(), 1, "wrapped at {width}");
+        let (list, header) = window.list_widths_for_test();
+        assert!(header <= list, "{header} of {list} at {width}");
+        assert!(list <= width, "the list runs over at {width}: {list}");
+    }
+}
+
 #[gtk::test]
 fn a_project_counts_its_open_agent_tasks_and_opens_them() {
     let (window, _, _) = tasks_window();
@@ -8502,7 +8546,13 @@ fn a_project_counts_its_open_agent_tasks_and_opens_them() {
     });
     window.pick_for_test(crate::lists::Section::Project(project.clone()));
     let count = window.project_tasks_for_test().expect("the count");
-    assert_eq!(count.label().as_deref(), Some("3 agent tasks"));
+    let mut said = Vec::new();
+    crate::window::collect_labels_for_test(count.upcast_ref(), &mut said);
+    assert_eq!(said, ["3"]);
+    assert_eq!(
+        count.tooltip_text().as_deref(),
+        Some("Show the project’s 3 agent tasks")
+    );
     count.emit_clicked();
     assert_eq!(window.section_for_test(), crate::lists::Section::Tasks);
     let texts = window.tasks_texts();

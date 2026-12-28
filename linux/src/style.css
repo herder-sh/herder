@@ -680,6 +680,11 @@ button.section-toggle .section-heading {
   color: @herder_text_muted;
 }
 
+/* The list's title and buttons, then its status drawn up to the title and as far in. */
+.list-header { background-color: @herder_canvas; }
+.canvas .list-header headerbar { background: none; }
+.list-status { margin: -12px 6px 8px 6px; }
+
 button.header-action {
   background-color: @herder_raised;
   border: 1px solid @herder_stroke;
