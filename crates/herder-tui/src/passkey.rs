@@ -556,6 +556,7 @@ fn login_prompt(
             address,
             route,
             started_at,
+            ..
         }) => {
             let client = if client.is_empty() {
                 "no name given".to_owned()
@@ -643,6 +644,7 @@ pub async fn person_op(
             send(CommandBody::ApproveLogin {
                 code,
                 assertion: Box::new(assertion),
+                device: None,
             })
             .await?;
             applied("signed that terminal in as you".to_owned())
@@ -984,6 +986,8 @@ mod tests {
             address: address.map(Into::into),
             route,
             started_at: "2026-10-03T12:00:00Z".parse().unwrap(),
+            device: None,
+            peer: None,
         }))
         .unwrap()
     }

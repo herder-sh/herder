@@ -600,6 +600,7 @@ impl Client {
         let approve = CommandBody::ApproveLogin {
             code,
             assertion: Box::new(assertion),
+            device: None,
         };
         let approved = self.command(approve).await.unwrap();
         assert!(

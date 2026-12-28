@@ -93,7 +93,7 @@ pub use placement::{
 pub use project::{MAX_PROJECT_ICON_BYTES, PROJECT_ICON_MEDIA_TYPES, Project, ProjectId};
 pub use provider_logins::{ProviderLogin, ProviderLoginState};
 pub use push::{PUSH_CATEGORY, PUSH_HOST_KEY, PUSH_SESSION_KEY, PushEnvironment, PushRegistration};
-pub use relay::{RelayError, RelayErrorCode, RelayRoute};
+pub use relay::{BRIDGE_PORT, RelayError, RelayErrorCode, RelayRoute, bridge_path, bridge_target};
 pub use remote::{
     CloudflareSettings, DEFAULT_WIREGUARD_PORT, RelayGrant, RemoteAccess, RemoteAccessSettings,
     RouteState, RouteStatus, SIGN_IN_PASS_TTL_SECONDS, SignInPass, WireGuardEnrollment,

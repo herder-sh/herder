@@ -38,7 +38,7 @@ struct ApprovalRequest: Equatable, Hashable {
         /// know the command is thrown: then there is nothing to approve.
         @MainActor static func read(_ inspect: () async throws -> CommandResult) async throws -> Login {
             do {
-                guard case .waitingLogin(let client, let address, let route, let startedAt) = try await inspect()
+                guard case .waitingLogin(let client, let address, let route, let startedAt, _, _) = try await inspect()
                 else { throw HerderError.Local(detail: "The machine answered something else.") }
                 return .known(client: client, address: address, route: route, startedAt: startedAt)
             } catch let error as HerderError where error.needsNewerHerder {
@@ -274,7 +274,7 @@ extension Fleet {
             guard case .passkeyChallenge(let challenge, _) = try await client.send(hostId: hostId, command: .passkeyChallenge)
             else { throw HerderError.Local(detail: "\(request.name) did not send a challenge") }
             let assertion = try await authenticator.sign(challenge)
-            _ = try await client.send(hostId: hostId, command: .approveLogin(code: request.code, assertion: assertion))
+            _ = try await client.send(hostId: hostId, command: .approveLogin(code: request.code, assertion: assertion, device: nil))
             return nil
         case .browser:
             guard let browser = request.browser else {

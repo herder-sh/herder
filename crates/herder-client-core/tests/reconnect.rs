@@ -3365,6 +3365,7 @@ async fn an_app_claims_a_machine_and_approves_a_terminal_that_logs_in() {
     let approve = CommandBody::ApproveLogin {
         code,
         assertion: Box::new(passkey.assert(&challenge)),
+        device: None,
     };
     let CommandResult::LoginApproved { client, .. } =
         app.send(claimed.host_id.clone(), approve).await.unwrap()
@@ -3499,6 +3500,7 @@ async fn the_app_signs_with_face_id_and_approves_what_a_terminal_asks() {
     let approve = CommandBody::ApproveLogin {
         code,
         assertion: Box::new(passkey.assert(&challenge)),
+        device: None,
     };
     app.send(host.clone(), approve).await.unwrap();
     tokio::time::timeout(TIMEOUT, login)

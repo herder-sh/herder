@@ -2093,6 +2093,20 @@
               "description": "What the device calls itself, e.g. `herder-tui/0.7.0`: its own word, not checked,\nfor display only. At most 80 characters, with no control characters or ones that\nchange the direction of text; empty when nothing is left.",
               "type": "string"
             },
+            "device": {
+              "description": "The device's certificate fingerprint, lowercase hex SHA-256, which its TLS proved;\nabsent from a daemon that does not tell.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "peer": {
+              "description": "The socket the device's connection came in on, `ip:port`, as the daemon accepted\nit: on its own port, or inside herder's WireGuard. Absent through a tunnel or a\nrelay, and from a daemon that does not tell. With `inspect_bridge`, it tells a\nlogin that came through the bridge of the approver's own computer.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "route": {
               "description": "How the device reaches the daemon.",
               "$ref": "#/$defs/LoginRoute"
@@ -2112,6 +2126,30 @@
             "client",
             "route",
             "started_at"
+          ]
+        },
+        {
+          "description": "An open stream of the daemon's bridge, answering `inspect_bridge`.",
+          "type": "object",
+          "properties": {
+            "opened_at": {
+              "description": "When the stream opened, by the daemon's clock.",
+              "type": "string",
+              "format": "date-time"
+            },
+            "origin": {
+              "description": "The `Origin` the bridge admitted the stream with: what the page says it is.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "bridge_stream"
+            }
+          },
+          "required": [
+            "type",
+            "origin",
+            "opened_at"
           ]
         },
         {

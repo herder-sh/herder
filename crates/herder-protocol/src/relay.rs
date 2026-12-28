@@ -46,6 +46,12 @@
 //! could not reach itself (`docs/remote-access.md`, The daemon is the brain). A dial that
 //! fails is refused with [`RelayErrorCode::Unreachable`].
 //!
+//! A daemon also bridges the web app on its own computer to its hub, on a listener of its own
+//! rather than on a connection to the hub (`docs/specs/web-local-bridge.md`). The page opens
+//! `ws://127.0.0.1:`[`BRIDGE_PORT`] at [`bridge_path`], naming by fingerprint the machine it
+//! pins: the daemon's hub, or the daemon itself. Once the upgrade is answered the stream is
+//! that machine's connection, the page's TLS inside, so the daemon forwards ciphertext only.
+//!
 //! The paths are the contract: a route that changes shape gets a new path, and a hub
 //! answers one it does not know with `404`.
 
@@ -107,6 +113,30 @@ impl RelayRoute {
             .and_then(decode)
             .map(Self::Stream)
     }
+}
+
+/// The loopback port a daemon's bridge listens on, which the web app dials: a page can't
+/// discover a port, so it is fixed.
+pub const BRIDGE_PORT: u16 = 7450;
+
+const BRIDGE: &str = "/bridge/";
+
+/// The bridge's request path for a stream to the machine whose certificate's fingerprint is
+/// `target`: `/bridge/<fingerprint>`.
+pub fn bridge_path(target: &str) -> String {
+    format!("{BRIDGE}{target}")
+}
+
+/// The fingerprint a bridge request path names, ignoring a query; `None` unless the path is
+/// `/bridge/` and a lowercase hex SHA-256.
+pub fn bridge_target(path: &str) -> Option<&str> {
+    let path = path.split_once('?').map_or(path, |(path, _)| path);
+    let target = path.strip_prefix(BRIDGE)?;
+    let fingerprint = target.len() == 64
+        && target
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    fingerprint.then_some(target)
 }
 
 /// `id`, with every byte but an unreserved one (RFC 3986) percent-encoded.

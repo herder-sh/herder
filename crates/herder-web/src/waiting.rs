@@ -46,6 +46,7 @@ impl Waiting {
                 address,
                 route,
                 started_at,
+                ..
             }) => Ok(Self::Known {
                 client,
                 address,
@@ -262,6 +263,8 @@ mod tests {
             address: address.map(Into::into),
             route,
             started_at: at("12:00:00"),
+            device: None,
+            peer: None,
         }))
         .unwrap()
     }

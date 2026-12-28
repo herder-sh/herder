@@ -3127,6 +3127,7 @@ async fn agents_run_commands_as_their_user_within_its_role() {
         CommandBody::ApproveLogin {
             code: "K7Q-4PD".into(),
             assertion: Box::new(stale_assertion()),
+            device: None,
         },
         CommandBody::ClaimUsers {
             person: Box::new(NewPerson {
@@ -3317,6 +3318,7 @@ async fn a_login_code_relayed_for_another_device_signs_nobody_in() {
         let approve = CommandBody::ApproveLogin {
             code,
             assertion: fresh(&mut phone, &passkey).await,
+            device: None,
         };
         let answer = phone.answer("approve", approve).await;
         assert!(
@@ -3442,6 +3444,7 @@ async fn a_fresh_daemon_gets_its_first_owner_by_an_assertion_and_their_devices_n
     let approve = CommandBody::ApproveLogin {
         code,
         assertion: Box::new(passkey.assert(&challenge)),
+        device: None,
     };
     let ServerMessage::CommandAccepted {
         result: CommandResult::LoginApproved { device_id, client },
@@ -4299,6 +4302,7 @@ async fn a_terminal_without_a_passkey_asks_the_phone_and_waits_for_it() {
     let approve = CommandBody::ApproveLogin {
         code,
         assertion: fresh(&mut mac, &passkey).await,
+        device: None,
     };
     assert!(matches!(
         mac.answer("login", approve).await,
@@ -4599,6 +4603,7 @@ async fn a_person_looks_up_a_waiting_login_by_its_code() {
         address,
         route,
         started_at,
+        ..
     } = shown
     else {
         panic!("expected the waiting login");
@@ -4675,6 +4680,22 @@ async fn wrong_codes_end_a_persons_lookups_for_a_while() {
     let mut owner = daemon.client().await;
     owner.hello(Vec::new()).await;
     assert!(inspect(&mut owner, &code).await.is_ok());
+}
+
+/// A daemon whose bridge carries no stream vouches for none: a person asking is told so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_bridge_with_no_stream_vouches_for_none() {
+    let daemon = Daemon::start().await;
+    let mut owner = daemon.client().await;
+    owner.hello(Vec::new()).await;
+    let body = CommandBody::InspectBridge {
+        target: daemon.fingerprint.clone(),
+        peer: "127.0.0.1:52114".into(),
+    };
+    let ServerMessage::CommandRejected { error, .. } = owner.answer("bridge", body).await else {
+        panic!("a bridge with no stream vouched for one");
+    };
+    assert_eq!(error.code, ErrorCode::NotFound);
 }
 
 /// A browser that `client`'s person approves, signed in.

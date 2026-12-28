@@ -464,6 +464,7 @@ pub async fn approve_login(ctx: &Ctx, host: &HostId, code: &str) -> Result<(), S
     signed(ctx, host, |assertion| CommandBody::ApproveLogin {
         code: code.to_owned(),
         assertion,
+        device: None,
     })
     .await
     .map(drop)

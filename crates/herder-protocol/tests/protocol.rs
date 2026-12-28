@@ -579,6 +579,16 @@ fn client_fixtures() -> Vec<ClientMessage> {
         command(CommandBody::ApproveLogin {
             code: "K7Q-4PD".into(),
             assertion: Box::new(assertion()),
+            device: None,
+        }),
+        command(CommandBody::ApproveLogin {
+            code: "K7Q-4PD".into(),
+            assertion: Box::new(assertion()),
+            device: Some("ab".repeat(32)),
+        }),
+        command(CommandBody::InspectBridge {
+            target: "cd".repeat(32),
+            peer: "172.20.40.10:52114".into(),
         }),
         command(CommandBody::TrustDevice {
             device: DeviceCard {
@@ -1594,6 +1604,15 @@ fn server_fixtures() -> Vec<ServerMessage> {
                 address: Some("203.0.113.7".into()),
                 route: LoginRoute::Direct,
                 started_at: "2026-10-03T12:00:00Z".parse().unwrap(),
+                device: Some("ab".repeat(32)),
+                peer: Some("203.0.113.7:52114".into()),
+            },
+        },
+        ServerMessage::CommandAccepted {
+            command_id: CommandId::new("01J9COMMAND"),
+            result: CommandResult::BridgeStream {
+                origin: "https://herder.sh".into(),
+                opened_at: "2026-10-03T12:00:00Z".parse().unwrap(),
             },
         },
         ServerMessage::CommandAccepted {
@@ -1603,6 +1622,8 @@ fn server_fixtures() -> Vec<ServerMessage> {
                 address: Some("203.0.113.7".into()),
                 route: LoginRoute::Tunnel,
                 started_at: "2026-10-03T12:00:00Z".parse().unwrap(),
+                device: None,
+                peer: None,
             },
         },
         ServerMessage::CommandAccepted {
@@ -1612,6 +1633,8 @@ fn server_fixtures() -> Vec<ServerMessage> {
                 address: None,
                 route: LoginRoute::Hub,
                 started_at: "2026-10-03T12:00:00Z".parse().unwrap(),
+                device: None,
+                peer: None,
             },
         },
         ServerMessage::CommandAccepted {
@@ -5237,6 +5260,65 @@ fn a_relay_route_is_named_by_its_path() {
     ] {
         assert_eq!(RelayRoute::parse(other), None, "{other}");
     }
+}
+
+#[test]
+fn bridge_paths_name_a_fingerprint_only() {
+    let fingerprint = "ab".repeat(32);
+    let path = bridge_path(&fingerprint);
+    assert_eq!(path, format!("/bridge/{fingerprint}"));
+    assert_eq!(bridge_target(&path), Some(fingerprint.as_str()));
+    assert_eq!(
+        bridge_target(&format!("{path}?x=1")),
+        Some(fingerprint.as_str())
+    );
+    assert_eq!(BRIDGE_PORT, 7450);
+    for other in [
+        "/bridge/".to_owned(),
+        "/bridge".to_owned(),
+        "/".to_owned(),
+        format!("/bridge/{}", "AB".repeat(32)),
+        format!("/bridge/{}", "ab".repeat(31)),
+        format!("/bridge/{}0", "ab".repeat(32)),
+        format!("/bridge/{}/x", "ab".repeat(32)),
+        format!("/gateway/{fingerprint}"),
+        format!("/bridge/{}zz", "ab".repeat(31)),
+    ] {
+        assert_eq!(bridge_target(&other), None, "{other}");
+    }
+}
+
+#[test]
+fn one_tap_fields_are_optional_both_ways() {
+    // An older daemon's `waiting_login` has no `device` or `peer`, and an older app's
+    // `approve_login` no `device`: both still read.
+    let waiting = json!({
+        "type": "waiting_login",
+        "client": "herder-tui/0.7.0",
+        "route": "direct",
+        "started_at": "2026-10-03T12:00:00Z",
+    });
+    let CommandResult::WaitingLogin { device, peer, .. } =
+        serde_json::from_value::<CommandResult>(waiting).unwrap()
+    else {
+        panic!("not waiting_login");
+    };
+    assert_eq!((device, peer), (None, None));
+    let approve = serde_json::to_value(CommandBody::ApproveLogin {
+        code: "K7Q-4PD".into(),
+        assertion: Box::new(assertion()),
+        device: None,
+    })
+    .unwrap();
+    assert!(approve.get("device").is_none(), "{approve}");
+    let mut older = approve;
+    older.as_object_mut().unwrap().remove("device");
+    let CommandBody::ApproveLogin { device, .. } =
+        serde_json::from_value::<CommandBody>(older).unwrap()
+    else {
+        panic!("not approve_login");
+    };
+    assert_eq!(device, None);
 }
 
 #[test]

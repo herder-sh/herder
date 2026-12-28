@@ -915,6 +915,24 @@ pub enum CommandResult {
         /// When it started to wait, by the daemon's clock.
         #[schemars(with = "crate::TimestampSchema")]
         started_at: Timestamp,
+        /// The device's certificate fingerprint, lowercase hex SHA-256, which its TLS proved;
+        /// absent from a daemon that does not tell.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        device: Option<String>,
+        /// The socket the device's connection came in on, `ip:port`, as the daemon accepted
+        /// it: on its own port, or inside herder's WireGuard. Absent through a tunnel or a
+        /// relay, and from a daemon that does not tell. With `inspect_bridge`, it tells a
+        /// login that came through the bridge of the approver's own computer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        peer: Option<String>,
+    },
+    /// An open stream of the daemon's bridge, answering `inspect_bridge`.
+    BridgeStream {
+        /// The `Origin` the bridge admitted the stream with: what the page says it is.
+        origin: String,
+        /// When the stream opened, by the daemon's clock.
+        #[schemars(with = "crate::TimestampSchema")]
+        opened_at: Timestamp,
     },
     /// The device signed in as the caller, answering `approve_login`.
     LoginApproved {

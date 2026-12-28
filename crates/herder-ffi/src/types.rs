@@ -942,6 +942,11 @@ pub enum CommandBody {
     ApproveLogin {
         code: String,
         assertion: Box<PasskeyAssertion>,
+        device: Option<String>,
+    },
+    InspectBridge {
+        target: String,
+        peer: String,
     },
     TrustDevice {
         device: DeviceCard,
@@ -1401,6 +1406,12 @@ pub enum CommandResult {
         address: Option<String>,
         route: LoginRoute,
         started_at: Timestamp,
+        device: Option<String>,
+        peer: Option<String>,
+    },
+    BridgeStream {
+        origin: String,
+        opened_at: Timestamp,
     },
     LoginApproved {
         device_id: DeviceId,

@@ -960,6 +960,7 @@ fn target(command: &CommandBody) -> Option<&SessionId> {
         | CommandBody::ListBrowserSessions
         | CommandBody::RevokeBrowserSession { .. }
         | CommandBody::InspectLogin { .. }
+        | CommandBody::InspectBridge { .. }
         | CommandBody::ApproveLogin { .. }
         | CommandBody::TrustDevice { .. }
         | CommandBody::AddPasskey { .. }

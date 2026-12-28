@@ -454,9 +454,21 @@ impl<B: Backend> Shared<B> {
                     address: login.origin.address.map(|address| address.to_string()),
                     route: login.origin.route,
                     started_at: login.started_at,
+                    device: None,
+                    peer: None,
                 });
             }
-            CommandBody::ApproveLogin { code, assertion } => {
+            CommandBody::InspectBridge { .. } => {
+                // This daemon runs no bridge yet, so it carries no stream to vouch for.
+                self.caller(identity)?;
+                return Err(ErrorInfo {
+                    code: ErrorCode::NotFound,
+                    message: "no such stream through this computer's bridge".to_owned(),
+                });
+            }
+            CommandBody::ApproveLogin {
+                code, assertion, ..
+            } => {
                 self.assert(identity, &assertion)?;
                 let (device_id, client) = self.auth.approve_login(identity, &code)?;
                 return Ok(CommandResult::LoginApproved { device_id, client });
@@ -1104,6 +1116,7 @@ impl<B: Backend> Control for AgentControl<B> {
                     | CommandBody::ListBrowserSessions
                     | CommandBody::RevokeBrowserSession { .. }
                     | CommandBody::InspectLogin { .. }
+                    | CommandBody::InspectBridge { .. }
                     | CommandBody::ApproveLogin { .. }
                     | CommandBody::AddPasskey { .. }
                     | CommandBody::RemovePasskey { .. }

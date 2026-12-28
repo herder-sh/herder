@@ -1961,6 +1961,7 @@
                   "refuse_action",
                   "inspect_login",
                   "approve_login",
+                  "inspect_bridge",
                   "trust_device",
                   "inspect_browser_login",
                   "approve_browser_login",

@@ -951,6 +951,23 @@ pub enum CommandBody {
         code: String,
         /// An assertion over a fresh `passkey_challenge`.
         assertion: Box<PasskeyAssertion>,
+        /// The certificate fingerprint of the device the caller inspected, as `waiting_login`
+        /// named it: refused with `conflict` when another device waits with the code. Absent,
+        /// whichever device waits is approved; a daemon too old to know the field ignores it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        device: Option<String>,
+    },
+    /// Whether this daemon's bridge (`docs/specs/web-local-bridge.md`) carries, right now, a
+    /// stream to `target` whose upstream socket is `peer`: the half of a login's origin only
+    /// the daemon on the browser's computer can vouch for, the hub's `waiting_login.peer`
+    /// being the other. It changes nothing. Any person; answered with `bridge_stream`.
+    /// Refused with `not_found` when no such stream is open, and `forbidden` for a caller who
+    /// is no person.
+    InspectBridge {
+        /// The certificate fingerprint the stream is to, lowercase hex SHA-256.
+        target: String,
+        /// The stream's upstream socket, `ip:port`, as the hub's `waiting_login.peer` names it.
+        peer: String,
     },
     /// Trust `device`, a device of the caller's person as their hub lists it, here: it is
     /// listed under the caller's person and connects with its key as any device of theirs,

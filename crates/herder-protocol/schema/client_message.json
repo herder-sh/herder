@@ -2621,6 +2621,13 @@
               "description": "The code, as the terminal shows it; case and separators do not matter.",
               "type": "string"
             },
+            "device": {
+              "description": "The certificate fingerprint of the device the caller inspected, as `waiting_login`\nnamed it: refused with `conflict` when another device waits with the code. Absent,\nwhichever device waits is approved; a daemon too old to know the field ignores it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "type": {
               "type": "string",
               "const": "approve_login"
@@ -2630,6 +2637,29 @@
             "type",
             "code",
             "assertion"
+          ]
+        },
+        {
+          "description": "Whether this daemon's bridge (`docs/specs/web-local-bridge.md`) carries, right now, a\nstream to `target` whose upstream socket is `peer`: the half of a login's origin only\nthe daemon on the browser's computer can vouch for, the hub's `waiting_login.peer`\nbeing the other. It changes nothing. Any person; answered with `bridge_stream`.\nRefused with `not_found` when no such stream is open, and `forbidden` for a caller who\nis no person.",
+          "type": "object",
+          "properties": {
+            "peer": {
+              "description": "The stream's upstream socket, `ip:port`, as the hub's `waiting_login.peer` names it.",
+              "type": "string"
+            },
+            "target": {
+              "description": "The certificate fingerprint the stream is to, lowercase hex SHA-256.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "inspect_bridge"
+            }
+          },
+          "required": [
+            "type",
+            "target",
+            "peer"
           ]
         },
         {

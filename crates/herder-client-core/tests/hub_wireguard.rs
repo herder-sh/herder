@@ -795,6 +795,7 @@ async fn log_in(
     let approve = CommandBody::ApproveLogin {
         code,
         assertion: Box::new(passkey.assert(&challenge)),
+        device: None,
     };
     assert!(matches!(
         send(approver, host_id, approve).await,
