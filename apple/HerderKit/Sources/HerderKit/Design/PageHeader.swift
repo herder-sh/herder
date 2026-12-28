@@ -32,6 +32,9 @@ struct PageHeader<Actions: View>: View {
     static var titleRoom: CGFloat { 200 }
 
     private var narrow: Bool { width > 0 && width + 2 * margin < Self.narrowWidth }
+    /// The gap between the actions: none between icons in the touch layout, where their hit areas
+    /// hold them apart already.
+    private var actionGap: CGFloat { touch && compact ? 0 : HeaderControl.spacing }
     /// The icon's tile and the gap after it.
     private var iconRoom: CGFloat { icon.map { $0.size + 12 } ?? 0 }
     /// Whether the actions are icons: always in a narrow header, and in a wider one where their
@@ -62,7 +65,7 @@ struct PageHeader<Actions: View>: View {
                 // The actions take their room before the title, so a label never wraps. One copy
                 // shows at every width, as a `ViewThatFits` would close the Activity popover when
                 // it changed copies; a hidden one says how wide the labels are.
-                HStack(spacing: HeaderControl.spacing) { actions }
+                HStack(spacing: actionGap) { actions }
                     .environment(\.compactActions, compact)
                     .background {
                         if !narrow {
@@ -111,14 +114,22 @@ struct PageHeader<Actions: View>: View {
         }
     }
 
+    private var name: some View {
+        Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(1).titleLine()
+    }
+
     @ViewBuilder private var titleView: some View {
         if let switcher {
             Menu {
                 switcher.items
             } label: {
-                HStack(spacing: 6) {
-                    Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(1).titleLine()
-                    Image(systemName: "chevron.down").font(.footnote.weight(.bold)).foregroundStyle(Theme.secondary)
+                // A name that must be cut takes the chevron's room too.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        name
+                        Image(systemName: "chevron.down").font(.footnote.weight(.bold)).foregroundStyle(Theme.secondary)
+                    }
+                    name
                 }
                 .contentShape(.rect)
             }
