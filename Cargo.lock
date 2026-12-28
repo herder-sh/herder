@@ -3095,6 +3095,7 @@ dependencies = [
  "futures-channel",
  "futures-util",
  "gloo-timers",
+ "herder-agent-line",
  "herder-client-core",
  "herder-protocol",
  "jiff 1.1.1",

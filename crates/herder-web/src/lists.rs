@@ -1,6 +1,6 @@
 //! What the window lists, as the Linux app's `lists` builds them: the Board, the chats and
 //! each project's tasks, in the sections their sort makes, what waits for the person first;
-//! the person's own agent pinned apart; the projects the sidebar lists; and the machines whose
+//! the projects the sidebar lists; and the machines whose
 //! open work stalled.
 //!
 //! A browser follows only the sessions it opens, so it knows when the others last did
@@ -75,17 +75,7 @@ pub struct Section {
 /// A list's content.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Listed {
-    /// The person's own agent, pinned at the top of the Board and the chats, with its
-    /// machine's name.
-    pub agent: Option<(SessionRow, String)>,
     pub sections: Vec<Section>,
-}
-
-impl Listed {
-    /// Whether it shows nothing.
-    pub fn is_empty(&self) -> bool {
-        self.agent.is_none() && self.sections.is_empty()
-    }
 }
 
 /// When this browser saw each session last do something: its events grew while the page was
@@ -128,7 +118,7 @@ fn waits(status: SessionStatus) -> bool {
 
 /// The tasks of `list` across `places`, in sections: what waits for the person first, then
 /// the rest as `sort` makes them, days as `day` names them; newest first within each. The
-/// person's own agent is pinned apart, on the Board and the chats, and in no section.
+/// person's own agent is in none: its line is on every page.
 pub fn list(
     places: &[Place],
     list: &List,
@@ -137,13 +127,9 @@ pub fn list(
     day: impl Fn(Timestamp) -> String,
 ) -> Listed {
     let mut tasks: Vec<(SessionRow, String)> = Vec::new();
-    let mut agent: Option<(SessionRow, String)> = None;
     for place in places {
         for row in &place.sessions {
             if row.agent {
-                if agent.as_ref().is_none_or(|(newest, _)| row.id > newest.id) {
-                    agent = Some((row.clone(), place.name.clone()));
-                }
                 continue;
             }
             let listed = match list {
@@ -215,8 +201,7 @@ pub fn list(
         }
     }
     sections.extend(sorted);
-    let agent = agent.filter(|_| matches!(list, List::Board | List::Chats));
-    Listed { agent, sections }
+    Listed { sections }
 }
 
 /// A project as the sidebar lists it, merged across machines.
@@ -317,19 +302,6 @@ pub fn agent_hub(machines: &[Machine]) -> Option<&Machine> {
             && machine.person_id.is_some()
             && machine.connection == ConnectionState::Connected
     })
-}
-
-/// The pinned agent's second line: why no agent runs, else what it is about, else where it
-/// stands.
-pub fn agent_line(agent: Option<&SessionRow>, waiting: Option<&str>) -> String {
-    match (agent, waiting) {
-        (None, Some(waiting)) => format!("Waiting: {waiting}"),
-        (Some(row), _) => row
-            .summary
-            .clone()
-            .unwrap_or_else(|| crate::fleet::status_text(row.status).to_owned()),
-        (None, None) => "Starting…".to_owned(),
-    }
 }
 
 /// Whether the window has something to show, so the launch splash goes: a machine answered,
@@ -490,35 +462,17 @@ mod tests {
     }
 
     #[test]
-    fn the_persons_agent_is_pinned_on_the_board_and_the_chats_only() {
+    fn the_persons_agent_is_in_no_list() {
         let mut agent = row(&id(3, 0), SessionStatus::Running, "Agent");
         agent.agent = true;
         agent.chat = true;
-        agent.summary = Some("Planning the week".to_owned());
-        let places = [place(vec![
-            agent,
-            row(&id(1, 0), SessionStatus::Idle, "Task"),
-        ])];
+        let task = row(&id(1, 0), SessionStatus::Idle, "Task");
+        let places = [place(vec![agent, task])];
         let recency = Recency::default();
         let board = list(&places, &List::Board, Sort::Created, &recency, day);
-        assert_eq!(board.agent.as_ref().map(|(r, _)| &*r.title), Some("Agent"));
         assert_eq!(shown(&board), sections(&[("day 1", &["Task"])]));
         let chats = list(&places, &List::Chats, Sort::Created, &recency, day);
         assert!(chats.sections.is_empty());
-        assert!(!chats.is_empty());
-        assert_eq!(
-            agent_line(board.agent.as_ref().map(|(r, _)| r), None),
-            "Planning the week"
-        );
-        assert_eq!(agent_line(None, Some("no account")), "Waiting: no account");
-        let project = list(
-            &places,
-            &List::Project(ProjectId::new("p")),
-            Sort::Created,
-            &recency,
-            day,
-        );
-        assert!(project.is_empty());
     }
 
     #[test]

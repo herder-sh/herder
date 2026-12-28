@@ -337,7 +337,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn host(id: &str, name: &str, online: bool) -> FleetHost {
+    pub(crate) fn host(id: &str, name: &str, online: bool) -> FleetHost {
         FleetHost {
             host_id: HostId::new(id),
             host_name: name.into(),

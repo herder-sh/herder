@@ -123,7 +123,8 @@ pub fn FindBar(here: Here) -> impl IntoView {
         let current = ui.found.get();
         live.start.track();
         live.len.track();
-        request_animation_frame(move || mark(&matches, current));
+        let scroller = live.scroller();
+        request_animation_frame(move || mark(&scroller, &matches, current));
     });
     Effect::new(move |_| {
         if ui.find.with(Option::is_some)
@@ -145,7 +146,11 @@ pub fn FindBar(here: Here) -> impl IntoView {
             ev.prevent_default();
             step(if ev.shift_key() { 1 } else { -1 });
         }
-        "Escape" => ui.find.set(None),
+        // It closes nothing more than this, as the agent's chat.
+        "Escape" => {
+            ev.prevent_default();
+            ui.find.set(None);
+        }
         _ => {}
     };
     let position = move || {
@@ -193,9 +198,9 @@ pub fn FindBar(here: Here) -> impl IntoView {
 }
 
 /// Marks the drawn entries of `matches`, and `current`.
-fn mark(matches: &[usize], current: Option<usize>) {
+fn mark(scroller: &str, matches: &[usize], current: Option<usize>) {
     let document = document();
-    if let Ok(marked) = document.query_selector_all(".transcript .find-match") {
+    if let Ok(marked) = document.query_selector_all(&format!("{scroller} .find-match")) {
         for at in 0..marked.length() {
             if let Some(el) = marked
                 .item(at)
@@ -206,7 +211,7 @@ fn mark(matches: &[usize], current: Option<usize>) {
         }
     }
     for at in matches {
-        let selector = format!(".transcript [data-entry=\"{at}\"]");
+        let selector = format!("{scroller} [data-entry=\"{at}\"]");
         if let Ok(Some(el)) = document.query_selector(&selector) {
             let _ = el.class_list().add_1("find-match");
             if Some(*at) == current {
@@ -238,7 +243,7 @@ pub fn CheckpointRail(here: Here) -> impl IntoView {
         live.start.track();
         let ticks = ticks.get();
         let top = document()
-            .query_selector(".transcript")
+            .query_selector(&live.scroller())
             .ok()
             .flatten()
             .map(|scroller| scroller.get_bounding_client_rect().top() + 56.0);
@@ -248,7 +253,11 @@ pub fn CheckpointRail(here: Here) -> impl IntoView {
             .find(|tick| {
                 let Some(top) = top else { return false };
                 document()
-                    .query_selector(&format!(".transcript [data-entry=\"{}\"]", tick.entry))
+                    .query_selector(&format!(
+                        "{} [data-entry=\"{}\"]",
+                        live.scroller(),
+                        tick.entry
+                    ))
                     .ok()
                     .flatten()
                     .is_some_and(|el| el.get_bounding_client_rect().top() <= top)
