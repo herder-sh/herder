@@ -299,7 +299,11 @@ fn calls_parse_validate_and_round_trip() {
                 artifact: None,
             }),
         ),
-        (json!({}), ToolCall::Overview(OverviewInput {})),
+        (json!({}), ToolCall::Overview(OverviewInput::default())),
+        (
+            json!({ "archived": true }),
+            ToolCall::Overview(OverviewInput { archived: true }),
+        ),
         (json!({}), ToolCall::Secrets(SecretsInput {})),
         (
             json!({ "command": { "type": "rename_session", "session_id": "01J9CHILD", "title": "Auth" } }),
