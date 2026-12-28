@@ -665,6 +665,9 @@ public final class Fleet {
                kept.showsMore(than: boxes[standIn]?.model) { continue }
             retained.remove(key)
             boxes[key] = nil
+            // Listed again, it no longer knows its first prompt was refused: that stays on disk,
+            // for the next launch to put back in its draft.
+            if allCopies(of: key).allSatisfy({ boxes[$0] == nil }) { refusedStarts[key] = nil }
             // A copy another stands for keeps its mark: the session is done on either.
             if heads[key] == nil { done.remove(key) }
             listsChanged()
@@ -1130,6 +1133,7 @@ public final class Fleet {
     /// one refused stays on disk, as its session shows it only while the app runs.
     func started(_ key: SessionKey, from held: String, in drafts: PromptDrafts) {
         drafts.shelve(held)
+        guard session(key) != nil else { return }
         refusedStarts[key] = { drafts.placed(held) }
         releaseStart(key)
     }

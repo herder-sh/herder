@@ -40,6 +40,33 @@ struct DraftStartTests {
         #expect(onDisk().isEmpty)
     }
 
+    /// Its session going from its machine's list and coming back says nothing of the prompt: it
+    /// stays on disk, and the next launch puts it back in its draft.
+    @Test func aRefusedFirstPromptOutlivesItsSession() async throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            throw CancellationError()
+        }
+        let listed = machine("studio", name: "studio", sessions: ["01A"])
+        fleet.update([listed])
+        var script = Script("01A", host: "studio")
+        fleet.applyForTesting(SessionUpdate(events: [script.event(created())], streaming: []), to: script.key)
+        let draft = Draft(hostId: "studio")
+        let held = drafts.hold(.init(text: "Say hello.", images: []), from: draft, for: "studio")
+        await fleet.submit("Say hello.", to: script.key)
+        fleet.started(script.key, from: held, in: drafts)
+        fleet.update([machine("studio", name: "studio", sessions: [])])
+        #expect(fleet.session(script.key) == nil)
+        fleet.update([listed])
+        fleet.applyForTesting(SessionUpdate(events: [script.event(created())], streaming: []), to: script.key)
+        #expect(fleet.session(script.key)?.outbox.isEmpty == true)
+
+        let reopened = PromptDrafts(directory: drafts.directory)
+        #expect(reopened.sent.map(\.text) == ["Say hello."])
+        fleet.settlePlacements(in: reopened)
+        #expect(reopened.load(draft.key)?.text == "Say hello.")
+        #expect(PromptDrafts(directory: drafts.directory).unsent.map(\.draft) == [draft])
+    }
+
     @Test(.enabled(if: FakeDaemon.path != nil, "needs HERDER_FAKE_DAEMON"))
     func aSentDraftStartsInTheBackground() async throws {
         let daemon = try FakeDaemon()
