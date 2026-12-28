@@ -349,16 +349,17 @@ final class AgentVoice {
             guard let self else { return }
             let sent = await arrives(said)
             delivering[said.id] = nil
-            if sent { arrived?() }
             // `keepAll` put them in the draft meanwhile: there they stay only if they did not go.
             let kept = underway.removeValue(forKey: said.id) == nil
+            if sent, !kept { arrived?() }
             if sent, kept {
                 drafts.remove(said.words, from: PromptDrafts.agentKey)
             } else if !sent {
                 if !kept { keep(said.words) }
                 let away = fleet?.lists.agent == nil
                 // Listening anew by then: the chat has the words, and says so on its own.
-                if recording == nil, waiting == nil { show(.problem(away ? .away : .notSent)) }
+                // So does the Live Activity of words that were kept.
+                if recording == nil, waiting == nil, !(outside && kept) { show(.problem(away ? .away : .notSent)) }
             } else if withKey, state == .idle, asksLogin() {
                 show(.askLogin)
             }
