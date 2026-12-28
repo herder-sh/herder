@@ -750,8 +750,10 @@ decided: its words are sent without Face ID or the passcode.
 - **Who can use it.** Whoever holds the iPhone, once its owner has added the control. Nothing adds
   it by itself, and Siri, Spotlight and the Shortcuts app do not offer it.
 - **What it can do** is send the person's agent a message, and nothing else. It answers no question
-  and no approval, whatever is said: those, the chat and every session need herder open. The agent
-  can still do whatever its person can, so a message is an order.
+  and no approval, whatever is said: those, the chat and every session need herder open. But as
+  any message of the person's, it can set aside a turn of the agent's that runs on (#1552), which
+  withdraws what that turn asked: the agent then asks again. The agent can still do whatever its
+  person can, so a message is an order.
 - **The message says so.** It ends with a blank line and `(Spoken to herder’s control on the
   iPhone, which works while it is locked)`, also when the iPhone was not locked: herder cannot tell
   for sure, as iOS reports a lock some seconds late. The words never carry a page's name.
@@ -763,7 +765,8 @@ decided: its words are sent without Face ID or the passcode.
   with none, counted from when herder hears the microphone. After two minutes it stops and keeps
   the words unsent, as noise never pauses. So it does when a call or another app takes the
   microphone: half a sentence is never sent.
-- **Taking back.** A press of the control in the two seconds takes the words back. The Live
+- **Taking back.** A press of the control in the two seconds takes the words back. Later, while
+  they are on their way, it says so and records nothing. The Live
   Activity has `Send` and `Undo` too, but iOS lets no button of one work on a locked iPhone before
   Face ID or the passcode.
 - **The Live Activity**, on the Lock Screen and in the Dynamic Island, is there for as long as it
@@ -774,7 +777,7 @@ decided: its words are sent without Face ID or the passcode.
 | Listening | `Listening`, `Say it…` or the words so far, `Ends when you stop talking.` | `Send` |
 | Writing down the last words | `Finishing…` | |
 | Sent | `Sent to Collie`, `Press the control again to take it back.` | `Undo` |
-| After the two seconds | `On its way to Collie` | |
+| After the two seconds | `On its way to Collie`, with `Too late to take it back.` once the control is pressed | |
 | The agent's machine has it | `Sent to Collie`, `Its answer will be in the chat.` | |
 | iOS puts herder to sleep before the last words are written down | `Not sent`, `Open herder to write down the rest. Your words go to the chat.` | |
 | It does while the agent's machine has not said that it has the words | `Collie may not have your words`, `The connection was lost. They are kept in the chat too.` | |
