@@ -308,7 +308,10 @@ extension DictationTests {
             test.phone.over?()
             #expect(test.phone.ended == AgentControl.unsure(name: "Juniper"))
             #expect(test.kept == "Merge it.")
+            // They went after all: the draft no longer has them.
             test.stalls = false
+            #expect(await eventually(within: 20) { test.kept == nil })
+            #expect(test.prompts == [AgentVoice.spokenOutside("Merge it.")])
         }
 
         /// iOS puts herder to sleep before the last words are written down: they are kept unsent
