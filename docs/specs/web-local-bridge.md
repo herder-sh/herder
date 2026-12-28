@@ -274,11 +274,30 @@ the inner connection, as it does to every connection. The bridge adds limits of 
     app opens the client with loopback allowed. Otherwise it holds loopback back and shows
     "Connect to herder on this computer" on the machine. A click runs the steps above, then
     allows loopback.
-- **When nothing reaches the hub.** The web app says "Open this page on a computer running
-  herder, or set up remote access.", linking to remote access setup. In Safari it shows
-  instead "Open this page in Chrome or Firefox, or use the herder app." The words are
-  coordinated with P40.30 (#1576), which owns the
-  no-`wss://` message. The bridge PR extends that message rather than adding another.
+- **When nothing reaches the hub.** The web app shows P40.30's message (#1576, PR #1580),
+  unchanged, followed by its "Set up remote access" link (`paste::REMOTE_ACCESS`):
+  - With a hub: "Your hub, *&lt;name&gt;*, has no address a browser can reach. Give it a wss://
+    address (remote access), or sign in from the herder app." With no name, it starts "Your
+    hub has no address…".
+  - One machine, no hub: "*&lt;name&gt;* has no address a browser can reach. Give it a wss://
+    address (remote access), or sign in from the herder app." With no name, it starts "This
+    machine has no address…".
+  - Several machines, no hub: "None of these machines has an address a browser can reach.
+    Give one a wss:// address (remote access), or sign in from the herder app."
+
+  In Safari, the Safari message replaces it: "Open this page in Chrome or Firefox, or use the
+  herder app." The permission-denied message above is the bridge's own.
+- **Where it plugs into P40.30.** P40.30 decides before any sign-in:
+  - `reachable(machines, held)` in `crates/herder-web/src/paste.rs` makes the call;
+  - `Pasted::out_of_reach(&held)` gives the words;
+  - when the link is out of reach, the welcome view (`welcome.rs`, `actions`) shows the
+    message (`data-help="out-of-reach"`) in place of the sign-in buttons.
+
+  The bridge is tried only after Sign in is pressed, so issue 5 changes that. On Chrome, Edge
+  and Firefox, a link that is out of reach keeps its Sign in button. The message shows only
+  once the bridge has also failed, or the permission is denied. On Safari, the Safari message
+  shows before any sign-in, as P40.30's does. `reachable` doesn't count a bridge it hasn't
+  tried, because a loopback address in the link means a different thing.
 - No native app screen changes: the native apps use the gateway. The web app's welcome screen
   changes only its messages, so `docs/screens.toml` gains no entry.
 
@@ -564,7 +583,7 @@ Considered and rejected:
   `crates/herder-web/src/approve.rs` for `approve_login.device`**, which another session's child owns for P40.22 and P40.23 (orchestrating session
   `01MAJ2BJ7738AF6DPFWJ1BBW5F`). Its build must coordinate with that session, landing after
   or alongside their work rather than editing the same files in parallel.
-- The no-`wss://` message is P40.30's (#1576). Issue 5 extends it.
+- The no-`wss://` message is P40.30's (#1576, PR #1580). Issue 5 keeps its words and changes when it shows.
 
 One issue per branch and PR, as in [web-app.md](web-app.md). This spec changes nothing in the
 Cloudflare tunnel or the managed tunnel.
