@@ -553,7 +553,7 @@ The agent looks like itself, not like one more session.
 - **One mark.** A filled round letter in the accent, where a session has an outlined state: in
   the pinned row, and beside the name in its chat's header. The state shows at the mark's
   corner only when the person has something to do; what it does on its own is not news.
-- **Its place.** Pinned above the sessions of the Board and the chats, in a card of its own,
+- **Its place.** (Superseded by P39.20's line.) Pinned above the sessions of the Board and the chats, in a card of its own,
   also while the hub is away. What it is about stays the row's small second line. The web app,
   which shows no list beside an open session, also has it at the top of its sidebar.
 - **Its header.** Tinted with the accent, with "All machines" where a session names its
@@ -578,6 +578,140 @@ The agent looks like itself, not like one more session.
   of a message still coming count as the hub being heard, so a slow link brings a large one
   without the host hanging up.
 - A hub older than this ignores the images and files, so a client sends them only to a newer one.
+
+### Decided in P39.20
+
+A person reaches their agent from every page of herder, and by voice from any Mac app. They
+chose this from four mockups; `docs/mockups/agent-line.tsx` is the one, with made-up data
+(`herder artifact preview docs/mockups/agent-line.tsx` opens it). Where the mockup and this
+section differ, this section holds. "Collie" below stands for the agent's name.
+
+**The line.** One line at the foot of every page says how things stand with the agent, and
+opens its chat. It replaces the row pinned above the Board and the chats (P39.7, "Its place" in
+P39.17), which goes. It never holds a text field.
+
+- On the Mac, Linux and a wide web page: 36 points across the window's foot. The agent's mark
+  (22 points), its name in bold, one line of text cut at its end, then the answers when there
+  are any.
+- On the iPhone and a narrow web page: a rounded line above the tabs, with the mark and the text
+  but no name. A session has no tabs there, so the agent's mark goes to its top right corner,
+  with the same badge.
+- The first of these that holds is what it says:
+
+| State | Text | Looks | Answers in the line |
+| --- | --- | --- | --- |
+| No connected hub knows the person and no agent is listed, or the integration is off | No line | | |
+| No agent runs | `Waiting: ` and the hub's reason, or `Starting…` | Amber text | |
+| It asks a question | The question | Amber text, amber badge on the mark | The choices, as buttons, for one single-choice question with two choices of at most 20 characters each; otherwise `Answer`, which opens the chat |
+| It asks for an approval | `Needs your approval` | The same | `Review`, which opens the chat |
+| Its account is signed out | `Needs sign-in` | The same | |
+| It stopped on an error | `Error` | Red text, the error badge | |
+| It finished a turn the person has not seen (`(quiet)` and hidden turns do not count, P39.15) | The first line of its last message | Primary text | |
+| It works on something the person can see | `Working…` | Tertiary text | |
+| Nothing of these | `Following 5 sessions`, `Following 1 session`, or `Ready` for none | Tertiary text | |
+
+- **What it follows** is the sessions on its unfinished tasks (open, active or blocked), each
+  once, from `list_ledger`. The apps ask when they ask for the agent, and again whenever its
+  turn ends. Until the hub answers, the line says `Ready`.
+- **Its questions** are those of its own session, then those of its helpers that reached the
+  person. With several, the line shows the oldest of the first kind that has any, and `Answer`.
+- No sound, count or dot goes with news. Opening the chat makes it seen.
+- While the hub or the agent's machine is away the line keeps what it last knew.
+- **The integration being off** hides the line, as it hid the row: it is off by default, and a
+  line on every page about something nobody turned on would be in the way.
+
+**The chat.** A click on the line, on the mark, or ⌘J (Ctrl+J on Linux and the web, where the
+browser leaves it free) opens the agent's session, and closes it again, as does Escape.
+
+- On the Mac, Linux and a wide web page it rises from the line at the left, 356 × 580 points
+  and never taller than the window, over the session list rather than the open session. On the
+  iPhone and a narrow web page it is a sheet of nearly the full height.
+- Its header is the agent's tinted one (P39.17), with **Open in full**, which opens the session
+  as before, and **Close**. Everything else is the session view: its transcript, requests with
+  their buttons, and composer. Its draft is the session's own, so it is the same in full.
+- The composer says `Message Collie`; while a question waits, `Or type your own answer`.
+- **The page on screen.** Above the composer a removable label says `About: ` and the name of
+  the herder page behind the chat: a session's title, a project's name, or the page's title. No
+  label shows on the Board, on Chats or over the agent's own session. A message sent with it ends with a
+  blank line and `(On screen in herder: <name>)`, so the person sees exactly what was sent. Taking
+  it off lasts until another page shows. The agent is told only this name, and nothing at all of
+  other apps.
+- **No agent running.** The chat still opens. It says the line's text, and
+  `What you write is kept until Collie runs.` The composer keeps the words, on this device, and
+  cannot send. They are in the composer of the agent's session once one runs; the person sends
+  them.
+
+**Voice on the Mac.** ⌃⇧⌘ Space from any app, while herder runs, with or without a window. It is
+a shortcut like the others: Settings changes or removes it. ⌃⌥⌘D, **Speak to chat**, stays as it
+is.
+
+- **Hold** it, talk, and let go to send. **Tap** it (down for less than 350 ms) to start, and tap
+  again to send. **Escape** stops: nothing is sent. Escape is taken from the app in front only
+  while herder listens, and that app keeps the keyboard throughout.
+- The words are sent two seconds after that, unless the person takes them back with **Undo**.
+- The line has a microphone at its right end, with `Hold ⌃⇧⌘ Space`, or the key it has now. A
+  click on it starts listening, as a tap of the key.
+- **The capsule** hangs centred under the menu bar of the screen in use:
+
+| State | What it says | Buttons |
+| --- | --- | --- |
+| Preparing the speech model | `Getting ready…` | |
+| Listening, no words yet | `Say it…`, then `Let go to send · Esc cancels`, or after a tap `Tap ⌃⇧⌘ Space to send · Esc cancels` | |
+| Listening | The words so far, a waveform, and the same hint | |
+| Listening while the agent's question waits | The question above the words | |
+| Writing down the last words | The words so far, `Finishing…` | |
+| Sent | `Sent to Collie`, or `Answered Collie`, for two seconds | `Undo` |
+| Taken back | `Taken back. Nothing was sent.` | |
+| Escape | `Cancelled. Nothing was sent.` | |
+| Answer | The first lines of the agent's answer, for eight seconds, longer while the pointer is on it | `Reply`, `Open chat` |
+| Nothing heard | `No speech heard. Nothing was sent.` | |
+| Microphone refused | `herder can’t use the microphone`, `Allow it once in System Settings, or type to Collie.` | `Open System Settings`, `Type instead` |
+| No microphone, or it is in use | Dictation's own words for it | `Type instead` |
+| Speech recognition fails | `Speech recognition failed`, and why | `Type instead` |
+| No agent runs | `Collie isn’t running. Your words are kept in the chat.` | `Open chat` |
+| The send fails | `Not sent. Your words are kept in the chat.` | `Open chat` |
+| No hub | `Your agent needs a hub.` | `Open herder` |
+
+- **Words are never lost.** Unless the person stops them with Escape or Undo, words that cannot
+  be sent go to the end of the draft in the agent's chat. With part of the speech written down,
+  that part is kept.
+- **A spoken answer** settles a question of the agent's own session, when that is its only one
+  and the capsule showed it as the person spoke: a choice said by its name picks it, anything
+  else is the answer in the person's words. If it is answered meanwhile the words go as a
+  message. Speech never answers an approval, or a helper's question: the words go to the agent
+  as a message, and the approval stays a button.
+- **The page on screen** goes with speech only while herder is the app in front, shown in the
+  capsule as the same removable label.
+- **Speech recognition** follows the dictation settings on this Mac and needs none of them:
+  until someone chooses there it is Apple's own, on the device. A Whisper model that is chosen
+  but not downloaded does not stop it: it uses Apple's.
+- **A taken key.** If the system refuses the key, or another herder shortcut has it, Settings
+  says so beside it and the line shows no key; the microphone in the line works.
+- **The menu bar mark** is the agent's mark, amber when it needs the person. Its menu has what
+  the line says, **Talk to Collie**, **Open chat** and **Open herder**. It can be removed, and put
+  back in Settings; the key works without it.
+- **Opening at login.** After the first words sent with the key, the capsule asks once:
+  `Open herder when you log in?`, `The key works only while herder runs.`, with **Open at login**
+  and **Not now**. Settings has the same switch.
+
+**Voice on the iPhone.** The line has a microphone; the Action button and "Ask herder" open
+herder listening. The states, undo, answers and kept words are the Mac's. While the iPhone is
+locked it may record, but nothing is sent before Face ID or the passcode. A control for Control
+Centre and the Lock Screen needs an app extension and its signing, so it comes in a PR of its
+own. Recording without opening herder needs a Live Activity in that extension, and is left for
+later.
+
+**Linux and the web** get the line and the chat, with no microphone, key or capsule: neither has
+voice input. Their line ends after its text and answers.
+
+**Not in this.** The agent does not answer aloud. No machine is marked 24/7 by any of it, and no
+other feature's switch or setting turns it on or off.
+
+**In `docs/screens.toml`** the line keeps the id `personal-agent-row`, and the chat is
+`personal-agent-chat`. P39.21 changes the first and adds the second, with Linux as
+`{ todo = "P39.24" }` and the web as `{ todo = "P39.25" }` until those land.
+
+No contract changes: the apps have `list_ledger`, `send_prompt` and `answer_question`.
 
 ## Contract changes
 
@@ -632,6 +766,14 @@ Each layer lands on a product that already works end to end.
     folded into a line, stale notes withdrawn, on Mac, iPhone, Linux and the web.
 13. **[P39.17](https://github.com/herder-sh/herder/issues/1393) The personal agent looks like itself.** One name everywhere, its own mark and
     header, and no machine, on Mac, iPhone, Linux and the web.
+14. **[P39.20](https://github.com/herder-sh/herder/issues/1556) The spec of the status line and voice capsule.**
+15. **[P39.21](https://github.com/herder-sh/herder/issues/1557) The agent's line and chat on the Mac and iPhone**, in place of the
+    pinned row.
+16. **[P39.22](https://github.com/herder-sh/herder/issues/1558) Talk to the agent from any Mac app.** The key and the capsule.
+17. **[P39.23](https://github.com/herder-sh/herder/issues/1559) Talk to the agent on the iPhone.** The line's microphone, the Action
+    button, Siri, and the controls.
+18. **[P39.24](https://github.com/herder-sh/herder/issues/1560) The agent's line and chat in the Linux app.**
+19. **[P39.25](https://github.com/herder-sh/herder/issues/1561) The agent's line and chat in the web app.**
 
 ## Done when
 
