@@ -1212,7 +1212,8 @@ adopts them; nothing new is drawn by hand where a component exists. `DesignGalle
   page is for: that goes in the empty state or an ⓘ (`InfoButton`). The Activity chip (§4.9)
   sits between the status and the actions.
 - **One header control** (`HeaderButton`, `HeaderLabel`, `headerControl`). Every control in a
-  page, pane or session header is 32 pt high, 4 pt apart, centred on the title's first line:
+  page, pane or session header is 32 pt high, 4 pt apart (a page header's icons only by their
+  44 pt hit areas in the touch layout), centred on the title's first line:
   quiet and borderless, tinted only by state (a PR's urgency, a job needing you), `Theme.raised`
   on hover or while its mode is on. A narrow header shows icons alone, a count with its number;
   a wide one may label them, the page's main action in the primary fill (`PaneButton(prominent:)`).
