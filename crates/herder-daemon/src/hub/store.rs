@@ -42,6 +42,7 @@ use sha2::{Digest, Sha256};
 
 pub(crate) mod agent_chats;
 pub(crate) mod agent_todos;
+mod areas;
 mod personal_agent;
 mod schedules;
 mod secrets;
@@ -49,6 +50,7 @@ mod skills;
 mod trackers;
 mod usage;
 
+pub use areas::{TrackerPlace, area_for};
 pub use secrets::{Grant, Sealed, SecretUse, SetDeleted};
 pub use trackers::{PickedTask, TaskRunSpec, TrackerLink};
 
@@ -528,6 +530,33 @@ CREATE TABLE todo_watch (
     asked      TEXT
 ) STRICT;
 CREATE INDEX todo_watch_person ON todo_watch (person_id);
+",
+    // Stages, acceptance criteria and project areas (P43.5). A checking task keeps status
+    // `active` with `checking` set, as on the wire, so the status check stays as it is.
+    // `criteria` is a JSON list; `checked_by` and `check_failures` are the hub's. Each
+    // project's areas are ordered by `position`; `links` is a JSON list. A picked task keeps
+    // where it is on its tracker (`place`, JSON: its Basecamp list, Jira components and
+    // labels), which routes it to an area.
+    "
+ALTER TABLE ledger_entries ADD COLUMN checking INTEGER NOT NULL DEFAULT 0
+    CHECK (checking IN (0, 1));
+ALTER TABLE ledger_entries ADD COLUMN criteria TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE ledger_entries ADD COLUMN area_id TEXT;
+ALTER TABLE ledger_entries ADD COLUMN checked_by TEXT;
+ALTER TABLE ledger_entries ADD COLUMN check_failures INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE project_areas (
+    area_id    TEXT    NOT NULL PRIMARY KEY,
+    project_id TEXT    NOT NULL,
+    name       TEXT    NOT NULL,
+    position   INTEGER NOT NULL,
+    is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+    archived   INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0, 1)),
+    links      TEXT    NOT NULL DEFAULT '[]'
+) STRICT;
+CREATE INDEX project_areas_project ON project_areas (project_id, position);
+
+ALTER TABLE picked_tasks ADD COLUMN place TEXT;
 ",
 ];
 

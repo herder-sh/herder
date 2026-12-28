@@ -3853,6 +3853,9 @@ async fn a_host_carries_personal_agent_commands_for_its_person_only() {
             kind: herder_protocol::LedgerKind::Work,
             answer: None,
             tasks: true,
+            checks: true,
+            criteria: Vec::new(),
+            area: None,
         },
     };
     let Outcome::LedgerEntry { entry } = carry_for_agent(&mut ws, &owner, put).await else {

@@ -294,6 +294,7 @@ impl ToolHandler for TaskTools {
                     success(manager.start_session(caller, input).await)
                 }
                 ToolCall::Promote(input) => success(manager.promote(caller, input).await),
+                ToolCall::Check(input) => success(manager.check(caller, input).await),
             };
             result.unwrap_or_else(CallToolResult::from)
         })

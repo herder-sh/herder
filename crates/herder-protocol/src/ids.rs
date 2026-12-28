@@ -81,4 +81,6 @@ id! {
     FactId,
     /// Identifies an entry of a personal agent's ledger, on its hub; a ULID string, opaque.
     LedgerEntryId,
+    /// Identifies an area of a herder project, on its hub; a ULID string, opaque.
+    AreaId,
 }

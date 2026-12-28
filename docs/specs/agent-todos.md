@@ -539,11 +539,143 @@ So `LedgerEntrySpec` has a wire form of its own:
     tracker item that a native task completes is not started again by the agent path.
 - **Tests** move the hub's clock ahead (`Server::agent_clock`) instead of waiting.
 
+## Decided in P43.5
+
+The owner approved a **kanban board** for the Tasks screen (the v3 mockup) on 2026-12-28. It
+replaces "One list of tasks" above wherever they differ. P43.5 is the contract and the hub side
+it needs. Names, as in `herder-protocol`. Nothing bumps `PROTOCOL_VERSION` or
+`REPLICATION_VERSION`; every new field is optional on the wire.
+
+**Stages**
+- The columns are **To do** (`open`), **Working** (`active` and `blocked`), **Checking** and
+  **Done** (only today's on the board). Dropped tasks are hidden.
+- `LedgerStatus` gains `checking`: the work is finished, and a *separate* checker session is
+  checking it against its criteria. On the wire it is `"status": "active"` with
+  `"checking": true`, as `open` is (Decided in P43.1). An older peer reads it as active, and
+  an older peer's edit sends it back to active. `"status": "checking"` is read too. `checking`
+  counts only with `active`. The agent reads and writes it as `"status": "checking"`.
+- The hub keeps it as status `active` with a `checking` column, so the table's status check
+  stays as it is. `ledger_watchers` and the reminders treat it as active: a checking task nobody
+  checks brings the agent back to it.
+
+**Acceptance criteria**
+- `LedgerEntrySpec.criteria: Vec<LedgerCriterion { text, state, evidence }>`.
+  `LedgerCriterionState` is `pending` (the default), `passed`, `failed` or `needs_person`. A
+  state newer than the build reads as `pending`, so it never counts as passed. `evidence` is
+  one optional line ("Test streaming_keeps_spaces passed").
+- The agent writes the text. **Only a checker records states and evidence.** On a put, the hub
+  keeps what was found for a criterion whose text is unchanged, starts a new or changed one
+  pending, and drops the states the agent sends. A task entering `checking` starts every
+  criterion afresh and clears `checked_by`.
+- `checking` needs criteria and evidence: the worker names its evidence when it finishes.
+- `done` on a task with criteria needs every one passed, with `checked_by` set to a session
+  that is not among the task's `sessions`. Otherwise `bad_request`.
+  A put never leaves criteria behind (`bad_request`), unless it drops the task. The agent can
+  rewrite a criterion, which then starts pending, but a task can't lose its criteria on the
+  way to done.
+- **Recording.** `record_task_check { entry_id, session_id, results: [LedgerCheckResult {
+  index, state, evidence }], finished }`. Only a host carries it, as a
+  `personal_agent_command`, naming the session that called its `check` tool. A client's own is
+  refused with `forbidden`. A hub that takes it says `task_checks: true` in its `HubHello`;
+  a host sends none to a hub without it, which would fail the whole message and drop the
+  connection, and tells the checker to update the hub. The hub refuses:
+  - a task that is not checking, or that has no criteria (`bad_request`);
+  - a session that is one of the task's own (`forbidden`);
+  - an index it does not have, or a `pending` result (`bad_request`);
+  - evidence that looks like a secret (`bad_request`).
+  Otherwise it sets `checked_by` to that session. Results can come in as the checker goes,
+  which the board shows live.
+- **Finishing** (`finished`) needs a result for every criterion, then:
+  - one that needs a person leaves the task checking, for its person;
+  - otherwise, one that failed sends it back to active and counts a failure
+    (`check_failures`);
+  - otherwise, all passed makes it done. While a PR the hub tracks among its evidence is not
+    merged, it stays checking: "ready to merge". The agent sets it done once the PR merges,
+    which the done rule allows because a separate checker passed every criterion.
+  - The hub tells the agent how the check ended with a note, keyed `herder-task:<entry>:<ms>:check`.
+- The checker's write is a change of the task: it moves `updated_at`, so the task's reminders
+  start afresh.
+- `LedgerEntry` gains, written by the hub, `checked_by: Option<SessionId>` and
+  `check_failures: u32`. A reply from the person (`reply_to_task`) sets `check_failures` back to
+  0: they answered.
+- **The `check` tool** is given to every session except a personal agent, so the agent cannot
+  check its own work. It has two actions:
+  - `read { entry_id }` reads one task of the person the session acts for: as `acts_for`
+    finds them, its prompter, or for a helper its primary's;
+  - `record { entry_id, results, finished }`.
+  The checker is any session the agent starts for it, a helper (`spawn`) or a visible session,
+  as long as it is not in the task's `sessions`. The agent's rules and its `ledger` tool text
+  say to write criteria and an area, set `checking` with evidence, and start a checker told to
+  `check` the task.
+
+**Needs you**
+- An overlay on the stages, computed by `herder_client_core::needs_you(&LedgerEntry) ->
+  Option<NeedsYou>` (FFI `task_needs_you`), first match wins:
+  1. `Question { question }`: blocked on a question to the person (its latest open question).
+  2. `NeedsPerson { criterion, evidence }`: checking, with a criterion only a person can judge.
+  3. `ChecksFailed { failures, criterion, evidence }`: `check_failures` is 2 or more.
+  4. `ReadyToMerge { checks, pr }`: checking, every criterion passed by a checker, with the PR
+     given as its evidence.
+  5. `Stalled`.
+
+  A done or dropped task never needs its person.
+- `task_stage(&LedgerEntry) -> Option<TaskStage>` (`ToDo`, `Working`, `Checking`, `Done`;
+  none for dropped) and `check_count(&LedgerEntry) -> CheckCount { passed, total }` (FFI
+  `task_stage`, `task_check_count`) are beside it. The card's wording is the app's.
+
+**Project areas**
+- `ProjectArea { area_id, name, default, archived, links: Vec<AreaLink> }`. `AreaLink` is
+  tagged by `kind`: `basecamp_list { list_id }`, `jira_component { name }` or
+  `jira_label { name }`. A link the build cannot read is left out. At most `MAX_PROJECT_AREAS`
+  (50) per project, names of at most `MAX_AREA_NAME_CHARS` (40), unique in their project
+  ignoring case.
+- `list_project_areas { project_id }` (owners and members) and
+  `change_project_area { project_id, change }` (owners only, like task sources) both answer
+  `project_areas { project_id, areas }`, archived areas included, in order. `ProjectAreaChange`
+  is tagged by `change`: `add`, `rename`, `move` (to a position), `archive`, `restore`,
+  `set_default` and `set_links`.
+- Exactly one area that is not archived is the default while any is not:
+  - the first area added is the default;
+  - the default is archived only as the last area, and then its tasks are in none;
+  - a restored area becomes the default when no other area is;
+  - an archived area is never the default.
+- Archiving moves the area's tasks, anyone's, to the default in the same transaction.
+- A place (a list, component or label) routes to one area per project (`conflict`
+  otherwise).
+- Areas are served by command like task settings, not replicated: the hub keeps them in its
+  own `project_areas` table (schema version 18).
+- `LedgerEntrySpec.area: Option<AreaId>`. A put naming an area that does not exist, or one
+  that is archived, is refused. A put from a peer before P43.5 keeps the stored criteria and
+  area: a newer peer's put says `checks: true`, as `tasks: true` marks a peer from P43.1 on.
+  A ledger task names no project, so the hub doesn't check that its area is its project's.
+- **Routing.** `TrackerTask.area_id` is the area a tracker item goes into: the first area, not
+  archived, that links its Basecamp to-do list, or one of its Jira components or labels. Failing
+  that, the project's default. Absent while the item has no herder project, or that project has
+  no areas.
+  - The hub reads the place as it lists items: a to-do's parent (its list, or a group within a
+    list), and an issue's components and labels. Jira's list fields gain `components`.
+  - A picked task keeps its place (`picked_tasks.place`); one picked before this has none, and
+    goes to the default.
+  - `start_task` gives the native task it makes that area.
+- A to-do in a group of a list routes by the group's id, which a list link does not match. It
+  goes to the default until an area links the group.
+- The board's lanes by project under All projects need no contract: they come from each
+  task's project in the apps.
+
+**The person's actions on the board**
+- Start on a "New from Basecamp/Jira" item is `start_task`.
+- **Send back** is `reply_to_task` with `send_back: true`. The hub checks that the task is
+  checking (`bad_request` otherwise). The reply goes to the agent as "Sent back from checking:
+  <why>", and once the agent took it the task is active again. A hub from before P43.5 carries
+  the reply and leaves the task checking.
+- Answer is `reply_to_task`. Review and Merge open the task's page and its PR in the apps.
+
 ## Work items
 
 | Item | Scope |
 | --- | --- |
 | [P43.1 · [CONTRACT] Tasks in the ledger](https://github.com/herder-sh/herder/issues/1380) | `LedgerEntrySpec` gains `sessions`, `from`, `refs` (tracker item or URL, completes or related), typed `evidence`, `blocked_on` (session, question with its session, PR or text), `kind` (work, question), `answer`, the `tasks` mark and status `open` (on the wire `active` plus `open: true`). `TrackerTask` gains `entry_id`. `LedgerEntry` gains `stalled`, per-ref write-back state (pending, made, failed), `answered_at` and `seen_at`. Commands `mark_task_seen` and `reply_to_task`. Cap 2000. All compatible with older peers. Hub store migration and the write-back record. |
 | [P43.2 · The hub keeps the agent on its tasks](https://github.com/herder-sh/herder/issues/1381) | The uncovered-message note, the stalled-task notes with backoff (idle only when no session runs), the blocked wake-up including PR state changes, the rule to list a message's tasks back to the person, both notes hidden as agent notes, the done check, keeping new fields from older puts, question tasks and their answers, `reply_to_task` forwarding, refusing secret-looking answers, its own note-state table, `start_task`'s choice between a native task and a hand run, and the agent's rules and `ledger` tool text. |
-| [P43.3 · Redesigned Tasks screen: one list with filters](https://github.com/herder-sh/herder/issues/1382) | An audit and an approved mockup first, then a redesigned Tasks screen with filters, on Mac, iPhone and Linux: native tasks and tracker items no task completes, Start (a native task with a personal agent, else P42.6's hand run), read-only for the person; question tasks with unread answers and the Answers filter, replying from Needs you, and the Questions button in the agent's chat header, with their `docs/screens.toml` entries. |
+| [P43.3 · Redesigned Tasks screen: one list with filters](https://github.com/herder-sh/herder/issues/1382) | The approved kanban board (v3 mockup, Decided in P43.5): Needs you, To do, Working, Checking and Done, lanes by area for one project and by project for All projects, on P43.5's contract. Before it, an audit and an approved mockup, then a redesigned Tasks screen with filters, on Mac, iPhone and Linux: native tasks and tracker items no task completes, Start (a native task with a personal agent, else P42.6's hand run), read-only for the person; question tasks with unread answers and the Answers filter, replying from Needs you, and the Questions button in the agent's chat header, with their `docs/screens.toml` entries. |
 | [P43.4 · Write-back to trackers and task pushes](https://github.com/herder-sh/herder/issues/1395) | Completing and commenting on **completes** refs on verified done, once, through the person's connection; the stall and blocked-on-you pushes. |
+| [P43.5 · [CONTRACT] Stages, acceptance criteria and project areas](https://github.com/herder-sh/herder/issues/1599) | Status `checking` (on the wire `active` plus `checking: true`), acceptance `criteria` that only a separate checker session records (`record_task_check`, the `check` tool), `done` needing them all passed, `check_failures` and `checked_by`, and Send back as `reply_to_task` with `send_back`. Project areas (`list_project_areas`, `change_project_area`, a store migration), a task's `area`, and tracker items routed by Basecamp list or Jira component or label (`TrackerTask.area_id`). `herder-client-core`'s `task_stage`, `check_count` and `needs_you`, through the FFI. |

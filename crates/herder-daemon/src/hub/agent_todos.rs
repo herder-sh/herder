@@ -271,7 +271,8 @@ pub(crate) fn sweep(
         // A reminder counts towards stalling; a wake-up comes once.
         let mut looked = watch.clone();
         let (note, reminder) = match (&entry.spec.status, entry.spec.blocked_on.as_deref()) {
-            (LedgerStatus::Open | LedgerStatus::Active, _) => {
+            // A checking task nobody checks is idle too: the agent looks at its checker.
+            (LedgerStatus::Open | LedgerStatus::Active | LedgerStatus::Checking, _) => {
                 (pick_up(store, &entry, &watch, now)?, true)
             }
             (LedgerStatus::Blocked, wait) => match wake(store, &entry, &mut looked)? {
@@ -577,6 +578,62 @@ pub(crate) fn started_note(entry: &LedgerEntry, agent: &SessionId) -> AgentNote 
     )
 }
 
+/// The note telling the agent how the check of `entry` ended, keyed by when it ended.
+pub(crate) fn checked_note(entry: &LedgerEntry, agent: &SessionId) -> AgentNote {
+    use herder_protocol::LedgerCriterionState;
+    let spec = &entry.spec;
+    let passed = spec
+        .criteria
+        .iter()
+        .filter(|c| c.state == LedgerCriterionState::Passed)
+        .count();
+    let total = spec.criteria.len();
+    let listed = |state: LedgerCriterionState| {
+        spec.criteria
+            .iter()
+            .filter(|c| c.state == state)
+            .map(|c| match &c.evidence {
+                Some(evidence) => format!("\n- {} ({evidence})", c.text),
+                None => format!("\n- {}", c.text),
+            })
+            .collect::<String>()
+    };
+    let text = match spec.status {
+        LedgerStatus::Done => format!(
+            "[herder] The checker passed all {total} criteria of your task {}, so it is done.",
+            entry.entry_id
+        ),
+        LedgerStatus::Active => format!(
+            "[herder] The checker failed your task {} ({passed} of {total} passed), so it is \
+             active again; this is its failure {} in a row. Fix what failed, then set it \
+             checking again for a new check:{}",
+            entry.entry_id,
+            entry.check_failures,
+            listed(LedgerCriterionState::Failed)
+        ),
+        _ if spec
+            .criteria
+            .iter()
+            .any(|c| c.state == LedgerCriterionState::NeedsPerson) =>
+        {
+            format!(
+                "[herder] The checker passed {passed} of {total} criteria of your task {}; \
+                 these need your person, who sees them under Needs you. Ask them if they need \
+                 more from you:{}",
+                entry.entry_id,
+                listed(LedgerCriterionState::NeedsPerson)
+            )
+        }
+        _ => format!(
+            "[herder] The checker passed all {total} criteria of your task {}; it stays \
+             checking until the PR given as its evidence merges, which your person sees as \
+             ready to merge. Set it done once it has.",
+            entry.entry_id
+        ),
+    };
+    todo_note(entry, agent, "check", "Checked", text)
+}
+
 /// `text` cut to a short line for the person.
 fn short(text: &str) -> String {
     match text.char_indices().nth(80) {
@@ -721,6 +778,9 @@ pub(crate) mod tests {
                 kind: herder_protocol::LedgerKind::Work,
                 answer: None,
                 tasks: true,
+                checks: true,
+                criteria: Vec::new(),
+                area: None,
             },
             created_at: at,
             updated_at: at,
@@ -728,6 +788,8 @@ pub(crate) mod tests {
             write_backs: Vec::new(),
             answered_at: None,
             seen_at: None,
+            checked_by: None,
+            check_failures: 0,
         };
         let user = UserId::new(ada().as_str());
         assert!(store.put_ledger_entry(&user, &entry).unwrap());
@@ -872,6 +934,9 @@ pub(crate) mod tests {
                 kind: herder_protocol::LedgerKind::Work,
                 answer: None,
                 tasks: true,
+                checks: true,
+                criteria: Vec::new(),
+                area: None,
             },
             created_at: at,
             updated_at: at,
@@ -879,6 +944,8 @@ pub(crate) mod tests {
             write_backs: Vec::new(),
             answered_at: None,
             seen_at: None,
+            checked_by: None,
+            check_failures: 0,
         };
         let user = UserId::new(ada().as_str());
         assert!(store.put_ledger_entry(&user, &entry).unwrap());

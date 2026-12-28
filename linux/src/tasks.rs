@@ -809,6 +809,7 @@ pub mod fixtures {
             message: (state == TaskState::Failed)
                 .then(|| "the run ended without a pull request".to_owned()),
             entry_id: None,
+            area_id: None,
         }
     }
 

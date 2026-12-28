@@ -177,6 +177,7 @@ fn lists_my_open_issues_across_pages_with_basic_auth() {
                 status: "In Progress".into(),
                 done: false,
                 labels: vec!["herder".into(), "backend".into()],
+                components: vec![],
                 reporter: Some(User {
                     account_id: "5b10a2844c20165700ede21g".into(),
                     display_name: "Reporter One".into(),
@@ -195,6 +196,7 @@ fn lists_my_open_issues_across_pages_with_basic_auth() {
                 status: "To Do".into(),
                 done: false,
                 labels: vec![],
+                components: vec![],
                 reporter: Some(User {
                     account_id: "5b10ac8d82e05b22cc7d4ef5".into(),
                     display_name: "Reporter Two".into(),

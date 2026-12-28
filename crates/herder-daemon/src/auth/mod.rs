@@ -2095,6 +2095,7 @@ pub fn authorize(role: Role, command: &CommandBody) -> Result<(), ErrorInfo> {
         CommandBody::SetTrackerIntegration { .. }
             | CommandBody::ListTrackerProjects { .. }
             | CommandBody::SetTaskSettings { .. }
+            | CommandBody::ChangeProjectArea { .. }
             | CommandBody::ConnectTracker {
                 scope: ConnectionScope::Project,
                 ..
@@ -2106,8 +2107,8 @@ pub fn authorize(role: Role, command: &CommandBody) -> Result<(), ErrorInfo> {
     );
     if trackers && role != Role::Owner {
         return Err(forbidden(
-            "the hub's Basecamp and Jira integrations, project connections and task sources \
-             are for its owners to set",
+            "the hub's Basecamp and Jira integrations, project connections, task sources and \
+             project areas are for its owners to set",
         ));
     }
     // Everyone has their own personal agent; only owners set the hub's defaults for them, and
@@ -2969,6 +2970,7 @@ mod tests {
             CommandBody::ReplyToTask {
                 entry_id: LedgerEntryId::new("01J9ENTRY"),
                 text: "Ship it on Friday".into(),
+                send_back: false,
             },
             CommandBody::GetPersonalMemory,
             CommandBody::SetPersonalFact {
@@ -3019,8 +3021,17 @@ mod tests {
             CommandBody::SetTaskSettings {
                 settings: ProjectTaskSettings::new(ProjectId::new("herder")),
             },
+            CommandBody::ChangeProjectArea {
+                project_id: ProjectId::new("herder"),
+                change: herder_protocol::ProjectAreaChange::Add {
+                    name: "Bugs".into(),
+                },
+            },
         ];
         let everyone = [
+            CommandBody::ListProjectAreas {
+                project_id: ProjectId::new("herder"),
+            },
             CommandBody::GetTrackerIntegration { tracker },
             CommandBody::ConnectTracker {
                 tracker,

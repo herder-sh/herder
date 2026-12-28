@@ -190,7 +190,10 @@ pub fn following(entries: &[LedgerEntry]) -> usize {
         .filter(|entry| {
             matches!(
                 entry.spec.status,
-                LedgerStatus::Open | LedgerStatus::Active | LedgerStatus::Blocked
+                LedgerStatus::Open
+                    | LedgerStatus::Active
+                    | LedgerStatus::Checking
+                    | LedgerStatus::Blocked
             )
         })
         .flat_map(|entry| &entry.spec.sessions)
@@ -592,6 +595,9 @@ mod tests {
                 kind: LedgerKind::default(),
                 answer: None,
                 tasks: true,
+                checks: true,
+                criteria: Vec::new(),
+                area: None,
             },
             created_at: Timestamp::UNIX_EPOCH,
             updated_at: Timestamp::UNIX_EPOCH,
@@ -599,6 +605,8 @@ mod tests {
             write_backs: Vec::new(),
             answered_at: None,
             seen_at: None,
+            checked_by: None,
+            check_failures: 0,
         };
         let entries = [
             entry(LedgerStatus::Open, &[("h1", "a"), ("h1", "b")]),

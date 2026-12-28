@@ -1040,6 +1040,10 @@
       "description": "Identifies an approval request within a session; a ULID string, opaque to receivers.",
       "type": "string"
     },
+    "AreaId": {
+      "description": "Identifies an area of a herder project, on its hub; a ULID string, opaque.",
+      "type": "string"
+    },
     "ArtifactEdit": {
       "description": "A person's request to edit an artifact, as the hub sends it to the host that runs it.\n\nThe host checks again that the person is one of its owners, then creates a chat session\nas them, on its own accounts, with the source in the session's folder, and asks the agent\nto publish the result with `publish`, which carries [`Self::edit_id`]. Nothing of the\nsessions that published earlier versions is included.",
       "type": "object",
@@ -2083,6 +2087,10 @@
           },
           "default": {}
         },
+        "task_checks": {
+          "description": "Whether the hub takes `record_task_check` among the personal agent commands a host\ncarries. Absent on older hubs, which fail the whole message on a command they don't\nknow, so a host sends none to them.",
+          "type": "boolean"
+        },
         "wireguard": {
           "description": "The host's enrollment with the hub's WireGuard, answering\n[`HostHello::wireguard_key`]: sent while the hub's WireGuard is on and the key is\nvalid, absent otherwise, and then the host holds no enrollment.",
           "anyOf": [
@@ -2277,6 +2285,56 @@
         "text"
       ]
     },
+    "LedgerCriterion": {
+      "description": "One acceptance criterion of a task: what must hold for it to be done. The agent writes\nits text; only a checker session records its state and evidence\n([`LedgerCheckResult`], with `record_task_check`).",
+      "type": "object",
+      "properties": {
+        "evidence": {
+          "description": "What the checker saw, on one line, such as \"Test streaming_keeps_spaces passed\";\nabsent before it looked.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "description": "What the checker found; `pending` when absent.",
+          "$ref": "#/$defs/LedgerCriterionState",
+          "default": "pending"
+        },
+        "text": {
+          "description": "What must hold, on one line, such as \"Words keep their spaces in streamed replies\".",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "LedgerCriterionState": {
+      "description": "What a checker found for a [`LedgerCriterion`].",
+      "oneOf": [
+        {
+          "description": "It holds.",
+          "type": "string",
+          "const": "passed"
+        },
+        {
+          "description": "It does not hold.",
+          "type": "string",
+          "const": "failed"
+        },
+        {
+          "description": "Only a person can tell, such as how something looks or a choice of theirs.",
+          "type": "string",
+          "const": "needs_person"
+        },
+        {
+          "description": "Not checked yet; also a state newer than this build, so that one never counts as\npassed.",
+          "type": "string",
+          "const": "pending"
+        }
+      ]
+    },
     "LedgerEntry": {
       "description": "One piece of work in a person's ledger.",
       "type": "object",
@@ -2300,6 +2358,17 @@
           ],
           "format": "date-time"
         },
+        "area": {
+          "description": "The area of its project it belongs to.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AreaId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "blocked_on": {
           "description": "What it waits for: a session to end, the person to answer a question, a PR to move,\nor anything else. Absent when nothing blocks it.",
           "anyOf": [
@@ -2311,10 +2380,43 @@
             }
           ]
         },
+        "check_failures": {
+          "description": "How many of its checks failed since its person last replied to it, which the hub\nwrites. At 2 it needs its person.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "checked_by": {
+          "description": "The checker session whose results its criteria hold, which the hub writes; absent\nbefore a checker recorded any in its latest check.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "checking": {
+          "description": "Set on a checking entry, whose `status` says `active` for older peers.",
+          "type": "boolean"
+        },
+        "checks": {
+          "description": "Always true from a peer that knows `criteria` and `area`. A put without it comes from\nan older peer, and leaves the hub's criteria and area as they are.",
+          "type": "boolean",
+          "default": false
+        },
         "created_at": {
           "description": "When it was written first.",
           "type": "string",
           "format": "date-time"
+        },
+        "criteria": {
+          "description": "Its acceptance criteria, each with what a checker found.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LedgerCriterion"
+          }
         },
         "decisions": {
           "description": "Decisions made along the way, oldest first.",
@@ -2609,7 +2711,7 @@
       ]
     },
     "LedgerStatus": {
-      "description": "Where a piece of work in the ledger, a to-do, stands.\n\nOlder peers know every status but [`LedgerStatus::Open`], and fail on a status they do not\nknow, so an open entry goes on the wire as `active` with `open` set: an older host or app\nreads it as active, and one it writes back is active.",
+      "description": "Where a piece of work in the ledger, a to-do, stands.\n\nOlder peers know every status but [`LedgerStatus::Open`] and [`LedgerStatus::Checking`],\nand fail on a status they do not know, so an open entry goes on the wire as `active` with\n`open` set, and a checking one as `active` with `checking` set: an older host or app reads\neither as active, and one it writes back is active.",
       "oneOf": [
         {
           "description": "Created, not worked on yet.",
@@ -2620,6 +2722,11 @@
           "description": "Being worked on.",
           "type": "string",
           "const": "active"
+        },
+        {
+          "description": "The work is finished and a separate checker session is checking it against its\n[`criteria`](LedgerEntrySpec::criteria). Only the checker's results move it on: to\ndone when every criterion passed, back to active when one failed.",
+          "type": "string",
+          "const": "checking"
         },
         {
           "description": "Waiting: on its person's decision, a machine, or other work.",

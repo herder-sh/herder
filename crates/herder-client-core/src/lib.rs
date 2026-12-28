@@ -210,6 +210,7 @@ mod relay;
 mod rt;
 mod sign_in;
 mod supervisor;
+mod tasks;
 mod telemetry;
 mod terminal;
 mod tunnel;
@@ -250,6 +251,7 @@ use profile::SavedMachine;
 use rt::time::Instant;
 pub use sign_in::PendingSignIn;
 use supervisor::{LoopbackHeld, Subscription, Supervisor};
+pub use tasks::{CheckCount, NeedsYou, TaskStage, check_count, needs_you, task_stage};
 pub use terminal::{TerminalEvent, TerminalStream};
 pub use wireguard::{WireGuardKind, WireGuardTunnel};
 

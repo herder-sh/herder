@@ -317,6 +317,11 @@ pub struct TrackerTask {
     /// `list_tasks` reports it while it runs; absent when there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entry_id: Option<crate::LedgerEntryId>,
+    /// The area of its herder project it goes into: the one linking its Basecamp to-do list,
+    /// or one of its Jira components or labels, else the project's default. Absent while its
+    /// herder project has no areas, or it has no herder project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area_id: Option<crate::AreaId>,
 }
 
 /// A task on a tracker: what a run for it carries.

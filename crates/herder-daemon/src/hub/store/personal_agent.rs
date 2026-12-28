@@ -6,7 +6,7 @@
 //! hold is checked before it gets here ([`crate::hub::personal_agent`]).
 
 use herder_protocol::{
-    DEFAULT_AGENT_NAME, FactId, LedgerEntry, LedgerEntryId, LedgerEntrySpec, LedgerKind,
+    AreaId, DEFAULT_AGENT_NAME, FactId, LedgerEntry, LedgerEntryId, LedgerEntrySpec, LedgerKind,
     LedgerStatus, LedgerWriteBack, LedgerWriteBackState, PersonalFact, SessionId, TaskRef,
     Timestamp, UserId,
 };
@@ -20,7 +20,7 @@ use super::{HubStore, Result};
 /// An entry's columns, in the order [`entry_from_row`] reads them.
 const ENTRY: &str = "SELECT entry_id, goal, sessions, status, decisions, prs, open_questions,
        from_prompts, refs, evidence, blocked_on, kind, answer, created_at, updated_at, stalled,
-       answered_at, seen_at
+       answered_at, seen_at, checking, criteria, area_id, checked_by, check_failures
      FROM ledger_entries";
 
 impl HubStore {
@@ -290,9 +290,12 @@ impl HubStore {
             .prepare_cached(
                 "INSERT INTO ledger_entries (entry_id, person_id, goal, sessions, status,
                     decisions, prs, open_questions, from_prompts, refs, evidence, blocked_on,
-                    kind, answer, created_at, updated_at, stalled)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, 0)
+                    kind, answer, created_at, updated_at, stalled, checking, criteria, area_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, 0,
+                     ?17, ?18, ?19)
                  ON CONFLICT (entry_id) DO UPDATE SET goal = excluded.goal,
+                     checking = excluded.checking, criteria = excluded.criteria,
+                     area_id = excluded.area_id,
                      sessions = excluded.sessions, status = excluded.status,
                      decisions = excluded.decisions, prs = excluded.prs,
                      open_questions = excluded.open_questions,
@@ -325,8 +328,43 @@ impl HubStore {
                     .transpose()?,
                 SqlTime(entry.created_at),
                 SqlTime(entry.updated_at),
+                spec.status == LedgerStatus::Checking,
+                serde_json::to_string(&spec.criteria)?,
+                spec.area.as_ref().map(AreaId::as_str),
             ])?;
         Ok(kept == 1)
+    }
+
+    /// Records the checker session whose results `person`'s entry `id` holds, and how many
+    /// of its checks failed; false for one not theirs.
+    pub fn set_ledger_check(
+        &mut self,
+        person: &UserId,
+        id: &LedgerEntryId,
+        checked_by: Option<&SessionId>,
+        failures: u32,
+    ) -> Result<bool> {
+        let set = self
+            .conn
+            .prepare_cached(
+                "UPDATE ledger_entries SET checked_by = ?3, check_failures = ?4
+                 WHERE entry_id = ?1 AND person_id = ?2",
+            )?
+            .execute(params![
+                id.as_str(),
+                person.as_str(),
+                checked_by.map(SessionId::as_str),
+                failures,
+            ])?;
+        Ok(set == 1)
+    }
+
+    /// Moves every task in area `from`, anyone's, to `to`, or to no area; how many moved.
+    pub fn move_area_tasks(&mut self, from: &AreaId, to: Option<&AreaId>) -> Result<usize> {
+        Ok(self
+            .conn
+            .prepare_cached("UPDATE ledger_entries SET area_id = ?2 WHERE area_id = ?1")?
+            .execute(params![from.as_str(), to.map(AreaId::as_str)])?)
     }
 
     /// The people whose ledger has `session` among an active or blocked entry's sessions: whose agents
@@ -411,10 +449,12 @@ impl HubStore {
     }
 }
 
+/// The status column's name for `status`: a checking task is `active`, with its `checking`
+/// column set.
 fn status_name(status: LedgerStatus) -> &'static str {
     match status {
         LedgerStatus::Open => "open",
-        LedgerStatus::Active => "active",
+        LedgerStatus::Active | LedgerStatus::Checking => "active",
         LedgerStatus::Blocked => "blocked",
         LedgerStatus::Done => "done",
         LedgerStatus::Dropped => "dropped",
@@ -457,8 +497,12 @@ fn json<T: serde::de::DeserializeOwned>(row: &Row<'_>, index: usize) -> rusqlite
 fn entry_from_row(row: &Row<'_>) -> rusqlite::Result<LedgerEntry> {
     let status: String = row.get(3)?;
     // The table's check keeps the status one of these.
-    let status = status_from_name(&status)
-        .ok_or_else(|| rusqlite::Error::InvalidColumnType(3, "status".into(), Type::Text))?;
+    let status = match status_from_name(&status)
+        .ok_or_else(|| rusqlite::Error::InvalidColumnType(3, "status".into(), Type::Text))?
+    {
+        LedgerStatus::Active if row.get::<_, bool>(18)? => LedgerStatus::Checking,
+        status => status,
+    };
     Ok(LedgerEntry {
         entry_id: LedgerEntryId::new(row.get::<_, String>(0)?),
         spec: LedgerEntrySpec {
@@ -474,7 +518,10 @@ fn entry_from_row(row: &Row<'_>) -> rusqlite::Result<LedgerEntry> {
             blocked_on: json::<Option<_>>(row, 10)?,
             kind: kind_from_name(&row.get::<_, String>(11)?),
             answer: json::<Option<_>>(row, 12)?,
+            criteria: json(row, 19)?,
+            area: row.get::<_, Option<String>>(20)?.map(AreaId::new),
             tasks: true,
+            checks: true,
         },
         created_at: row.get::<_, SqlTime>(13)?.0,
         updated_at: row.get::<_, SqlTime>(14)?.0,
@@ -482,6 +529,8 @@ fn entry_from_row(row: &Row<'_>) -> rusqlite::Result<LedgerEntry> {
         write_backs: Vec::new(),
         answered_at: row.get::<_, Option<SqlTime>>(16)?.map(|at| at.0),
         seen_at: row.get::<_, Option<SqlTime>>(17)?.map(|at| at.0),
+        checked_by: row.get::<_, Option<String>>(21)?.map(SessionId::new),
+        check_failures: row.get(22)?,
     })
 }
 
@@ -591,6 +640,9 @@ mod tests {
                 kind: herder_protocol::LedgerKind::Work,
                 answer: None,
                 tasks: true,
+                checks: true,
+                criteria: Vec::new(),
+                area: None,
             },
             created_at: at("2027-01-15T08:00:00Z"),
             updated_at: at(updated_at),
@@ -598,6 +650,8 @@ mod tests {
             write_backs: Vec::new(),
             answered_at: None,
             seen_at: None,
+            checked_by: None,
+            check_failures: 0,
         }
     }
 
@@ -651,6 +705,9 @@ mod tests {
                 }),
             })),
             tasks: true,
+            checks: true,
+            criteria: Vec::new(),
+            area: None,
         };
         assert!(store.put_ledger_entry(&ada(), &bare).unwrap());
         let padding = entry("01J9PADDING", "2027-01-15T09:00:00Z");
@@ -792,6 +849,78 @@ mod tests {
     }
 
     #[test]
+    fn a_ledger_from_before_checking_migrates_and_keeps_checking_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hub.db");
+        let conn = Connection::open(&path).unwrap();
+        let before = MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("CREATE TABLE project_areas"))
+            .unwrap();
+        for sql in &MIGRATIONS[..before] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", before as u32)
+            .unwrap();
+        drop(conn);
+        {
+            let mut store = HubStore::open(&path).unwrap();
+            assert!(
+                store
+                    .put_ledger_entry(&ada(), &entry("01J9OLD", "2027-01-15T09:00:00Z"))
+                    .unwrap()
+            );
+        }
+        let mut store = HubStore::open(&path).unwrap();
+        let old = store.ledger(&ada()).unwrap().remove(0);
+        assert!(old.spec.criteria.is_empty());
+        assert_eq!(
+            (old.spec.area, old.checked_by, old.check_failures),
+            (None, None, 0)
+        );
+        // A checking task keeps status `active` in its row, with `checking` set.
+        let mut checking = entry("01J9CHECK", "2027-01-15T10:00:00Z");
+        checking.spec.status = LedgerStatus::Checking;
+        checking.spec.area = Some(AreaId::new("01J9AREA"));
+        checking.spec.criteria = vec![herder_protocol::LedgerCriterion {
+            text: "Words keep their spaces".into(),
+            state: herder_protocol::LedgerCriterionState::Failed,
+            evidence: Some("one run of five".into()),
+        }];
+        assert!(store.put_ledger_entry(&ada(), &checking).unwrap());
+        assert!(
+            store
+                .set_ledger_check(
+                    &ada(),
+                    &checking.entry_id,
+                    Some(&SessionId::new("checker")),
+                    2
+                )
+                .unwrap()
+        );
+        let read = store
+            .ledger_entry(&ada(), &checking.entry_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(read.spec, checking.spec);
+        assert_eq!(read.checked_by, Some(SessionId::new("checker")));
+        assert_eq!(read.check_failures, 2);
+        let status: String = store
+            .conn
+            .query_row(
+                "SELECT status FROM ledger_entries WHERE entry_id = '01J9CHECK'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(status, "active");
+        assert_eq!(
+            store.ledger_watchers(&SessionId::new("none")).unwrap(),
+            Vec::<UserId>::new()
+        );
+    }
+
+    #[test]
     fn ledger_entries_from_before_to_dos_keep_their_session_first() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("hub.db");
@@ -842,6 +971,9 @@ mod tests {
                         kind: herder_protocol::LedgerKind::Work,
                         answer: None,
                         tasks: true,
+                        checks: true,
+                        criteria: Vec::new(),
+                        area: None,
                     },
                     created_at: at("2027-01-15T08:00:00Z"),
                     updated_at: at("2027-01-15T09:00:00Z"),
@@ -849,6 +981,8 @@ mod tests {
                     write_backs: Vec::new(),
                     answered_at: None,
                     seen_at: None,
+                    checked_by: None,
+                    check_failures: 0,
                 },
                 LedgerEntry {
                     entry_id: LedgerEntryId::new("01J9OLD"),
@@ -866,6 +1000,9 @@ mod tests {
                         kind: herder_protocol::LedgerKind::Work,
                         answer: None,
                         tasks: true,
+                        checks: true,
+                        criteria: Vec::new(),
+                        area: None,
                     },
                     created_at: at("2027-01-15T08:00:00Z"),
                     updated_at: at("2027-01-15T09:00:00Z"),
@@ -873,6 +1010,8 @@ mod tests {
                     write_backs: Vec::new(),
                     answered_at: None,
                     seen_at: None,
+                    checked_by: None,
+                    check_failures: 0,
                 },
             ],
             "entries changed at the same time keep their order, the later written first"

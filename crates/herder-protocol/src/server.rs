@@ -1082,6 +1082,13 @@ pub enum CommandResult {
         /// The task.
         task: crate::TrackerTask,
     },
+    /// A herder project's areas, answering `list_project_areas` and `change_project_area`.
+    ProjectAreas {
+        /// The project.
+        project_id: crate::ProjectId,
+        /// Every area of it, archived ones included, in its order.
+        areas: Vec<crate::ProjectArea>,
+    },
     /// A hub's jobs, answering `list_schedules`.
     Schedules {
         /// Every job, ordered by name, then id.

@@ -66,7 +66,8 @@ fn tools_list_is_the_mcp_shape() {
             "memory",
             "search_history",
             "start_session",
-            "promote"
+            "promote",
+            "check"
         ]
     );
     for tool in tools {
@@ -428,6 +429,34 @@ fn calls_parse_validate_and_round_trip() {
                 goal: None,
             }),
         ),
+        (
+            json!({
+                "action": "record",
+                "entry_id": "01J9ENTRY",
+                "results": [
+                    { "index": 0, "state": "passed", "evidence": "Test streaming_keeps_spaces passed" },
+                    { "index": 1, "state": "needs_person" }
+                ],
+                "finished": true
+            }),
+            ToolCall::Check(herder_tasktools::CheckInput {
+                action: herder_tasktools::CheckAction::Record,
+                entry_id: herder_protocol::LedgerEntryId::new("01J9ENTRY"),
+                results: vec![
+                    herder_protocol::LedgerCheckResult {
+                        index: 0,
+                        state: herder_protocol::LedgerCriterionState::Passed,
+                        evidence: Some("Test streaming_keeps_spaces passed".into()),
+                    },
+                    herder_protocol::LedgerCheckResult {
+                        index: 1,
+                        state: herder_protocol::LedgerCriterionState::NeedsPerson,
+                        evidence: None,
+                    },
+                ],
+                finished: true,
+            }),
+        ),
     ];
     for (arguments, expected) in cases {
         let tool = expected.tool();
@@ -455,6 +484,7 @@ fn calls_parse_validate_and_round_trip() {
             ToolCall::SearchHistory(input) => serde_json::to_value(input),
             ToolCall::StartSession(input) => serde_json::to_value(input),
             ToolCall::Promote(input) => serde_json::to_value(input),
+            ToolCall::Check(input) => serde_json::to_value(input),
         };
         assert_eq!(back.unwrap(), arguments);
     }
@@ -968,7 +998,11 @@ fn only_a_bots_sessions_get_the_memory_tools_and_only_an_agent_its_own() {
     assert_eq!(bot.len(), plain.len() + 2);
     assert!(!bot.iter().any(|name| name == "ledger"));
     let agent = names(Kind::PersonalAgent);
-    assert_eq!(agent.len(), plain.len() + 5);
+    // Every session but the agent checks tasks: the agent's work is checked by another.
+    assert!(plain.iter().any(|name| name == "check"));
+    assert!(bot.iter().any(|name| name == "check"));
+    assert!(!agent.iter().any(|name| name == "check"));
+    assert_eq!(agent.len(), plain.len() + 5 - 1);
     assert!(!agent.iter().any(|name| name == "remember"));
     for name in [
         "ledger",
@@ -979,6 +1013,53 @@ fn only_a_bots_sessions_get_the_memory_tools_and_only_an_agent_its_own() {
     ] {
         assert!(agent.iter().any(|tool| tool == name), "{name}");
     }
+}
+
+#[test]
+fn the_agent_reads_a_checking_task_as_it_writes_it() {
+    let entry = herder_protocol::LedgerEntry {
+        entry_id: herder_protocol::LedgerEntryId::new("01J9ENTRY"),
+        spec: LedgerEntrySpec {
+            goal: "Streamed replies keep their spaces".into(),
+            sessions: Vec::new(),
+            status: LedgerStatus::Checking,
+            decisions: Vec::new(),
+            prs: Vec::new(),
+            open_questions: Vec::new(),
+            from: Vec::new(),
+            refs: Vec::new(),
+            evidence: Vec::new(),
+            blocked_on: None,
+            kind: herder_protocol::LedgerKind::Work,
+            answer: None,
+            criteria: vec![herder_protocol::LedgerCriterion {
+                text: "Words keep their spaces".into(),
+                state: herder_protocol::LedgerCriterionState::Passed,
+                evidence: None,
+            }],
+            area: None,
+            tasks: true,
+            checks: true,
+        },
+        created_at: "2027-01-15T08:00:00Z".parse().unwrap(),
+        updated_at: "2027-01-15T09:30:00Z".parse().unwrap(),
+        stalled: false,
+        write_backs: Vec::new(),
+        answered_at: None,
+        seen_at: None,
+        checked_by: None,
+        check_failures: 0,
+    };
+    let ledger = serde_json::to_value(herder_tasktools::LedgerOutput {
+        entry_id: None,
+        entries: vec![entry.clone()],
+    })
+    .unwrap();
+    assert_eq!(ledger["entries"][0]["status"], "checking");
+    assert!(ledger["entries"][0].get("checking").is_none());
+    let check = serde_json::to_value(herder_tasktools::CheckOutput { task: entry }).unwrap();
+    assert_eq!(check["task"]["status"], "checking");
+    assert_eq!(check["task"]["criteria"][0]["state"], "passed");
 }
 
 fn schedule_input(action: ScheduleAction) -> ScheduleInput {
@@ -1157,6 +1238,9 @@ fn the_agent_reads_its_ledger_as_it_writes_it() {
         kind: herder_protocol::LedgerKind::Work,
         answer: None,
         tasks: true,
+        checks: true,
+        criteria: Vec::new(),
+        area: None,
     };
     let output = LedgerOutput {
         entry_id: None,
@@ -1169,6 +1253,8 @@ fn the_agent_reads_its_ledger_as_it_writes_it() {
             write_backs: Vec::new(),
             answered_at: None,
             seen_at: None,
+            checked_by: None,
+            check_failures: 0,
         }],
     };
     let value = serde_json::to_value(&output).unwrap();
@@ -1183,6 +1269,7 @@ fn the_agent_reads_its_ledger_as_it_writes_it() {
     assert_eq!(
         LedgerEntrySpec {
             tasks: true,
+            checks: true,
             ..back
         },
         spec

@@ -25,13 +25,14 @@ use std::sync::Arc;
 
 use herder_client_core as client_core;
 use herder_client_core::{
-    AgentTurn, AgentView, FleetLink, GatewayState, LoginUri, Machine, NewAccount, OwnUri,
-    RouteChoice, RouteKind, SessionUpdate, TerminalEvent, WireGuardTunnel,
+    AgentTurn, AgentView, CheckCount, FleetLink, GatewayState, LoginUri, Machine, NeedsYou,
+    NewAccount, OwnUri, RouteChoice, RouteKind, SessionUpdate, TaskStage, TerminalEvent,
+    WireGuardTunnel,
 };
 use herder_protocol::{
-    AccountId, CommandBody, CommandResult, ErrorInfo, Event, HostId, Item, PasskeyAssertion,
-    PasskeyChallenge, PasskeyCreation, PushRegistration, SessionId, SignIn, SignInRefusal,
-    TerminalId,
+    AccountId, CommandBody, CommandResult, ErrorInfo, Event, HostId, Item, LedgerEntry,
+    PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PushRegistration, SessionId, SignIn,
+    SignInRefusal, TerminalId,
 };
 use tokio::runtime::{Handle, Runtime};
 use tokio_util::task::AbortOnDropHandle;
@@ -317,6 +318,24 @@ pub fn agent_turn_view(turn: AgentTurn) -> AgentView {
 #[uniffi::export]
 pub fn agent_item_view(turn: AgentTurn, item: Item) -> AgentView {
     turn.item_view(&item)
+}
+
+/// The Tasks board's stage column for `entry`; none for a dropped task, which it hides.
+#[uniffi::export]
+pub fn task_stage(entry: LedgerEntry) -> Option<TaskStage> {
+    client_core::task_stage(&entry)
+}
+
+/// How many of `entry`'s acceptance criteria passed, of how many.
+#[uniffi::export]
+pub fn task_check_count(entry: LedgerEntry) -> CheckCount {
+    client_core::check_count(&entry)
+}
+
+/// Whether `entry` needs its person, and why: what its Needs you card says and asks.
+#[uniffi::export]
+pub fn task_needs_you(entry: LedgerEntry) -> Option<NeedsYou> {
+    client_core::needs_you(&entry)
 }
 
 /// What the folded line of `item`, a note to a personal agent, says.

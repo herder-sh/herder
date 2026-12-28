@@ -1525,6 +1525,125 @@ async fn start_hands_an_item_to_the_persons_agent_once() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tracker_item_goes_to_the_area_linking_its_list() {
+    use herder_protocol::{AreaLink, ProjectArea, ProjectAreaChange};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let basecamp = FakeBasecamp::start();
+    // Every fake to-do sits in list 1.
+    basecamp.add_in(BASECAMP_PROJECT, 41, "Tidy the settings page", vec![BOB]);
+    let hub = Hub::start(&tmp.path().join("hub"), &basecamp.base).await;
+    let (bob, bob_client) = hub.member(tmp.path(), "bob").await;
+    hub.connect(
+        Tracker::Basecamp,
+        ConnectionMethod::Oauth,
+        &basecamp_secret(),
+        basecamp_link(),
+    )
+    .await;
+    hub.connect_yours(
+        &bob,
+        Tracker::Basecamp,
+        &basecamp_secret_with("bob-token"),
+        bob_link(),
+    );
+    hub.link(basecamp_source(), 2, "Do the task.").await;
+    let areas = |change| async {
+        match hub
+            .send(CommandBody::ChangeProjectArea {
+                project_id: project(),
+                change,
+            })
+            .await
+        {
+            CommandResult::ProjectAreas { areas, .. } => areas,
+            other => panic!("not areas: {other:?}"),
+        }
+    };
+    let support = areas(ProjectAreaChange::Add {
+        name: "Support".into(),
+    })
+    .await[0]
+        .area_id
+        .clone();
+    let added: Vec<ProjectArea> = areas(ProjectAreaChange::Add {
+        name: "Bugs".into(),
+    })
+    .await;
+    let bugs = added[1].area_id.clone();
+    // Unlinked, the item goes to the default.
+    let listed = tasks_of(&bob_client).await;
+    let item = listed.iter().find(|t| t.task.task_id == "41").unwrap();
+    assert_eq!(item.area_id.as_ref(), Some(&support), "{listed:#?}");
+    areas(ProjectAreaChange::SetLinks {
+        area_id: bugs.clone(),
+        links: vec![AreaLink::BasecampList {
+            list_id: "1".into(),
+        }],
+    })
+    .await;
+    let listed = tasks_of(&bob_client).await;
+    let item = listed.iter().find(|t| t.task.task_id == "41").unwrap();
+    assert_eq!(item.area_id.as_ref(), Some(&bugs), "{listed:#?}");
+    // A member reads the areas, and only an owner changes them.
+    let read = bob_client
+        .send(
+            HostId::new("hub"),
+            CommandBody::ListProjectAreas {
+                project_id: project(),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(matches!(read, CommandResult::ProjectAreas { areas, .. } if areas.len() == 2));
+    let refused = bob_client
+        .send(
+            HostId::new("hub"),
+            CommandBody::ChangeProjectArea {
+                project_id: project(),
+                change: ProjectAreaChange::Add { name: "X".into() },
+            },
+        )
+        .await;
+    assert!(
+        matches!(&refused, Err(herder_client_core::Error::Rejected { info })
+            if info.code == ErrorCode::Forbidden),
+        "{refused:?}"
+    );
+    // Started with a personal agent, its task is in that area.
+    let command = CommandBody::SetPersonalAgentEnabled { enabled: true };
+    hub.client.send(HostId::new("hub"), command).await.unwrap();
+    let native = start(&bob_client, Tracker::Basecamp, "41", None)
+        .await
+        .unwrap();
+    assert_eq!(native.area_id.as_ref(), Some(&bugs));
+    let entries = hub
+        .store
+        .lock()
+        .unwrap()
+        .ledger(&UserId::new(bob.as_str()))
+        .unwrap();
+    assert_eq!(entries[0].spec.area.as_ref(), Some(&bugs));
+    // A client never records a check: only a checker's host does, naming its session.
+    let forged = bob_client
+        .send(
+            HostId::new("hub"),
+            CommandBody::RecordTaskCheck {
+                entry_id: entries[0].entry_id.clone(),
+                session_id: herder_protocol::SessionId::new("checker"),
+                results: Vec::new(),
+                finished: true,
+            },
+        )
+        .await;
+    assert!(
+        matches!(&forged, Err(herder_client_core::Error::Rejected { info })
+            if info.code == ErrorCode::Forbidden),
+        "{forged:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_item_an_agent_works_on_runs_once_and_stays_its_persons() {
     let tmp = tempfile::tempdir().unwrap();
     let basecamp = FakeBasecamp::start();

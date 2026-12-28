@@ -4755,6 +4755,7 @@ fn hub_fixtures() -> Vec<HubMessage> {
         HubMessage::Hello(HubHello {
             summary_hashes: Default::default(),
             artifact_publication: true,
+            task_checks: false,
             replication_version: REPLICATION_VERSION,
             build: "herder/0.0.0".into(),
             acked: vec![cursor(12)],
@@ -4771,6 +4772,7 @@ fn hub_fixtures() -> Vec<HubMessage> {
         HubMessage::Hello(HubHello {
             summary_hashes: Default::default(),
             artifact_publication: false,
+            task_checks: false,
             replication_version: REPLICATION_VERSION,
             build: "herder/0.0.0".into(),
             acked: Vec::new(),
@@ -5361,6 +5363,7 @@ fn relay_fields_are_absent_unless_set() {
     let hello = HubHello {
         summary_hashes: Default::default(),
         artifact_publication: false,
+        task_checks: false,
         replication_version: REPLICATION_VERSION,
         build: "herder/0.0.0".into(),
         acked: Vec::new(),

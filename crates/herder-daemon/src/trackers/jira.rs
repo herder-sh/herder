@@ -20,8 +20,15 @@ const ASSIGNED_TO_ME_JQL: &str =
     "assignee = currentUser() AND statusCategory != Done ORDER BY updated DESC";
 
 /// The fields of an issue in a list.
-const LIST_FIELDS: [&str; 7] = [
-    "summary", "status", "labels", "project", "reporter", "assignee", "updated",
+const LIST_FIELDS: [&str; 8] = [
+    "summary",
+    "status",
+    "labels",
+    "components",
+    "project",
+    "reporter",
+    "assignee",
+    "updated",
 ];
 
 /// Longest a call may take.
@@ -104,6 +111,8 @@ pub struct Issue {
     /// Whether the status is in the Done category.
     pub done: bool,
     pub labels: Vec<String>,
+    /// The names of its components.
+    pub components: Vec<String>,
     pub reporter: Option<User>,
     pub assignee: Option<User>,
     /// When it last changed, as Jira writes it.
@@ -480,6 +489,12 @@ fn issue_of(issue: &Value) -> Result<Issue, Error> {
             .into_iter()
             .flatten()
             .filter_map(|label| label.as_str().map(str::to_owned))
+            .collect(),
+        components: fields["components"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|component| component["name"].as_str().map(str::to_owned))
             .collect(),
         reporter: user_of(&fields["reporter"]),
         assignee: user_of(&fields["assignee"]),

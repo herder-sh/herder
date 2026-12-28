@@ -10,12 +10,12 @@
 use std::sync::{Arc, Mutex};
 
 use herder_protocol::{
-    CommandBody, CommandResult, ErrorCode, ErrorInfo, FactId, LedgerEntry, LedgerEntryId,
-    LedgerEntrySpec, LedgerEvidence, LedgerRefTarget, LedgerStatus, LedgerWait,
-    MAX_AGENT_NAME_CHARS, MAX_AGENT_PROMPT_BYTES, MAX_LEDGER_BYTES, MAX_LEDGER_ENTRIES,
-    MAX_LEDGER_ENTRY_BYTES, MAX_PERSONAL_FACT_CHARS, MAX_PERSONAL_FACTS, PersonId, PersonalAgent,
-    PersonalAgentCommand, PersonalAgentCommandResult, PersonalAgentOutcome, PersonalFact, PrState,
-    Timestamp, UserId,
+    CommandBody, CommandResult, ErrorCode, ErrorInfo, FactId, LedgerCheckResult, LedgerCriterion,
+    LedgerCriterionState, LedgerEntry, LedgerEntryId, LedgerEntrySpec, LedgerEvidence,
+    LedgerRefTarget, LedgerStatus, LedgerWait, MAX_AGENT_NAME_CHARS, MAX_AGENT_PROMPT_BYTES,
+    MAX_LEDGER_BYTES, MAX_LEDGER_ENTRIES, MAX_LEDGER_ENTRY_BYTES, MAX_PERSONAL_FACT_CHARS,
+    MAX_PERSONAL_FACTS, PersonId, PersonalAgent, PersonalAgentCommand, PersonalAgentCommandResult,
+    PersonalAgentOutcome, PersonalFact, PrState, SessionId, Timestamp, UserId,
 };
 use tracing::warn;
 
@@ -180,7 +180,11 @@ pub(super) async fn command(
             })
             .await
         }
-        CommandBody::ReplyToTask { entry_id, text } => {
+        CommandBody::ReplyToTask {
+            entry_id,
+            text,
+            send_back,
+        } => {
             let text = text.trim().to_owned();
             if text.is_empty() {
                 return Err(bad_request("a reply cannot be empty".into()));
@@ -188,13 +192,38 @@ pub(super) async fn command(
             if looks_secret(&text) {
                 return Err(no_secrets());
             }
-            // Checked here; the fleet carries it to the agent
-            // ([`super::personal_agents::PersonalAgents::reply_to_task`]).
+            // Checked here; the fleet carries it to the agent, and sends the task back once
+            // the agent took it ([`super::personal_agents::PersonalAgents::reply_to_task`]).
             run(store, move |store| {
                 Ok(match store.ledger_entry(&person, &entry_id)? {
+                    Some(entry) if send_back && entry.spec.status != LedgerStatus::Checking => {
+                        Err(bad_request(
+                            "only a checking task is sent back; this one is not checking".into(),
+                        ))
+                    }
                     Some(entry) => Ok(CommandResult::LedgerEntry { entry }),
                     None => Err(no_entry(&entry_id)),
                 })
+            })
+            .await
+        }
+        CommandBody::RecordTaskCheck {
+            entry_id,
+            session_id,
+            results,
+            finished,
+        } => {
+            let results = check_results(results)?;
+            run(store, move |store| {
+                record_check(
+                    store,
+                    &person,
+                    &entry_id,
+                    &session_id,
+                    results,
+                    finished,
+                    now,
+                )
             })
             .await
         }
@@ -293,12 +322,62 @@ fn put_entry(
         }
         _ => spec,
     };
-    let mut spec = match status_checked(store, spec, older)? {
+    let mut spec = spec;
+    // A peer from before criteria and areas puts neither: the task keeps its own.
+    if let Some(old) = old.as_ref().filter(|_| !spec.checks) {
+        spec.criteria = old.spec.criteria.clone();
+        spec.area = old.spec.area.clone();
+        if spec.text_len() > MAX_LEDGER_ENTRY_BYTES {
+            return Ok(Err(too_long(spec.text_len())));
+        }
+    }
+    // What a checker found is the hub's. A new check starts every criterion afresh; else a
+    // criterion keeps what was found for the same text.
+    let was = old.as_ref().map(|old| &old.spec);
+    let enters_checking = spec.status == LedgerStatus::Checking
+        && was.is_none_or(|was| was.status != LedgerStatus::Checking);
+    spec.criteria = kept_criteria(
+        std::mem::take(&mut spec.criteria),
+        was.map_or(&[][..], |was| &was.criteria),
+        enters_checking,
+    );
+    if let Some(area) = &spec.area
+        && was.and_then(|was| was.area.as_ref()) != Some(area)
+    {
+        match store.project_area(area)? {
+            None => return Ok(Err(bad_request(format!("no project has an area {area}")))),
+            Some((_, found)) if found.archived => {
+                return Ok(Err(bad_request(format!(
+                    "the area {} is archived: put the task in another",
+                    found.name
+                ))));
+            }
+            Some(_) => {}
+        }
+    }
+    // A task is done by the criteria a checker passed, so a put never leaves any behind: it
+    // can rewrite one, which a checker then checks afresh, or drop the task.
+    if spec.status != LedgerStatus::Dropped
+        && was.is_some_and(|was| spec.criteria.len() < was.criteria.len())
+    {
+        return Ok(Err(bad_request(
+            "a task keeps its `criteria`: put every one, rewritten if it was wrong, as a \
+             checker passes them before it is done"
+                .into(),
+        )));
+    }
+    let checked_by = if enters_checking {
+        None
+    } else {
+        old.as_ref().and_then(|old| old.checked_by.clone())
+    };
+    let mut spec = match status_checked(store, spec, older, checked_by.as_ref())? {
         Ok(spec) => spec,
         Err(error) => return Ok(Err(error)),
     };
     // It holds every field now, as any entry the hub reads back does.
     spec.tasks = true;
+    spec.checks = true;
     // The same task put again changes nothing, not even when it last changed: its reminders
     // go on counting towards stalling.
     if let Some(old) = old.as_ref().filter(|old| old.spec == spec) {
@@ -318,6 +397,7 @@ fn put_entry(
         Some(old) => LedgerEntry {
             spec,
             updated_at: now,
+            checked_by: checked_by.clone(),
             ..old
         },
         None => {
@@ -336,29 +416,21 @@ fn put_entry(
                 write_backs: Vec::new(),
                 answered_at: None,
                 seen_at: None,
+                checked_by: None,
+                check_failures: 0,
             }
         }
     };
-    // A put that does not grow the ledger is kept even past the cap, so that a ledger from
-    // before it can still be finished and trimmed.
-    let lens = store.ledger_text_lens(person)?;
-    let before: usize = lens.iter().map(|(_, len)| len).sum();
-    let old = lens
-        .iter()
-        .find(|(id, _)| *id == entry.entry_id)
-        .map_or(0, |(_, len)| *len);
-    let after = before - old + entry.spec.text_len();
-    if after > MAX_LEDGER_BYTES && after > before {
-        return Ok(Err(bad_request(format!(
-            "the ledger is full: its entries hold {} KiB of text at most. Delete finished or \
-             dropped ones first",
-            MAX_LEDGER_BYTES / 1024
-        ))));
+    if let Some(full) = ledger_full(store, person, &entry)? {
+        return Ok(Err(full));
     }
     if !store.put_ledger_entry(person, &entry)? {
         return Ok(Err(no_entry(&entry.entry_id)));
     }
     let mut entry = entry;
+    if enters_checking {
+        store.set_ledger_check(person, &entry.entry_id, None, entry.check_failures)?;
+    }
     if answered {
         store.set_ledger_answered(person, &entry.entry_id, now)?;
         entry.answered_at = Some(now);
@@ -392,9 +464,181 @@ fn from_older_peer(put: LedgerEntrySpec, old: &LedgerEntrySpec) -> LedgerEntrySp
         blocked_on: old.blocked_on.clone(),
         kind: old.kind,
         answer: old.answer.clone(),
+        criteria: old.criteria.clone(),
+        area: old.area.clone(),
         tasks: true,
+        checks: true,
         ..put
     }
+}
+
+/// `criteria` as the agent put them, each with what a checker found, which only a checker
+/// records: on a task entering checking, nothing; else what was found for the same text in
+/// `old`, each found once.
+fn kept_criteria(
+    criteria: Vec<LedgerCriterion>,
+    old: &[LedgerCriterion],
+    afresh: bool,
+) -> Vec<LedgerCriterion> {
+    let mut found: Vec<Option<&LedgerCriterion>> = old.iter().map(Some).collect();
+    criteria
+        .into_iter()
+        .map(|criterion| {
+            let was = (!afresh)
+                .then(|| {
+                    found
+                        .iter_mut()
+                        .find(|was| was.is_some_and(|was| was.text == criterion.text))
+                        .and_then(Option::take)
+                })
+                .flatten();
+            LedgerCriterion {
+                state: was.map_or(LedgerCriterionState::Pending, |was| was.state),
+                evidence: was.and_then(|was| was.evidence.clone()),
+                text: criterion.text,
+            }
+        })
+        .collect()
+}
+
+/// `results` with their evidence on one line, none for empty; refused for a `pending` result
+/// or evidence that looks like a secret.
+fn check_results(
+    results: Vec<LedgerCheckResult>,
+) -> std::result::Result<Vec<LedgerCheckResult>, ErrorInfo> {
+    results
+        .into_iter()
+        .map(|result| {
+            if result.state == LedgerCriterionState::Pending {
+                return Err(bad_request(
+                    "a check result is `passed`, `failed` or `needs_person`".into(),
+                ));
+            }
+            let evidence = result
+                .evidence
+                .as_deref()
+                .map(one_line)
+                .filter(|evidence| !evidence.is_empty());
+            if evidence.as_deref().is_some_and(looks_secret) {
+                return Err(no_secrets());
+            }
+            Ok(LedgerCheckResult { evidence, ..result })
+        })
+        .collect()
+}
+
+/// Records `results`, from the checker session `checker`, on `person`'s checking task `id`;
+/// with `finished`, moves the task on: to done once every criterion passed and a PR given as
+/// its evidence merged, back to active counting a failure when one failed, and nowhere while
+/// one needs a person.
+fn record_check(
+    store: &mut HubStore,
+    person: &UserId,
+    id: &LedgerEntryId,
+    checker: &SessionId,
+    results: Vec<LedgerCheckResult>,
+    finished: bool,
+    now: Timestamp,
+) -> Result<std::result::Result<CommandResult, ErrorInfo>> {
+    let Some(mut entry) = store.ledger_entry(person, id)? else {
+        return Ok(Err(no_entry(id)));
+    };
+    let spec = &mut entry.spec;
+    if spec.status != LedgerStatus::Checking {
+        return Ok(Err(bad_request(format!(
+            "task {id} is not checking: only a task its agent set checking is checked"
+        ))));
+    }
+    if spec.criteria.is_empty() {
+        return Ok(Err(bad_request(format!(
+            "task {id} has no criteria to check"
+        ))));
+    }
+    if checker.as_str().is_empty()
+        || spec
+            .sessions
+            .iter()
+            .any(|session| session.session_id == *checker)
+    {
+        return Ok(Err(ErrorInfo {
+            code: ErrorCode::Forbidden,
+            message: "a task is checked by a separate session, never one of its own".into(),
+        }));
+    }
+    for result in results {
+        let Some(criterion) = usize::try_from(result.index)
+            .ok()
+            .and_then(|index| spec.criteria.get_mut(index))
+        else {
+            return Ok(Err(bad_request(format!(
+                "task {id} has {} criteria, numbered from 0; it has no {}",
+                spec.criteria.len(),
+                result.index
+            ))));
+        };
+        criterion.state = result.state;
+        criterion.evidence = result.evidence;
+    }
+    if spec.text_len() > MAX_LEDGER_ENTRY_BYTES {
+        return Ok(Err(too_long(spec.text_len())));
+    }
+    let mut failures = entry.check_failures;
+    if finished {
+        let any = |state| spec.criteria.iter().any(|c| c.state == state);
+        if any(LedgerCriterionState::Pending) {
+            return Ok(Err(bad_request(
+                "a check finishes once every criterion has a result".into(),
+            )));
+        }
+        if any(LedgerCriterionState::NeedsPerson) {
+            // It waits for its person, still checking.
+        } else if any(LedgerCriterionState::Failed) {
+            spec.status = LedgerStatus::Active;
+            failures += 1;
+        } else if !spec.evidence.is_empty() && unmerged_evidence(store, spec)?.is_none() {
+            spec.status = LedgerStatus::Done;
+        }
+    }
+    entry.updated_at = now;
+    entry.checked_by = Some(checker.clone());
+    entry.check_failures = failures;
+    if let Some(full) = ledger_full(store, person, &entry)? {
+        return Ok(Err(full));
+    }
+    if !store.put_ledger_entry(person, &entry)? {
+        return Ok(Err(no_entry(id)));
+    }
+    store.set_ledger_check(person, id, Some(checker), failures)?;
+    // A check is a change to the task: its reminders start afresh.
+    if entry.stalled {
+        store.set_ledger_stalled(person, id, false)?;
+        entry.stalled = false;
+    }
+    Ok(Ok(CommandResult::LedgerEntry { entry }))
+}
+
+/// Why `entry` does not fit in `person`'s ledger, if it grows the ledger past its cap. A put
+/// that does not grow it is kept even past the cap, so that a ledger from before it can still
+/// be finished and trimmed.
+fn ledger_full(
+    store: &HubStore,
+    person: &UserId,
+    entry: &LedgerEntry,
+) -> Result<Option<ErrorInfo>> {
+    let lens = store.ledger_text_lens(person)?;
+    let before: usize = lens.iter().map(|(_, len)| len).sum();
+    let old = lens
+        .iter()
+        .find(|(id, _)| *id == entry.entry_id)
+        .map_or(0, |(_, len)| *len);
+    let after = before - old + entry.spec.text_len();
+    Ok((after > MAX_LEDGER_BYTES && after > before).then(|| {
+        bad_request(format!(
+            "the ledger is full: its entries hold {} KiB of text at most. Delete finished or \
+             dropped ones first",
+            MAX_LEDGER_BYTES / 1024
+        ))
+    }))
 }
 
 /// The first `pr` in `spec`'s evidence that the hub tracks and that is not merged. A PR no
@@ -564,6 +808,17 @@ fn ledger_spec(mut spec: LedgerEntrySpec) -> std::result::Result<LedgerEntrySpec
         .map(evidence)
         .filter_map(std::result::Result::transpose)
         .collect::<std::result::Result<_, _>>()?;
+    spec.criteria.retain_mut(|criterion| {
+        criterion.text = one_line(&criterion.text);
+        !criterion.text.is_empty()
+    });
+    if spec
+        .criteria
+        .iter()
+        .any(|criterion| looks_secret(&criterion.text))
+    {
+        return Err(no_secrets());
+    }
     match spec.blocked_on.as_deref_mut() {
         Some(LedgerWait::Session {
             session_id,
@@ -654,6 +909,7 @@ fn status_checked(
     store: &HubStore,
     mut spec: LedgerEntrySpec,
     older: bool,
+    checked_by: Option<&SessionId>,
 ) -> Result<std::result::Result<LedgerEntrySpec, ErrorInfo>> {
     if spec.status != LedgerStatus::Blocked {
         spec.blocked_on = None;
@@ -664,8 +920,44 @@ fn status_checked(
                 .into(),
         )));
     }
+    if spec.status == LedgerStatus::Checking {
+        if spec.criteria.is_empty() {
+            return Ok(Err(bad_request(
+                "a task is checked against its `criteria`: give it the criteria a separate \
+                 session can check first"
+                    .into(),
+            )));
+        }
+        if spec.evidence.is_empty() {
+            return Ok(Err(bad_request(
+                "a task goes to checking once its work is finished: name its `evidence` first"
+                    .into(),
+            )));
+        }
+    }
     if spec.status != LedgerStatus::Done {
         return Ok(Ok(spec));
+    }
+    // A task with criteria is done once a checker, a session not its own, passed them all.
+    if !spec.criteria.is_empty() {
+        let passed = spec
+            .criteria
+            .iter()
+            .all(|criterion| criterion.state == LedgerCriterionState::Passed);
+        let separate = checked_by.is_some_and(|checker| {
+            !spec
+                .sessions
+                .iter()
+                .any(|session| session.session_id == *checker)
+        });
+        if !passed || !separate {
+            return Ok(Err(bad_request(
+                "a task with `criteria` is done only once a separate checker session passed \
+                 every one: set it `checking` and start a checker that is not one of its \
+                 sessions"
+                    .into(),
+            )));
+        }
     }
     if spec.evidence.is_empty() && older {
         for url in spec.prs.iter().flat_map(|pr| pull_requests_in(pr)) {
@@ -743,6 +1035,9 @@ mod tests {
             kind: herder_protocol::LedgerKind::Work,
             answer: None,
             tasks: true,
+            checks: true,
+            criteria: Vec::new(),
+            area: None,
         }
     }
 
@@ -949,6 +1244,386 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_task_with_criteria_is_done_only_once_a_separate_checker_passed_them() {
+        use herder_protocol::{
+            CiStatus, HostId, LedgerCheckResult, LedgerCriterion, LedgerCriterionState as State,
+            LedgerSession, PrState, ReviewStatus, SessionId,
+        };
+
+        use crate::hub::agent_todos::tests::{PR, pr, tracks};
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Mutex::new(
+            HubStore::open(dir.path().join("hub.db")).unwrap(),
+        ));
+        let worker = || LedgerSession {
+            session_id: SessionId::new("worker"),
+            host_id: HostId::new("h1"),
+        };
+        let criterion = |text: &str, state| LedgerCriterion {
+            text: text.into(),
+            state,
+            evidence: Some("the agent says so".into()),
+        };
+        let task = |status, sessions: Vec<LedgerSession>| LedgerEntrySpec {
+            status,
+            sessions,
+            evidence: vec![LedgerEvidence::Pr { url: PR.into() }],
+            // The agent cannot record what a checker found: it starts pending.
+            criteria: vec![
+                criterion("Words keep their spaces", State::Passed),
+                criterion("Line breaks are kept", State::Passed),
+            ],
+            ..spec("Streamed replies keep their spaces")
+        };
+        let put = |entry_id, spec| CommandBody::PutLedgerEntry {
+            entry_id,
+            entry: spec,
+        };
+        let entry = |result: std::result::Result<CommandResult, ErrorInfo>| match result {
+            Ok(CommandResult::LedgerEntry { entry }) => entry,
+            other => panic!("not an entry: {other:?}"),
+        };
+        let made = entry(
+            command(
+                &store,
+                &ada(),
+                put(None, task(LedgerStatus::Active, vec![worker()])),
+            )
+            .await,
+        );
+        let id = made.entry_id.clone();
+        assert!(made.spec.criteria.iter().all(|c| c.state == State::Pending));
+        assert!(made.spec.criteria.iter().all(|c| c.evidence.is_none()));
+        let again = |status| put(Some(id.clone()), task(status, vec![worker()]));
+        // Not done before a checker passed its criteria.
+        assert_eq!(
+            code(command(&store, &ada(), again(LedgerStatus::Done)).await),
+            ErrorCode::BadRequest
+        );
+        // Nor by leaving its criteria out, or some of them, then or in an earlier put.
+        for (status, criteria) in [LedgerStatus::Active, LedgerStatus::Done]
+            .into_iter()
+            .flat_map(|status| {
+                [
+                    (status, Vec::new()),
+                    (
+                        status,
+                        vec![criterion("Words keep their spaces", State::Passed)],
+                    ),
+                ]
+            })
+        {
+            let dropped = LedgerEntrySpec {
+                criteria,
+                ..task(status, vec![worker()])
+            };
+            assert_eq!(
+                code(command(&store, &ada(), put(Some(id.clone()), dropped)).await),
+                ErrorCode::BadRequest
+            );
+        }
+        // A host from before criteria puts none: the task keeps its own, and its area.
+        let older = LedgerEntrySpec {
+            criteria: Vec::new(),
+            checks: false,
+            ..task(LedgerStatus::Active, vec![worker()])
+        };
+        let kept = entry(command(&store, &ada(), put(Some(id.clone()), older)).await);
+        assert_eq!(kept.spec.criteria.len(), 2);
+        assert!(kept.spec.checks);
+        let older = LedgerEntrySpec {
+            criteria: Vec::new(),
+            checks: false,
+            ..task(LedgerStatus::Done, vec![worker()])
+        };
+        assert_eq!(
+            code(command(&store, &ada(), put(Some(id.clone()), older)).await),
+            ErrorCode::BadRequest
+        );
+        let record =
+            |session: &str, results: Vec<(u32, State)>, finished| CommandBody::RecordTaskCheck {
+                entry_id: id.clone(),
+                session_id: SessionId::new(session),
+                results: results
+                    .into_iter()
+                    .map(|(index, state)| LedgerCheckResult {
+                        index,
+                        state,
+                        evidence: Some(format!("  checked\n{index}  ")),
+                    })
+                    .collect(),
+                finished,
+            };
+        // Only a checking task is checked, and it needs its evidence to go there.
+        assert_eq!(
+            code(
+                command(
+                    &store,
+                    &ada(),
+                    record("checker", vec![(0, State::Passed)], false)
+                )
+                .await
+            ),
+            ErrorCode::BadRequest
+        );
+        let bare = LedgerEntrySpec {
+            evidence: Vec::new(),
+            ..task(LedgerStatus::Checking, vec![worker()])
+        };
+        assert_eq!(
+            code(command(&store, &ada(), put(Some(id.clone()), bare)).await),
+            ErrorCode::BadRequest
+        );
+        entry(command(&store, &ada(), again(LedgerStatus::Checking)).await);
+        // A session of its own never checks it, and a result is one of the three.
+        assert_eq!(
+            code(
+                command(
+                    &store,
+                    &ada(),
+                    record("worker", vec![(0, State::Passed)], false)
+                )
+                .await
+            ),
+            ErrorCode::Forbidden
+        );
+        for bad in [vec![(0, State::Pending)], vec![(2, State::Passed)]] {
+            assert_eq!(
+                code(command(&store, &ada(), record("checker", bad, false)).await),
+                ErrorCode::BadRequest
+            );
+        }
+        // Results come in as the checker goes; it finishes once each has one. Each is a
+        // change, which ends a stall.
+        store
+            .lock()
+            .unwrap()
+            .set_ledger_stalled(&ada(), &id, true)
+            .unwrap();
+        let partial = entry(
+            command(
+                &store,
+                &ada(),
+                record("checker", vec![(0, State::Passed)], false),
+            )
+            .await,
+        );
+        assert_eq!(partial.spec.status, LedgerStatus::Checking);
+        assert_eq!(partial.checked_by, Some(SessionId::new("checker")));
+        assert!(!partial.stalled);
+        assert!(
+            !store
+                .lock()
+                .unwrap()
+                .ledger_entry(&ada(), &id)
+                .unwrap()
+                .unwrap()
+                .stalled
+        );
+        assert_eq!(
+            partial.spec.criteria[0].evidence.as_deref(),
+            Some("checked 0")
+        );
+        assert_eq!(
+            code(command(&store, &ada(), record("checker", Vec::new(), true)).await),
+            ErrorCode::BadRequest
+        );
+        // A failure sends it back to active and counts.
+        let failed = entry(
+            command(
+                &store,
+                &ada(),
+                record("checker", vec![(1, State::Failed)], true),
+            )
+            .await,
+        );
+        assert_eq!(failed.spec.status, LedgerStatus::Active);
+        assert_eq!(failed.check_failures, 1);
+        let stored = store
+            .lock()
+            .unwrap()
+            .ledger_entry(&ada(), &id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (stored.check_failures, stored.checked_by.clone()),
+            (1, Some(SessionId::new("checker")))
+        );
+        // Its agent's put keeps what was found; checking again starts afresh.
+        let kept = entry(command(&store, &ada(), again(LedgerStatus::Active)).await);
+        assert_eq!(kept.spec.criteria[1].state, State::Failed);
+        let fresh = entry(command(&store, &ada(), again(LedgerStatus::Checking)).await);
+        assert!(
+            fresh
+                .spec
+                .criteria
+                .iter()
+                .all(|c| c.state == State::Pending)
+        );
+        assert_eq!(fresh.checked_by, None);
+        assert_eq!(fresh.check_failures, 1);
+        // One that needs a person leaves it checking, for them.
+        let asks = entry(
+            command(
+                &store,
+                &ada(),
+                record(
+                    "checker",
+                    vec![(0, State::Passed), (1, State::NeedsPerson)],
+                    true,
+                ),
+            )
+            .await,
+        );
+        assert_eq!(asks.spec.status, LedgerStatus::Checking);
+        // All passed, but its PR is open: it stays checking, ready to merge.
+        let open = pr(PrState::Open, CiStatus::Passing, ReviewStatus::Approved);
+        tracks(&mut store.lock().unwrap(), vec![open], Timestamp::now());
+        entry(command(&store, &ada(), again(LedgerStatus::Active)).await);
+        entry(command(&store, &ada(), again(LedgerStatus::Checking)).await);
+        let passed = entry(
+            command(
+                &store,
+                &ada(),
+                record(
+                    "checker",
+                    vec![(0, State::Passed), (1, State::Passed)],
+                    true,
+                ),
+            )
+            .await,
+        );
+        assert_eq!(passed.spec.status, LedgerStatus::Checking);
+        // The checker named among its sessions is no separate checker.
+        let merged = pr(PrState::Merged, CiStatus::Passing, ReviewStatus::Approved);
+        tracks(&mut store.lock().unwrap(), vec![merged], Timestamp::now());
+        let joined = vec![
+            worker(),
+            LedgerSession {
+                session_id: SessionId::new("checker"),
+                host_id: HostId::new("h1"),
+            },
+        ];
+        assert_eq!(
+            code(
+                command(
+                    &store,
+                    &ada(),
+                    put(Some(id.clone()), task(LedgerStatus::Done, joined))
+                )
+                .await
+            ),
+            ErrorCode::BadRequest
+        );
+        // Once its PR merged, the agent sets it done.
+        let done = entry(command(&store, &ada(), again(LedgerStatus::Done)).await);
+        assert_eq!(done.spec.status, LedgerStatus::Done);
+        // A check that passes with the PR merged makes the task done itself.
+        let other = entry(
+            command(
+                &store,
+                &ada(),
+                put(None, task(LedgerStatus::Checking, vec![worker()])),
+            )
+            .await,
+        );
+        let record_other = CommandBody::RecordTaskCheck {
+            entry_id: other.entry_id,
+            session_id: SessionId::new("checker"),
+            results: vec![
+                LedgerCheckResult {
+                    index: 0,
+                    state: State::Passed,
+                    evidence: None,
+                },
+                LedgerCheckResult {
+                    index: 1,
+                    state: State::Passed,
+                    evidence: None,
+                },
+            ],
+            finished: true,
+        };
+        let finished = entry(command(&store, &ada(), record_other).await);
+        assert_eq!(finished.spec.status, LedgerStatus::Done);
+        // Another person's checker records nothing on Ada's task.
+        assert_eq!(
+            code(
+                command(
+                    &store,
+                    &bob(),
+                    record("checker", vec![(0, State::Passed)], false)
+                )
+                .await
+            ),
+            ErrorCode::NotFound
+        );
+    }
+
+    #[tokio::test]
+    async fn a_task_is_put_only_in_an_area_that_is_there_and_not_archived() {
+        use herder_protocol::{AreaId, ProjectAreaChange, ProjectId};
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Mutex::new(
+            HubStore::open(dir.path().join("hub.db")).unwrap(),
+        ));
+        let project = ProjectId::new("github.com/org/app");
+        let areas = {
+            let mut store = store.lock().unwrap();
+            for name in ["Bugs", "Design"] {
+                store
+                    .change_project_area(&project, ProjectAreaChange::Add { name: name.into() })
+                    .unwrap()
+                    .unwrap();
+            }
+            store.project_areas(&project).unwrap()
+        };
+        let in_area = |area: AreaId| CommandBody::PutLedgerEntry {
+            entry_id: None,
+            entry: LedgerEntrySpec {
+                area: Some(area),
+                ..spec("Fix the padding")
+            },
+        };
+        assert_eq!(
+            code(command(&store, &ada(), in_area(AreaId::new("nowhere"))).await),
+            ErrorCode::BadRequest
+        );
+        let design = areas[1].area_id.clone();
+        let Ok(CommandResult::LedgerEntry { entry }) =
+            command(&store, &ada(), in_area(design.clone())).await
+        else {
+            panic!("an area that is there takes the task");
+        };
+        assert_eq!(entry.spec.area, Some(design.clone()));
+        store
+            .lock()
+            .unwrap()
+            .change_project_area(
+                &project,
+                ProjectAreaChange::Archive {
+                    area_id: design.clone(),
+                },
+            )
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            code(command(&store, &ada(), in_area(design)).await),
+            ErrorCode::BadRequest
+        );
+        // Archiving moved the task to the default.
+        let moved = store
+            .lock()
+            .unwrap()
+            .ledger_entry(&ada(), &entry.entry_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(moved.spec.area, Some(areas[0].area_id.clone()));
+    }
+
+    #[tokio::test]
     async fn an_older_peers_put_keeps_the_new_fields() {
         use herder_protocol::{
             CiStatus, HostId, LedgerSession, PrState, PromptId, ReviewStatus, SessionId,
@@ -1019,6 +1694,7 @@ mod tests {
             status: LedgerStatus::Blocked,
             decisions: vec!["Asked the registrar".into()],
             tasks: false,
+            checks: false,
             ..spec("Renew the domain")
         };
         let id = Some(first.entry_id.clone());
@@ -1238,6 +1914,7 @@ mod tests {
         let reply = |entry_id: &LedgerEntryId, text: &str| CommandBody::ReplyToTask {
             entry_id: entry_id.clone(),
             text: text.into(),
+            send_back: false,
         };
         assert!(matches!(
             command(&store, &ada(), reply(&id, "Postgres 16")).await,

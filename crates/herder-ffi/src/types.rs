@@ -5,45 +5,46 @@
 use std::collections::HashMap;
 
 use herder_client_core::{
-    AgentTurn, AgentView, ConnectionQuality, ConnectionState, Diagnostics, FleetLink, FleetMachine,
-    FleetPerson, FrontDoor, GatewayState, LoginUri, Machine, NewAccount, OwnUri, RouteChoice,
-    RouteKind, SessionUpdate, TerminalEvent, WireGuardKind, WireGuardTunnel,
+    AgentTurn, AgentView, CheckCount, ConnectionQuality, ConnectionState, Diagnostics, FleetLink,
+    FleetMachine, FleetPerson, FrontDoor, GatewayState, LoginUri, Machine, NeedsYou, NewAccount,
+    OwnUri, RouteChoice, RouteKind, SessionUpdate, TaskStage, TerminalEvent, WireGuardKind,
+    WireGuardTunnel,
 };
 use herder_protocol::{
     Account, AccountId, AccountSkills, AgentMessage, Answer, Answerer, ApprovalDecision,
-    ApprovalId, ApprovalOutcome, ApprovalRequest, ArtifactId, ArtifactVersion, ArtifactVersionId,
-    AssertionResponse, Attachment, AttachmentId, BackupSettings, Bot, BotDefaults, BotError,
-    BotFact, BotId, BotKind, BotMemory, BotPlace, BotState, BotStatus, BotUser, BrowserSession,
-    BrowserSessionId, Bytes, ChannelBinding, CiStatus, CloudflareSettings, CommandBody,
-    CommandResult, ConnectionMethod, ConnectionScope, Constraint, Container, ContainerState,
-    DaemonSettings, DeviceCard, DeviceId, DirectoryEntry, ErrorClass, ErrorCode, ErrorInfo,
-    EscalationReason, Event, EventBody, FactId, FailoverSettings, FailoverTotal, FleetHost,
-    FollowUp, FollowUpReason, FollowUpSettings, HistoryPart, HostId, HostNeed, HostReplication,
-    HostResources, HostUsage, HubFailoverTotal, HubStatus, HubUsageTotal, HubVolume,
-    HubWorkSettings, Image, Item, ItemBody, ItemId, LedgerAnswer, LedgerEntry, LedgerEntryId,
-    LedgerEntrySpec, LedgerEvidence, LedgerKind, LedgerRef, LedgerRefRole, LedgerRefTarget,
-    LedgerSession, LedgerStatus, LedgerTurn, LedgerWait, LedgerWriteBack, LedgerWriteBackState,
-    LeftoverDecision, LibrarySkill, LinkedHub, LogFormat, LogSettings, LoginRoute,
-    McpServerSettings, McpTransport, Mergeable, Need, NewPerson, NoteAbout, NoteRequest,
-    PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration,
-    PermissionMode, PersonCard, PersonId, PersonInfo, PersonPasskey, PersonalAgent, PersonalFact,
-    Placement, PlacementId, PlacementSpec, PlacementState, PrState, Pressure, Project,
-    ProjectDiscovery, ProjectId, ProjectTaskSettings, PromptFile, PromptId, Provider,
-    ProviderBinary, ProviderLogin, ProviderLoginState, ProviderModel, ProviderReload,
-    ProviderStatus, PublishedArtifact, PullRequest, PushEnvironment, PushRegistration, QuestionId,
-    QueuedPrompt, RefusedPasskey, RegistrationResponse, Relay, RelayGrant, RemoteAccess,
-    RemoteAccessSettings, ResourceSettings, ReviewStatus, Role, Route, RouteState, RouteStatus,
-    RunFor, RunId, RunRef, RunState, Schedule, ScheduleId, ScheduleRun, ScheduleSpec,
-    ScheduleSummary, ScheduleTime, ScheduledJobs, SecretAccess, SecretInfo, SecretRef,
-    SecretRequest, SecretSet, SecretStoreRequest, SecretValue, SessionHead, SessionId,
-    SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn, SignInPass, SignInRefusal,
-    SkillFile, SkillReload, SkillSource, SkillsStatus, TaskRef, TaskSection, TaskSource, TaskState,
-    TelemetrySettings, Terminal, TerminalId, TerminalPurpose, ThreadLink, Timestamp, TitleSettings,
-    TitleSource, Tracker, TrackerAuth, TrackerConnection, TrackerIntegration, TrackerList,
-    TrackerProject, TrackerTask, TurnError, TurnId, TurnUsage, UpdateStage, UpdateWhen,
-    UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId, UserInfo, WaitReason,
-    WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck, WebArtifactsProbe,
-    WireGuardEnrollment, WireGuardOffer, WireGuardPass, WireGuardSettings,
+    ApprovalId, ApprovalOutcome, ApprovalRequest, AreaId, AreaLink, ArtifactId, ArtifactVersion,
+    ArtifactVersionId, AssertionResponse, Attachment, AttachmentId, BackupSettings, Bot,
+    BotDefaults, BotError, BotFact, BotId, BotKind, BotMemory, BotPlace, BotState, BotStatus,
+    BotUser, BrowserSession, BrowserSessionId, Bytes, ChannelBinding, CiStatus, CloudflareSettings,
+    CommandBody, CommandResult, ConnectionMethod, ConnectionScope, Constraint, Container,
+    ContainerState, DaemonSettings, DeviceCard, DeviceId, DirectoryEntry, ErrorClass, ErrorCode,
+    ErrorInfo, EscalationReason, Event, EventBody, FactId, FailoverSettings, FailoverTotal,
+    FleetHost, FollowUp, FollowUpReason, FollowUpSettings, HistoryPart, HostId, HostNeed,
+    HostReplication, HostResources, HostUsage, HubFailoverTotal, HubStatus, HubUsageTotal,
+    HubVolume, HubWorkSettings, Image, Item, ItemBody, ItemId, LedgerAnswer, LedgerCheckResult,
+    LedgerCriterion, LedgerCriterionState, LedgerEntry, LedgerEntryId, LedgerEntrySpec,
+    LedgerEvidence, LedgerKind, LedgerRef, LedgerRefRole, LedgerRefTarget, LedgerSession,
+    LedgerStatus, LedgerTurn, LedgerWait, LedgerWriteBack, LedgerWriteBackState, LeftoverDecision,
+    LibrarySkill, LinkedHub, LogFormat, LogSettings, LoginRoute, McpServerSettings, McpTransport,
+    Mergeable, Need, NewPerson, NoteAbout, NoteRequest, PasskeyAssertion, PasskeyChallenge,
+    PasskeyCreation, PasskeyKey, PasskeyRegistration, PermissionMode, PersonCard, PersonId,
+    PersonInfo, PersonPasskey, PersonalAgent, PersonalFact, Placement, PlacementId, PlacementSpec,
+    PlacementState, PrState, Pressure, Project, ProjectArea, ProjectAreaChange, ProjectDiscovery,
+    ProjectId, ProjectTaskSettings, PromptFile, PromptId, Provider, ProviderBinary, ProviderLogin,
+    ProviderLoginState, ProviderModel, ProviderReload, ProviderStatus, PublishedArtifact,
+    PullRequest, PushEnvironment, PushRegistration, QuestionId, QueuedPrompt, RefusedPasskey,
+    RegistrationResponse, Relay, RelayGrant, RemoteAccess, RemoteAccessSettings, ResourceSettings,
+    ReviewStatus, Role, Route, RouteState, RouteStatus, RunFor, RunId, RunRef, RunState, Schedule,
+    ScheduleId, ScheduleRun, ScheduleSpec, ScheduleSummary, ScheduleTime, ScheduledJobs,
+    SecretAccess, SecretInfo, SecretRef, SecretRequest, SecretSet, SecretStoreRequest, SecretValue,
+    SessionHead, SessionId, SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn,
+    SignInPass, SignInRefusal, SkillFile, SkillReload, SkillSource, SkillsStatus, TaskRef,
+    TaskSection, TaskSource, TaskState, TelemetrySettings, Terminal, TerminalId, TerminalPurpose,
+    ThreadLink, Timestamp, TitleSettings, TitleSource, Tracker, TrackerAuth, TrackerConnection,
+    TrackerIntegration, TrackerList, TrackerProject, TrackerTask, TurnError, TurnId, TurnUsage,
+    UpdateStage, UpdateWhen, UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId, UserInfo,
+    WaitReason, WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck,
+    WebArtifactsProbe, WireGuardEnrollment, WireGuardOffer, WireGuardPass, WireGuardSettings,
 };
 use serde_json::Value as Json;
 
@@ -78,6 +79,7 @@ string_ids!(
     BotId,
     FactId,
     LedgerEntryId,
+    AreaId,
     ScheduleId,
     RunId,
     PlacementId,
@@ -553,6 +555,41 @@ pub enum AgentView {
     Shown,
     Folded,
     Hidden,
+}
+
+#[uniffi::remote(Enum)]
+pub enum TaskStage {
+    ToDo,
+    Working,
+    Checking,
+    Done,
+}
+
+#[uniffi::remote(Record)]
+pub struct CheckCount {
+    pub passed: u32,
+    pub total: u32,
+}
+
+#[uniffi::remote(Enum)]
+pub enum NeedsYou {
+    Question {
+        question: Option<String>,
+    },
+    NeedsPerson {
+        criterion: String,
+        evidence: Option<String>,
+    },
+    ChecksFailed {
+        failures: u32,
+        criterion: Option<String>,
+        evidence: Option<String>,
+    },
+    ReadyToMerge {
+        checks: CheckCount,
+        pr: Option<String>,
+    },
+    Stalled,
 }
 
 #[uniffi::remote(Record)]
@@ -1073,6 +1110,13 @@ pub enum CommandBody {
         task_id: String,
         project_id: Option<ProjectId>,
     },
+    ListProjectAreas {
+        project_id: ProjectId,
+    },
+    ChangeProjectArea {
+        project_id: ProjectId,
+        change: ProjectAreaChange,
+    },
     PlaceSession {
         spec: PlacementSpec,
     },
@@ -1220,6 +1264,15 @@ pub enum CommandBody {
     ReplyToTask {
         entry_id: LedgerEntryId,
         text: String,
+        #[uniffi(default = false)]
+        send_back: bool,
+    },
+    RecordTaskCheck {
+        entry_id: LedgerEntryId,
+        session_id: SessionId,
+        results: Vec<LedgerCheckResult>,
+        #[uniffi(default = false)]
+        finished: bool,
     },
     GetPersonalMemory,
     SetPersonalFact {
@@ -1468,6 +1521,10 @@ pub enum CommandResult {
     Task {
         task: TrackerTask,
     },
+    ProjectAreas {
+        project_id: ProjectId,
+        areas: Vec<ProjectArea>,
+    },
     Placement {
         placement: Placement,
     },
@@ -1583,6 +1640,7 @@ pub struct PersonalAgent {
 pub enum LedgerStatus {
     Open,
     Active,
+    Checking,
     Blocked,
     Done,
     Dropped,
@@ -1614,8 +1672,38 @@ pub struct LedgerEntrySpec {
     pub kind: LedgerKind,
     #[uniffi(default = None)]
     pub answer: Option<Box<LedgerAnswer>>,
+    #[uniffi(default)]
+    pub criteria: Vec<LedgerCriterion>,
+    #[uniffi(default = None)]
+    pub area: Option<AreaId>,
     #[uniffi(default = true)]
     pub tasks: bool,
+    #[uniffi(default = true)]
+    pub checks: bool,
+}
+
+#[uniffi::remote(Record)]
+pub struct LedgerCriterion {
+    pub text: String,
+    pub state: LedgerCriterionState,
+    #[uniffi(default = None)]
+    pub evidence: Option<String>,
+}
+
+#[uniffi::remote(Enum)]
+pub enum LedgerCriterionState {
+    Passed,
+    Failed,
+    NeedsPerson,
+    Pending,
+}
+
+#[uniffi::remote(Record)]
+pub struct LedgerCheckResult {
+    pub index: u32,
+    pub state: LedgerCriterionState,
+    #[uniffi(default = None)]
+    pub evidence: Option<String>,
 }
 
 #[uniffi::remote(Enum)]
@@ -1715,6 +1803,10 @@ pub struct LedgerEntry {
     pub answered_at: Option<Timestamp>,
     #[uniffi(default = None)]
     pub seen_at: Option<Timestamp>,
+    #[uniffi(default = None)]
+    pub checked_by: Option<SessionId>,
+    #[uniffi(default = 0)]
+    pub check_failures: u32,
 }
 
 #[uniffi::remote(Record)]
@@ -2672,6 +2764,55 @@ pub struct TrackerTask {
     // Defaulted, so Swift and Kotlin code that builds one need not name it.
     #[uniffi(default = None)]
     pub entry_id: Option<LedgerEntryId>,
+    #[uniffi(default = None)]
+    pub area_id: Option<AreaId>,
+}
+
+#[uniffi::remote(Record)]
+pub struct ProjectArea {
+    pub area_id: AreaId,
+    pub name: String,
+    #[uniffi(default = false)]
+    pub default: bool,
+    #[uniffi(default = false)]
+    pub archived: bool,
+    #[uniffi(default)]
+    pub links: Vec<AreaLink>,
+}
+
+#[uniffi::remote(Enum)]
+pub enum AreaLink {
+    BasecampList { list_id: String },
+    JiraComponent { name: String },
+    JiraLabel { name: String },
+}
+
+#[uniffi::remote(Enum)]
+pub enum ProjectAreaChange {
+    Add {
+        name: String,
+    },
+    Rename {
+        area_id: AreaId,
+        name: String,
+    },
+    Move {
+        area_id: AreaId,
+        position: u32,
+    },
+    Archive {
+        area_id: AreaId,
+    },
+    Restore {
+        area_id: AreaId,
+    },
+    SetDefault {
+        area_id: AreaId,
+    },
+    SetLinks {
+        area_id: AreaId,
+        links: Vec<AreaLink>,
+    },
 }
 
 #[uniffi::remote(Record)]

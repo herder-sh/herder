@@ -18,9 +18,9 @@ use herder_protocol::{
 };
 use herder_store::Session;
 use herder_tasktools::{
-    ErrorCode, HistoryMatch, LedgerAction, LedgerInput, LedgerOutput, MemoryAction, MemoryInput,
-    MemoryOutput, PromoteInput, SearchHistoryInput, SearchHistoryOutput, StartSessionInput,
-    StartSessionOutput, ToolError,
+    CheckAction, CheckInput, CheckOutput, ErrorCode, HistoryMatch, LedgerAction, LedgerInput,
+    LedgerOutput, MemoryAction, MemoryInput, MemoryOutput, PromoteInput, SearchHistoryInput,
+    SearchHistoryOutput, StartSessionInput, StartSessionOutput, ToolError,
 };
 
 use super::aside;
@@ -83,6 +83,14 @@ question to your person, a PR, or text. herder tells you once when it moves. A s
 ending does not make its task done.
 - Set a task `done` only with its `evidence`: a `pr` (which must be merged), a `deploy` URL, \
 an `answer` given, or `other` text.
+- Give each piece of work its acceptance `criteria` when you make it: short lines a separate \
+session can check (a test that passes, what a screenshot shows). Keep the `area` a task came \
+with. When the work is finished, name its evidence, set it \
+`checking`, and start a checker: a helper or session that is not one of the task's \
+`sessions`, told to `check` task <id>. Only the checker moves it on: done when every \
+criterion passed, back to `active` with what failed. A task with criteria is never done \
+without that. After a second failed check, or a criterion only your person can judge, it is \
+theirs to look at: they see it under Needs you.
 - Each question your person asks you is a task too, of kind `question`. When you answer it, \
 record the `answer` on the task, a short text and its links, so they can read it there without \
 the chat, then set it done with the answer as its evidence. Never put a secret, a login code \
@@ -277,6 +285,65 @@ impl SessionManager {
             CommandResult::Ledger { entries } => Ok(LedgerOutput { entry_id, entries }),
             _ => Err(unexpected("list_ledger")),
         }
+    }
+
+    /// `check`, from `caller`, a session checking a task of the person it acts for: it reads
+    /// the task, or records what it found, naming itself as the checker, which the hub
+    /// refuses when it is one of the task's own sessions.
+    pub(super) async fn check(
+        &self,
+        caller: SessionId,
+        input: CheckInput,
+    ) -> Result<CheckOutput, ToolError> {
+        if self.caller(&caller).await?.personal_agent.is_some() {
+            return Err(ToolError::new(
+                ErrorCode::NotAllowed,
+                "a personal agent's tasks are checked by a separate session: start one told to \
+                 check the task",
+            ));
+        }
+        let user_id = self.acts_for(caller.clone()).await?;
+        let control = self.control()?;
+        let run = |command| control.personal_agent(caller.clone(), user_id.clone(), command);
+        let task = match input.action {
+            CheckAction::Read => {
+                match run(PersonalAgentCommandBody::ListLedger)
+                    .await
+                    .map_err(tool_error)?
+                {
+                    CommandResult::Ledger { entries } => entries
+                        .into_iter()
+                        .find(|entry| entry.entry_id == input.entry_id)
+                        .ok_or_else(|| {
+                            ToolError::new(
+                                ErrorCode::NotFound,
+                                format!("your person has no task {}", input.entry_id),
+                            )
+                        })?,
+                    _ => return Err(unexpected("list_ledger")),
+                }
+            }
+            CheckAction::Record => {
+                if input.results.is_empty() && !input.finished {
+                    return Err(invalid(
+                        "`record` takes `results`, or `finished` once every criterion has one",
+                    ));
+                }
+                let recorded = run(PersonalAgentCommandBody::RecordTaskCheck {
+                    entry_id: input.entry_id,
+                    session_id: caller.clone(),
+                    results: input.results,
+                    finished: input.finished,
+                })
+                .await
+                .map_err(tool_error)?;
+                match recorded {
+                    CommandResult::LedgerEntry { entry } => entry,
+                    _ => return Err(unexpected("record_task_check")),
+                }
+            }
+        };
+        Ok(CheckOutput { task })
     }
 
     /// `memory`, from `caller`'s agent.
@@ -596,7 +663,10 @@ impl SessionManager {
             kind: herder_protocol::LedgerKind::Work,
             answer: None,
             tasks: true,
+            checks: true,
             from: self.answering(caller).await.into_iter().collect(),
+            criteria: Vec::new(),
+            area: None,
         };
         let kept = self
             .agent_command(

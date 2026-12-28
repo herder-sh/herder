@@ -249,6 +249,7 @@ async fn serve(
         let answer = HubHello {
             summary_hashes: Default::default(),
             artifact_publication: false,
+            task_checks: false,
             replication_version: REPLICATION_VERSION,
             build: BUILD.to_owned(),
             acked: Vec::new(),
@@ -359,6 +360,7 @@ async fn serve(
     let answer = HubHello {
         summary_hashes: Default::default(),
         artifact_publication: publishing,
+        task_checks: true,
         replication_version: REPLICATION_VERSION,
         build: BUILD.to_owned(),
         acked: Vec::new(),
@@ -460,6 +462,7 @@ async fn backup(ws: &mut Ws, shared: &Shared, host: &HostId, cap: Option<u64>) -
             acked,
             summary_hashes,
             artifact_publication: false,
+            task_checks: false,
             cliproxyapi: None,
             cliproxyapi_relay: false,
             relay_grant: None,

@@ -1312,6 +1312,27 @@ pub enum CommandBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project_id: Option<crate::ProjectId>,
     },
+    /// On a hub, read a herder project's areas, archived ones included, in order; owners and
+    /// members. A project never given one has none. Answered with `project_areas`. It changes
+    /// nothing, so a resend is answered afresh. Refused with `unsupported` on a daemon that
+    /// is not a hub.
+    ListProjectAreas {
+        /// The herder project.
+        project_id: crate::ProjectId,
+    },
+    /// On a hub, change a herder project's areas; owners only. Archiving an area moves its
+    /// tasks to the project's default. Answered with `project_areas`, as they are now.
+    /// Refused with `bad_request` for an empty or too long name, archiving the default while
+    /// another area is not archived, making an archived area the default, or a project at
+    /// `MAX_PROJECT_AREAS`; `conflict` for a name or a link another area of the project has;
+    /// `not_found` for an area not in the project; and `unsupported` on a daemon that is not
+    /// a hub.
+    ChangeProjectArea {
+        /// The herder project.
+        project_id: crate::ProjectId,
+        /// The change.
+        change: crate::ProjectAreaChange,
+    },
     /// On a hub, create a session on the best machine: the hub picks the host, by the
     /// placement rules of scheduled runs, and that host creates the session as the person
     /// asking and sends it `spec`'s prompt. Answered at once with `placement`: `starting` on
@@ -1570,11 +1591,42 @@ pub enum CommandBody {
     /// Refused with `bad_request` for empty text or text that looks like a secret, `not_found`
     /// for an entry not in the sender's ledger, and `unsupported` on a daemon that is not a
     /// hub, and on a hub that does not carry replies yet.
+    ///
+    /// With `send_back`, the person sends a checking task back to active with the reply as
+    /// why: its criteria are checked afresh once the agent moves it to checking again. Refused
+    /// then with `bad_request` for a task that is not checking. A hub older than
+    /// `send_back` carries the reply and leaves the task checking.
     ReplyToTask {
         /// The task.
         entry_id: crate::LedgerEntryId,
         /// The reply.
         text: String,
+        /// Whether it sends a checking task back to active.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        send_back: bool,
+    },
+    /// On a hub, a checker session's results for the criteria of a checking task of the
+    /// person's: carried by the checker's host only, which names the session, as
+    /// `personal_agent_command`; a client's own is refused with `forbidden`. Each result sets
+    /// one criterion's state and evidence, and the task's `checked_by` becomes the session.
+    /// With `finished`, the check is over: every criterion passed makes the task done (it
+    /// stays checking while a PR given as its evidence is not merged yet), one that failed
+    /// sends it back to active and counts a failure, and one that needs a person leaves it
+    /// checking for them. Answered with `ledger_entry`. Refused with `bad_request` for a task
+    /// that is not checking or has no criteria, a criterion it does not have, a `pending`
+    /// result, a finish with a criterion still pending, or evidence that looks like a secret;
+    /// `forbidden` for a session that is one of the task's own; `not_found` for a task not in
+    /// the person's ledger; and `unsupported` on a daemon that is not a hub.
+    RecordTaskCheck {
+        /// The task.
+        entry_id: crate::LedgerEntryId,
+        /// The checker session.
+        session_id: crate::SessionId,
+        /// What it found, criterion by criterion.
+        results: Vec<crate::LedgerCheckResult>,
+        /// Whether its check is over.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        finished: bool,
     },
     /// On a hub, read what the sender's own personal agent remembers about them; owners and
     /// members. Answered with `personal_memory`. It changes nothing, so a resend is answered

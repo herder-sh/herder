@@ -4,7 +4,7 @@
 
 use herder_protocol::{TaskRef, TaskSource, Tracker, TrackerList, TrackerProject};
 
-use crate::hub::store::TrackerLink;
+use crate::hub::store::{TrackerLink, TrackerPlace};
 use crate::trackers::auth::Credential;
 use crate::trackers::{basecamp, jira};
 
@@ -136,6 +136,7 @@ impl Conn {
                         task_id: todo.id.to_string(),
                         url: todo.url,
                         title: todo.title,
+                        place: basecamp_place(todo.list),
                     })
                     .collect())
             }
@@ -147,6 +148,7 @@ impl Conn {
                     .filter(|issue| !issue.done)
                     .map(|issue| Found {
                         url: format!("{site}/browse/{}", issue.key),
+                        place: jira_place(&issue),
                         task_id: issue.key,
                         title: issue.summary,
                     })
@@ -169,6 +171,7 @@ impl Conn {
                         task_id: todo.id.to_string(),
                         url: todo.url,
                         title: todo.title,
+                        place: basecamp_place(todo.list),
                     },
                     tracker_project: todo.project.to_string(),
                     tracker_project_name: todo.project_name,
@@ -310,6 +313,25 @@ pub(crate) struct Found {
     pub(crate) task_id: String,
     pub(crate) url: String,
     pub(crate) title: String,
+    /// Where it is on its tracker, which routes it to an area.
+    pub(crate) place: TrackerPlace,
+}
+
+/// Where a Basecamp to-do in `list` (a to-do list, or a group of one) is.
+fn basecamp_place(list: u64) -> TrackerPlace {
+    TrackerPlace {
+        list: Some(list.to_string()),
+        ..TrackerPlace::default()
+    }
+}
+
+/// Where a Jira issue is: its components and labels.
+fn jira_place(issue: &jira::Issue) -> TrackerPlace {
+    TrackerPlace {
+        list: None,
+        components: issue.components.clone(),
+        labels: issue.labels.clone(),
+    }
 }
 
 /// A task assigned to a connection's own account, with the tracker project it is in.
@@ -325,6 +347,7 @@ fn jira_task(site: &str, issue: jira::Issue) -> Assigned {
     Assigned {
         found: Found {
             url: format!("{site}/browse/{}", issue.key),
+            place: jira_place(&issue),
             task_id: issue.key,
             title: issue.summary,
         },

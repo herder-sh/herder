@@ -55,6 +55,9 @@ fn spec(status: LedgerStatus) -> LedgerEntrySpec {
         kind: LedgerKind::Work,
         answer: None,
         tasks: true,
+        checks: true,
+        criteria: Vec::new(),
+        area: None,
     }
 }
 
@@ -84,6 +87,8 @@ fn entry(status: LedgerStatus) -> LedgerEntry {
         write_backs: Vec::new(),
         answered_at: None,
         seen_at: None,
+        checked_by: None,
+        check_failures: 0,
     }
 }
 
@@ -125,7 +130,46 @@ fn written() -> Vec<LedgerEntry> {
             seen_at: Some(at("2027-01-15T09:00:00Z")),
             ..entry(LedgerStatus::Done)
         },
+        LedgerEntry {
+            spec: checked(),
+            checked_by: Some(SessionId::new("01J9CHECKER")),
+            check_failures: 1,
+            ..entry(LedgerStatus::Checking)
+        },
     ]
+}
+
+/// A task in an area, with its criteria as a checker found them.
+fn checked() -> LedgerEntrySpec {
+    LedgerEntrySpec {
+        criteria: vec![
+            LedgerCriterion {
+                text: "Words keep their spaces in streamed replies".into(),
+                state: LedgerCriterionState::Passed,
+                evidence: Some("Test streaming_keeps_spaces passed".into()),
+            },
+            LedgerCriterion {
+                text: "Line breaks in a reply are kept".into(),
+                state: LedgerCriterionState::Failed,
+                evidence: Some("A 3-paragraph reply came out as one".into()),
+            },
+            LedgerCriterion {
+                text: "The reply reads well".into(),
+                state: LedgerCriterionState::NeedsPerson,
+                evidence: None,
+            },
+            LedgerCriterion {
+                text: "Replies that don't stream look the same".into(),
+                state: LedgerCriterionState::Pending,
+                evidence: None,
+            },
+        ],
+        area: Some(AreaId::new("01J9AREA")),
+        // The wire never says `checking` as a status, which it reads but sends as `active`
+        // with `checking` set; a decision names it so that the schema's value has a fixture.
+        decisions: vec!["checking".into()],
+        ..spec(LedgerStatus::Checking)
+    }
 }
 
 /// A question the person asked, answered.
@@ -173,6 +217,9 @@ fn bare_spec() -> LedgerEntrySpec {
         kind: LedgerKind::Work,
         answer: None,
         tasks: true,
+        checks: true,
+        criteria: Vec::new(),
+        area: None,
     }
 }
 
@@ -203,9 +250,10 @@ fn agent(named: bool) -> PersonalAgent {
     }
 }
 
-const STATUSES: [LedgerStatus; 5] = [
+const STATUSES: [LedgerStatus; 6] = [
     LedgerStatus::Open,
     LedgerStatus::Active,
+    LedgerStatus::Checking,
     LedgerStatus::Blocked,
     LedgerStatus::Done,
     LedgerStatus::Dropped,
@@ -232,6 +280,7 @@ fn waiting() -> Vec<LedgerEntrySpec> {
         kind: LedgerKind::Work,
         answer: None,
         tasks: true,
+        checks: true,
         ..bare_spec()
     })
     .collect()
@@ -278,6 +327,44 @@ fn carried() -> Vec<PersonalAgentCommandBody> {
         PersonalAgentCommandBody::ReplyToTask {
             entry_id: entry_id(),
             text: "Yes, ship it on Friday".into(),
+            send_back: false,
+        },
+        PersonalAgentCommandBody::ReplyToTask {
+            entry_id: entry_id(),
+            text: "The padding is still 12 pt".into(),
+            send_back: true,
+        },
+        PersonalAgentCommandBody::PutLedgerEntry {
+            entry_id: Some(entry_id()),
+            entry: checked(),
+        },
+        PersonalAgentCommandBody::RecordTaskCheck {
+            entry_id: entry_id(),
+            session_id: SessionId::new("01J9CHECKER"),
+            results: vec![
+                LedgerCheckResult {
+                    index: 0,
+                    state: LedgerCriterionState::Passed,
+                    evidence: Some("Test streaming_keeps_spaces passed".into()),
+                },
+                LedgerCheckResult {
+                    index: 1,
+                    state: LedgerCriterionState::Failed,
+                    evidence: None,
+                },
+                LedgerCheckResult {
+                    index: 2,
+                    state: LedgerCriterionState::NeedsPerson,
+                    evidence: None,
+                },
+            ],
+            finished: true,
+        },
+        PersonalAgentCommandBody::RecordTaskCheck {
+            entry_id: entry_id(),
+            session_id: SessionId::new("01J9CHECKER"),
+            results: Vec::new(),
+            finished: false,
         },
         PersonalAgentCommandBody::GetPersonalMemory,
         PersonalAgentCommandBody::SetPersonalFact {
@@ -549,6 +636,7 @@ fn a_ledger_entry_is_flat_on_the_wire() {
             "status": "active",
             "kind": "work",
             "tasks": true,
+            "checks": true,
         })
     );
     let unnamed = serde_json::to_value(agent(false)).unwrap();
@@ -609,6 +697,7 @@ fn a_to_do_carries_its_first_session_and_open_status_for_older_peers() {
             "blocked_on": { "kind": "session", "session_id": "01J9REVIEW", "host_id": "01J9LINUX" },
             "kind": "work",
             "tasks": true,
+            "checks": true,
         })
     );
     for status in STATUSES {
@@ -702,6 +791,9 @@ fn an_entry_from_an_older_peer_has_its_session_first_and_nothing_new() {
             kind: LedgerKind::Work,
             answer: None,
             tasks: false,
+            checks: false,
+            criteria: Vec::new(),
+            area: None,
         }
     );
     // `sessions` wins over `session` when both are there.
@@ -718,7 +810,11 @@ fn an_entry_from_an_older_peer_has_its_session_first_and_nothing_new() {
 
 #[test]
 fn the_hubs_state_of_a_task_is_beside_what_the_agent_writes() {
-    let [done, stalled, answered] = written().try_into().unwrap();
+    let [done, stalled, answered, checked] = written().try_into().unwrap();
+    assert_eq!(
+        serde_json::to_value(&checked).unwrap()["checked_by"],
+        "01J9CHECKER"
+    );
     let value = serde_json::to_value(&done).unwrap();
     assert_eq!(
         value["write_backs"],
@@ -873,6 +969,7 @@ fn a_to_do_waits_for_a_session_a_question_a_pr_or_anything_else() {
         kind: LedgerKind::Work,
         answer: None,
         tasks: true,
+        checks: true,
         ..bare_spec()
     };
     assert_eq!(text.text_len(), bare_spec().text_len() + 10);
@@ -900,6 +997,7 @@ fn a_put_from_an_older_peer_is_marked_as_one() {
     assert_eq!(older.kind, LedgerKind::Work);
     let newer = serde_json::to_value(LedgerEntrySpec {
         tasks: false,
+        checks: false,
         ..bare_spec()
     })
     .unwrap();
@@ -983,4 +1081,121 @@ fn a_write_back_newer_than_this_build_is_left_out() {
         }));
     let read: LedgerEntry = serde_json::from_value(value).unwrap();
     assert_eq!(read, written()[0]);
+}
+
+#[test]
+fn a_checking_task_is_active_to_an_older_peer() {
+    let value = serde_json::to_value(checked()).unwrap();
+    assert_eq!(value["status"], "active");
+    assert_eq!(value["checking"], true);
+    assert!(value.get("open").is_none());
+    let older: OlderEntry = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(older.status, OlderStatus::Active);
+    // A newer peer reads it back as checking, with its criteria and area.
+    let back: LedgerEntrySpec = serde_json::from_value(value).unwrap();
+    assert_eq!(back, checked());
+    // A peer that names the status outright is read too, and `checking` counts only with
+    // `active`: an agent that copies a checking task and sets it done leaves it behind.
+    let named: LedgerEntrySpec =
+        serde_json::from_value(serde_json::json!({ "goal": "Dark mode", "status": "checking" }))
+            .unwrap();
+    assert_eq!(named.status, LedgerStatus::Checking);
+    let copied: LedgerEntrySpec = serde_json::from_value(
+        serde_json::json!({ "goal": "Dark mode", "status": "done", "checking": true }),
+    )
+    .unwrap();
+    assert_eq!(copied.status, LedgerStatus::Done);
+}
+
+#[test]
+fn an_older_payload_has_no_criteria_no_area_and_no_check() {
+    let older: LedgerEntry = serde_json::from_value(serde_json::json!({
+        "entry_id": "01J9ENTRY",
+        "goal": "Fix the padding",
+        "status": "active",
+        "created_at": "2027-01-15T08:00:00Z",
+        "updated_at": "2027-01-15T09:30:00Z",
+    }))
+    .unwrap();
+    assert!(older.spec.criteria.is_empty());
+    assert_eq!(older.spec.area, None);
+    assert_eq!(older.checked_by, None);
+    assert_eq!(older.check_failures, 0);
+    // Its put is marked as one from before criteria, whose own the hub keeps.
+    assert!(!older.spec.checks);
+    // And none of it goes on the wire while empty, so an older peer sees what it knows.
+    let value = serde_json::to_value(&older).unwrap();
+    for field in [
+        "criteria",
+        "area",
+        "checked_by",
+        "check_failures",
+        "checking",
+    ] {
+        assert!(value.get(field).is_none(), "{field}");
+    }
+    let task: TrackerTask = serde_json::from_value(serde_json::json!({
+        "tracker": "basecamp",
+        "task_id": "3",
+        "url": "https://3.basecamp.com/1/buckets/2/todos/3",
+        "title": "Fix the login screen",
+        "tracker_project": "42",
+        "tracker_project_name": "herder",
+        "section": "assigned_to_me",
+        "state": "new",
+    }))
+    .unwrap();
+    assert_eq!(task.area_id, None);
+    let reply: CommandBody = serde_json::from_value(serde_json::json!({
+        "type": "reply_to_task",
+        "entry_id": "01J9ENTRY",
+        "text": "Ship it",
+    }))
+    .unwrap();
+    assert!(matches!(
+        reply,
+        CommandBody::ReplyToTask {
+            send_back: false,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn a_criterion_state_or_area_link_newer_than_this_build_is_read_safely() {
+    let newer: LedgerEntrySpec = serde_json::from_value(serde_json::json!({
+        "goal": "Fix the padding",
+        "status": "active",
+        "criteria": [
+            { "text": "Padding is 16 pt", "state": "flaky", "evidence": "3 of 5 runs" },
+            { "text": "No layout jump" },
+        ],
+        "tasks": true,
+    }))
+    .unwrap();
+    assert_eq!(
+        newer
+            .criteria
+            .iter()
+            .map(|criterion| criterion.state)
+            .collect::<Vec<_>>(),
+        [LedgerCriterionState::Pending, LedgerCriterionState::Pending],
+        "an unknown state never counts as passed"
+    );
+    let area: ProjectArea = serde_json::from_value(serde_json::json!({
+        "area_id": "01J9AREA",
+        "name": "Design",
+        "links": [
+            { "kind": "linear_team", "id": "ENG" },
+            { "kind": "jira_label", "name": "design" },
+        ],
+    }))
+    .unwrap();
+    assert_eq!(
+        area.links,
+        [AreaLink::JiraLabel {
+            name: "design".into()
+        }]
+    );
+    assert!(!area.default && !area.archived);
 }

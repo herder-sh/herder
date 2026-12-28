@@ -772,6 +772,11 @@ pub struct HubHello {
     /// Whether this paired connection accepts artifact publication. Absent on older hubs.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub artifact_publication: bool,
+    /// Whether the hub takes `record_task_check` among the personal agent commands a host
+    /// carries. Absent on older hubs, which fail the whole message on a command they don't
+    /// know, so a host sends none to them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub task_checks: bool,
     /// Where this host reaches the hub's CLIProxyAPI, such as `https://cpa.example.com:8317`;
     /// sent only when the hub runs one and holds this host's client key, the secret
     /// `CLIPROXYAPI_KEY` granted to the host for its own use. An endpoint account

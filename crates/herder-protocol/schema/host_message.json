@@ -941,6 +941,10 @@
       "description": "Identifies an approval request within a session; a ULID string, opaque to receivers.",
       "type": "string"
     },
+    "AreaId": {
+      "description": "Identifies an area of a herder project, on its hub; a ULID string, opaque.",
+      "type": "string"
+    },
     "ArtifactEditId": {
       "description": "Identifies a person's request to edit a web artifact, on its hub; a ULID string, opaque.",
       "type": "string"
@@ -2180,6 +2184,83 @@
         "text"
       ]
     },
+    "LedgerCheckResult": {
+      "description": "A checker's result for one criterion of a task, recorded with `record_task_check`.",
+      "type": "object",
+      "properties": {
+        "evidence": {
+          "description": "What it saw, on one line.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "index": {
+          "description": "The criterion, by its place in the task's `criteria`, from 0.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "state": {
+          "description": "What the checker found: `passed`, `failed` or `needs_person`.",
+          "$ref": "#/$defs/LedgerCriterionState"
+        }
+      },
+      "required": [
+        "index",
+        "state"
+      ]
+    },
+    "LedgerCriterion": {
+      "description": "One acceptance criterion of a task: what must hold for it to be done. The agent writes\nits text; only a checker session records its state and evidence\n([`LedgerCheckResult`], with `record_task_check`).",
+      "type": "object",
+      "properties": {
+        "evidence": {
+          "description": "What the checker saw, on one line, such as \"Test streaming_keeps_spaces passed\";\nabsent before it looked.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "description": "What the checker found; `pending` when absent.",
+          "$ref": "#/$defs/LedgerCriterionState",
+          "default": "pending"
+        },
+        "text": {
+          "description": "What must hold, on one line, such as \"Words keep their spaces in streamed replies\".",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "LedgerCriterionState": {
+      "description": "What a checker found for a [`LedgerCriterion`].",
+      "oneOf": [
+        {
+          "description": "It holds.",
+          "type": "string",
+          "const": "passed"
+        },
+        {
+          "description": "It does not hold.",
+          "type": "string",
+          "const": "failed"
+        },
+        {
+          "description": "Only a person can tell, such as how something looks or a choice of theirs.",
+          "type": "string",
+          "const": "needs_person"
+        },
+        {
+          "description": "Not checked yet; also a state newer than this build, so that one never counts as\npassed.",
+          "type": "string",
+          "const": "pending"
+        }
+      ]
+    },
     "LedgerEntryId": {
       "description": "Identifies an entry of a personal agent's ledger, on its hub; a ULID string, opaque.",
       "type": "string"
@@ -2199,6 +2280,17 @@
             }
           ]
         },
+        "area": {
+          "description": "The area of its project it belongs to.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AreaId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "blocked_on": {
           "description": "What it waits for: a session to end, the person to answer a question, a PR to move,\nor anything else. Absent when nothing blocks it.",
           "anyOf": [
@@ -2209,6 +2301,22 @@
               "type": "null"
             }
           ]
+        },
+        "checking": {
+          "description": "Set on a checking entry, whose `status` says `active` for older peers.",
+          "type": "boolean"
+        },
+        "checks": {
+          "description": "Always true from a peer that knows `criteria` and `area`. A put without it comes from\nan older peer, and leaves the hub's criteria and area as they are.",
+          "type": "boolean",
+          "default": false
+        },
+        "criteria": {
+          "description": "Its acceptance criteria, each with what a checker found.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LedgerCriterion"
+          }
         },
         "decisions": {
           "description": "Decisions made along the way, oldest first.",
@@ -2468,7 +2576,7 @@
       ]
     },
     "LedgerStatus": {
-      "description": "Where a piece of work in the ledger, a to-do, stands.\n\nOlder peers know every status but [`LedgerStatus::Open`], and fail on a status they do not\nknow, so an open entry goes on the wire as `active` with `open` set: an older host or app\nreads it as active, and one it writes back is active.",
+      "description": "Where a piece of work in the ledger, a to-do, stands.\n\nOlder peers know every status but [`LedgerStatus::Open`] and [`LedgerStatus::Checking`],\nand fail on a status they do not know, so an open entry goes on the wire as `active` with\n`open` set, and a checking one as `active` with `checking` set: an older host or app reads\neither as active, and one it writes back is active.",
       "oneOf": [
         {
           "description": "Created, not worked on yet.",
@@ -2479,6 +2587,11 @@
           "description": "Being worked on.",
           "type": "string",
           "const": "active"
+        },
+        {
+          "description": "The work is finished and a separate checker session is checking it against its\n[`criteria`](LedgerEntrySpec::criteria). Only the checker's results move it on: to\ndone when every criterion passed, back to active when one failed.",
+          "type": "string",
+          "const": "checking"
         },
         {
           "description": "Waiting: on its person's decision, a machine, or other work.",
@@ -2914,6 +3027,10 @@
               "description": "The task.",
               "$ref": "#/$defs/LedgerEntryId"
             },
+            "send_back": {
+              "description": "Whether it sends a checking task back to active.",
+              "type": "boolean"
+            },
             "text": {
               "description": "The reply.",
               "type": "string"
@@ -2927,6 +3044,41 @@
             "type",
             "entry_id",
             "text"
+          ]
+        },
+        {
+          "description": "`record_task_check`: a checker session's results. Only a host carries it, naming the\nsession that recorded them, which the hub refuses when it is one of the task's own\nsessions.",
+          "type": "object",
+          "properties": {
+            "entry_id": {
+              "description": "The task.",
+              "$ref": "#/$defs/LedgerEntryId"
+            },
+            "finished": {
+              "description": "Whether its check is over, so that the task moves on.",
+              "type": "boolean"
+            },
+            "results": {
+              "description": "What it found, criterion by criterion.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LedgerCheckResult"
+              }
+            },
+            "session_id": {
+              "description": "The checker session, which the host names: the session that called its `check`\ntool.",
+              "$ref": "#/$defs/SessionId"
+            },
+            "type": {
+              "type": "string",
+              "const": "record_task_check"
+            }
+          },
+          "required": [
+            "type",
+            "entry_id",
+            "session_id",
+            "results"
           ]
         },
         {

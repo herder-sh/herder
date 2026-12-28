@@ -219,9 +219,12 @@ impl Fleet {
             CommandBody::SetPersonalAgentName { .. } | CommandBody::SetPersonalAgentDefaults { .. }
         );
         let reply = match &command {
-            CommandBody::ReplyToTask { text, .. } => Some(text.trim().to_owned()),
+            CommandBody::ReplyToTask {
+                text, send_back, ..
+            } => Some((text.trim().to_owned(), *send_back)),
             _ => None,
         };
+        let finished = matches!(command, CommandBody::RecordTaskCheck { finished: true, .. });
         // Only an agent puts tasks; one without the `tasks` mark runs on an older machine.
         let older = match &command {
             CommandBody::PutLedgerEntry { entry, .. } => Some(!entry.tasks),
@@ -229,7 +232,9 @@ impl Fleet {
         };
         let mut result = super::personal_agent::command(&self.store, user_id, command).await;
         // A reply checked goes on to the agent.
-        if let (Some(text), Ok(CommandResult::LedgerEntry { entry })) = (reply, &result) {
+        if let (Some((text, send_back)), Ok(CommandResult::LedgerEntry { entry })) =
+            (reply, &result)
+        {
             let Some(person) = self.auth.person_of(user_id) else {
                 return Err(ErrorInfo {
                     code: ErrorCode::Forbidden,
@@ -239,8 +244,14 @@ impl Fleet {
             };
             return self
                 .agents
-                .reply_to_task(&person, entry.clone(), text)
+                .reply_to_task(&person, entry.clone(), text, send_back)
                 .await;
+        }
+        // A finished check goes back to the agent: done, or what to fix.
+        if let (true, Ok(CommandResult::LedgerEntry { entry }), Some(person)) =
+            (finished, &result, self.auth.person_of(user_id))
+        {
+            self.agents.task_checked(&person, entry).await;
         }
         if let (Ok(_), Some(person)) = (&result, self.auth.person_of(user_id)) {
             if let Some(older) = older {
@@ -772,6 +783,8 @@ impl Backend for Fleet {
             }
             CommandBody::GetTaskSettings { .. }
             | CommandBody::SetTaskSettings { .. }
+            | CommandBody::ListProjectAreas { .. }
+            | CommandBody::ChangeProjectArea { .. }
             | CommandBody::ListTasks
             | CommandBody::ListTrackerProjects { .. }
             | CommandBody::StartTask { .. } => {
@@ -790,6 +803,13 @@ impl Backend for Fleet {
             | CommandBody::SetPersonalFact { .. }
             | CommandBody::DeletePersonalFact { .. } => {
                 return self.personal_agent_command(by, command).await;
+            }
+            // Only a checker's host carries results, naming its session.
+            CommandBody::RecordTaskCheck { .. } => {
+                return Err(error(
+                    ErrorCode::Forbidden,
+                    "a check is recorded by the checker session's own `check` tool".into(),
+                ));
             }
             CommandBody::PutSkill { .. }
             | CommandBody::DeleteSkill { .. }
@@ -937,6 +957,9 @@ fn target(command: &CommandBody) -> Option<&SessionId> {
         | CommandBody::DeleteLedgerEntry { .. }
         | CommandBody::MarkTaskSeen { .. }
         | CommandBody::ReplyToTask { .. }
+        | CommandBody::RecordTaskCheck { .. }
+        | CommandBody::ListProjectAreas { .. }
+        | CommandBody::ChangeProjectArea { .. }
         | CommandBody::GetPersonalMemory
         | CommandBody::SetPersonalFact { .. }
         | CommandBody::DeletePersonalFact { .. }

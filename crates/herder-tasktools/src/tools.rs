@@ -808,10 +808,11 @@ pub struct LedgerInput {
     #[schemars(with = "String")]
     pub entry_id: Option<LedgerEntryId>,
     /// The whole entry `put` keeps: its one-line goal, its `sessions` (`session_id` and
-    /// `host_id`, as `overview` lists them), status (`open`, `active`, `blocked`, `done`,
-    /// `dropped`), its decisions, PR URLs and open questions as lists of short lines, and the
-    /// task fields: `from`, `refs`, `evidence`, `blocked_on`, `kind` and `answer`. Leave out
-    /// `session` and `open`, which only older peers read. A `blocked_on` question may leave
+    /// `host_id`, as `overview` lists them), status (`open`, `active`, `checking`, `blocked`,
+    /// `done`, `dropped`), its decisions, PR URLs and open questions as lists of short lines,
+    /// and the task fields: `from`, `refs`, `evidence`, `blocked_on`, `kind`, `answer`,
+    /// `criteria` (each a `text`; the hub keeps what a checker found) and `area`. Leave out
+    /// `session`, `open` and `checking`, which only older peers read. A `blocked_on` question may leave
     /// out `session_id` when you asked it yourself; give it for a question another session
     /// asked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -848,6 +849,7 @@ impl LedgerInput {
         }
         Some(serde_json::from_value(entry).map(|entry| LedgerEntrySpec {
             tasks: true,
+            checks: true,
             ..entry
         }))
     }
@@ -861,7 +863,8 @@ pub struct LedgerOutput {
     #[schemars(with = "String")]
     pub entry_id: Option<LedgerEntryId>,
     /// Every entry, most recently changed first, as the agent writes them: an open one with
-    /// status `open`, and without the copies older peers read (`session`, `open`, `tasks`),
+    /// status `open`, a checking one with `checking`, and without the copies older peers read
+    /// (`session`, `open`, `checking`, `tasks`, `checks`),
     /// so that one put back unchanged means what it says.
     #[serde(serialize_with = "as_the_agent_writes")]
     pub entries: Vec<LedgerEntry>,
@@ -872,19 +875,75 @@ fn as_the_agent_writes<S: serde::Serializer>(
     entries: &[LedgerEntry],
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
-    let mut values = Vec::with_capacity(entries.len());
-    for entry in entries {
-        let mut value = serde_json::to_value(entry).map_err(serde::ser::Error::custom)?;
-        if let Some(fields) = value.as_object_mut() {
-            if fields.remove("open") == Some(serde_json::Value::Bool(true)) {
-                fields.insert("status".into(), "open".into());
-            }
-            fields.remove("session");
-            fields.remove("tasks");
-        }
-        values.push(value);
-    }
+    let values = entries
+        .iter()
+        .map(agent_form)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(serde::ser::Error::custom)?;
     serde::Serialize::serialize(&values, serializer)
+}
+
+/// `entry` in the form the agent writes it, as [`as_the_agent_writes`].
+fn one_as_the_agent_writes<S: serde::Serializer>(
+    entry: &LedgerEntry,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let value = agent_form(entry).map_err(serde::ser::Error::custom)?;
+    serde::Serialize::serialize(&value, serializer)
+}
+
+/// `entry` as the agent writes it: an open or checking status said, without the copies older
+/// peers read.
+fn agent_form(entry: &LedgerEntry) -> Result<serde_json::Value, serde_json::Error> {
+    let mut value = serde_json::to_value(entry)?;
+    if let Some(fields) = value.as_object_mut() {
+        if fields.remove("open") == Some(serde_json::Value::Bool(true)) {
+            fields.insert("status".into(), "open".into());
+        }
+        if fields.remove("checking") == Some(serde_json::Value::Bool(true)) {
+            fields.insert("status".into(), "checking".into());
+        }
+        fields.remove("session");
+        fields.remove("tasks");
+        fields.remove("checks");
+    }
+    Ok(value)
+}
+
+/// What `check` does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckAction {
+    /// Read the task `entry_id`: its goal, evidence and numbered criteria.
+    Read,
+    /// Record `results` for the task's criteria; with `finished`, end the check.
+    Record,
+}
+
+/// Arguments of `check`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CheckInput {
+    /// What to do.
+    pub action: CheckAction,
+    /// The task you were asked to check.
+    #[schemars(with = "String")]
+    pub entry_id: LedgerEntryId,
+    /// For `record`: what you found, each a criterion's `index` (from `read`), its `state`
+    /// (`passed`, `failed` or `needs_person`) and its `evidence`, one line of what you saw.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub results: Vec<herder_protocol::LedgerCheckResult>,
+    /// For `record`: true once every criterion has a result, which ends the check.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub finished: bool,
+}
+
+/// Result of `check`: the task as it stands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CheckOutput {
+    /// The task, as its agent writes it: with status `checking` while it is checked.
+    #[serde(serialize_with = "one_as_the_agent_writes")]
+    pub task: LedgerEntry,
 }
 
 /// What `memory` does.

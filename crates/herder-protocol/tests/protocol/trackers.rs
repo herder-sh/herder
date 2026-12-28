@@ -99,6 +99,7 @@ fn task(state: TaskState) -> TrackerTask {
             .then(|| "https://github.com/herder-sh/herder/pull/1".into()),
         message: (state == TaskState::Failed).then(|| "the run ended without a PR".into()),
         entry_id: (state == TaskState::Running).then(|| LedgerEntryId::new("01J9ENTRY")),
+        area_id: (state == TaskState::Queued).then(|| AreaId::new("01J9AREA")),
     }
 }
 
@@ -155,11 +156,77 @@ pub fn commands() -> Vec<CommandBody> {
             project_id: None,
         },
     ]);
+    commands.push(CommandBody::ListProjectAreas {
+        project_id: project(),
+    });
+    let area = || AreaId::new("01J9AREA");
+    for change in [
+        ProjectAreaChange::Add {
+            name: "Design".into(),
+        },
+        ProjectAreaChange::Rename {
+            area_id: area(),
+            name: "Bugs".into(),
+        },
+        ProjectAreaChange::Move {
+            area_id: area(),
+            position: 0,
+        },
+        ProjectAreaChange::Archive { area_id: area() },
+        ProjectAreaChange::Restore { area_id: area() },
+        ProjectAreaChange::SetDefault { area_id: area() },
+        ProjectAreaChange::SetLinks {
+            area_id: area(),
+            links: links(),
+        },
+    ] {
+        commands.push(CommandBody::ChangeProjectArea {
+            project_id: project(),
+            change,
+        });
+    }
     commands
+}
+
+fn links() -> Vec<AreaLink> {
+    vec![
+        AreaLink::BasecampList {
+            list_id: "7".into(),
+        },
+        AreaLink::JiraComponent {
+            name: "Design system".into(),
+        },
+        AreaLink::JiraLabel {
+            name: "design".into(),
+        },
+    ]
 }
 
 pub fn results() -> Vec<CommandResult> {
     vec![
+        CommandResult::ProjectAreas {
+            project_id: project(),
+            areas: vec![
+                ProjectArea {
+                    area_id: AreaId::new("01J9AREA"),
+                    name: "Design".into(),
+                    default: true,
+                    archived: false,
+                    links: links(),
+                },
+                ProjectArea {
+                    area_id: AreaId::new("01J9OLD"),
+                    name: "Growth".into(),
+                    default: false,
+                    archived: true,
+                    links: Vec::new(),
+                },
+            ],
+        },
+        CommandResult::ProjectAreas {
+            project_id: project(),
+            areas: Vec::new(),
+        },
         CommandResult::TrackerIntegration {
             integration: TrackerIntegration {
                 tracker: Tracker::Jira,

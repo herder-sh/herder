@@ -686,6 +686,35 @@ impl PendingSignIn {
     pub async fn finish(&self, sign_in: SignIn) -> Result<Machine, Error> {}
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TaskStage {
+    ToDo,
+    Working,
+    Checking,
+    Done,
+}
+
+pub fn task_stage(entry: &LedgerEntry) -> Option<TaskStage> {}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CheckCount {
+    pub passed: u32,
+    pub total: u32,
+}
+
+pub fn check_count(entry: &LedgerEntry) -> CheckCount {}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum NeedsYou {
+    Question { question: Option<String> },
+    NeedsPerson { criterion: String, evidence: Option<String> },
+    ChecksFailed { failures: u32, criterion: Option<String>, evidence: Option<String> },
+    ReadyToMerge { checks: CheckCount, pr: Option<String> },
+    Stalled,
+}
+
+pub fn needs_you(entry: &LedgerEntry) -> Option<NeedsYou> {}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TerminalEvent {
     Output { data: Vec<u8> },

@@ -1209,6 +1209,7 @@ mod tests {
         let reply = CommandBody::ReplyToTask {
             entry_id: LedgerEntryId::new("01J9TASK"),
             text: "Blue.".into(),
+            send_back: false,
         };
         assert!(super::takes_minutes(&reply));
         assert!(!super::takes_minutes(&CommandBody::ListLedger));

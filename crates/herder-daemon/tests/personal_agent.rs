@@ -1963,6 +1963,9 @@ async fn notes_and_bot_threads_survive_restarts_and_prompts_match_by_id() {
             kind: herder_protocol::LedgerKind::Work,
             answer: None,
             tasks: true,
+            checks: true,
+            criteria: Vec::new(),
+            area: None,
         },
     };
     hub.client.send(HostId::new("hub"), entry).await.unwrap();
@@ -3167,6 +3170,7 @@ async fn reply_to(hub: &Hub, entry_id: &str, text: &str) -> herder_protocol::Led
     let command = CommandBody::ReplyToTask {
         entry_id: herder_protocol::LedgerEntryId::new(entry_id),
         text: text.into(),
+        send_back: false,
     };
     match hub.client.send(HostId::new("hub"), command).await.unwrap() {
         CommandResult::LedgerEntry { entry } => entry,
@@ -3247,6 +3251,7 @@ async fn a_reply_to_a_task_answers_its_question_or_goes_as_a_prompt() {
             CommandBody::ReplyToTask {
                 entry_id: herder_protocol::LedgerEntryId::new(&open),
                 text: "the key is ghp_abcdefghijklmnopqrstuvwxyz0123".into(),
+                send_back: false,
             },
         )
         .await;
@@ -3935,4 +3940,137 @@ async fn a_task_put_late_in_a_long_turn_comes_from_its_message() {
         .unwrap()
         .clone();
     assert_eq!(entry["from"], json!([message]), "{entry}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_separate_session_checks_a_task_and_its_person_sends_one_back() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &[]).await;
+    let alice = hub.person("alice");
+    let mac = Daemon::start(&tmp.path().join("mac"), "mac", &[], hub.host_config("mac")).await;
+    hub.agents(true).await;
+    let agent = mac.agent(&alice).await;
+    let mut tools = mac.connect(&agent);
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while hub.agent().await.session.map(|s| s.session_id) != Some(agent.clone()) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the hub never knew the agent"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let task = |status: &str| {
+        json!({
+            "goal": "Streamed replies keep their spaces", "status": status,
+            "evidence": [{ "kind": "other", "text": "Fixed in the stream parser" }],
+            "criteria": [
+                { "text": "Words keep their spaces" },
+                { "text": "Line breaks are kept" },
+            ],
+        })
+    };
+    let id = put(&mut tools, task("checking")).await;
+    // The agent never checks its own work: it has no `check` tool.
+    let own = tools
+        .request(
+            "tools/call",
+            json!({ "name": "check", "arguments": { "action": "read", "entry_id": id } }),
+        )
+        .await;
+    assert!(
+        own["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("unknown tool"),
+        "{own}"
+    );
+
+    // A session alice prompted checks it.
+    let checker = mac.create(&alice).await;
+    mac.prompt(&alice, &checker, "Plan.").await;
+    mac.until(&checker, |event| {
+        matches!(event.body, EventBody::TurnCompleted { .. }).then_some(())
+    })
+    .await;
+    let mut check = mac.connect(&checker);
+    let read = check
+        .ok("check", json!({ "action": "read", "entry_id": id }))
+        .await;
+    assert_eq!(read["task"]["status"], "checking", "{read}");
+    assert_eq!(read["task"]["criteria"][1]["text"], "Line breaks are kept");
+    let failed = check
+        .ok(
+            "check",
+            json!({ "action": "record", "entry_id": id, "finished": true, "results": [
+                { "index": 0, "state": "passed", "evidence": "Test streaming_keeps_spaces passed" },
+                { "index": 1, "state": "failed", "evidence": "A 3-paragraph reply came out as one" },
+            ] }),
+        )
+        .await;
+    assert_eq!(failed["task"]["status"], "active", "{failed}");
+    let kept = hub
+        .ledger()
+        .await
+        .into_iter()
+        .find(|entry| entry.entry_id.as_str() == id)
+        .unwrap();
+    assert_eq!(kept.checked_by.as_ref(), Some(&checker));
+    assert_eq!(kept.check_failures, 1);
+
+    // Fixed and checked again, all passed: done.
+    tools
+        .ok(
+            "ledger",
+            json!({ "action": "put", "entry_id": id, "entry": task("checking") }),
+        )
+        .await;
+    let passed = check
+        .ok(
+            "check",
+            json!({ "action": "record", "entry_id": id, "finished": true, "results": [
+                { "index": 0, "state": "passed" },
+                { "index": 1, "state": "passed" },
+            ] }),
+        )
+        .await;
+    assert_eq!(passed["task"]["status"], "done", "{passed}");
+
+    // alice sends a checking task back with why; it is active once the agent took it.
+    let other = put(&mut tools, task("checking")).await;
+    let command = CommandBody::ReplyToTask {
+        entry_id: herder_protocol::LedgerEntryId::new(&other),
+        text: "The padding is still 12 pt.".into(),
+        send_back: true,
+    };
+    let CommandResult::LedgerEntry { entry } =
+        hub.client.send(HostId::new("hub"), command).await.unwrap()
+    else {
+        panic!("not a task");
+    };
+    assert_eq!(entry.spec.status, herder_protocol::LedgerStatus::Active);
+    let id = entry.spec.from.last().unwrap().as_str().to_owned();
+    let said = mac
+        .until(&agent, |event| match &event.body {
+            EventBody::ItemAdded { item } if item.id.as_str() == id => Some(item.body.clone()),
+            _ => None,
+        })
+        .await;
+    assert!(
+        matches!(&said, ItemBody::UserMessage { text, .. }
+            if text.ends_with("Sent back from checking: The padding is still 12 pt.")),
+        "{said:?}"
+    );
+    // Only a checking task is sent back.
+    let again = hub
+        .client
+        .send(
+            HostId::new("hub"),
+            CommandBody::ReplyToTask {
+                entry_id: herder_protocol::LedgerEntryId::new(&other),
+                text: "Again".into(),
+                send_back: true,
+            },
+        )
+        .await;
+    assert!(again.is_err(), "{again:?}");
 }

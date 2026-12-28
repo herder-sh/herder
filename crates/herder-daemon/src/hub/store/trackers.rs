@@ -63,6 +63,8 @@ pub struct PickedTask {
     pub title: String,
     /// When it was picked up.
     pub picked_up_at: Timestamp,
+    /// Where it was on its tracker, which routes it to an area.
+    pub place: super::TrackerPlace,
 }
 
 /// What a task run runs, kept so a takeover runs the same. The run itself, with where it
@@ -327,8 +329,8 @@ impl HubStore {
             .conn
             .prepare_cached(
                 "INSERT OR IGNORE INTO picked_tasks (tracker, task_id, tracker_project,
-                    project_id, url, title, picked_up_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    project_id, url, title, picked_up_at, place)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             )?
             .execute(params![
                 task.tracker.as_str(),
@@ -338,6 +340,7 @@ impl HubStore {
                 task.url,
                 task.title,
                 SqlTime(task.picked_up_at),
+                serde_json::to_string(&task.place)?,
             ])?;
         Ok(added == 1)
     }
@@ -449,7 +452,7 @@ impl HubStore {
 
 /// A picked-up task's columns, in the order [`picked_from_row`] reads them.
 const PICKED: &str = "SELECT tracker, task_id, tracker_project, project_id, url, title,
-    picked_up_at FROM picked_tasks";
+    picked_up_at, place FROM picked_tasks";
 
 fn picked_from_row(row: &Row<'_>) -> rusqlite::Result<PickedTask> {
     Ok(PickedTask {
@@ -460,6 +463,11 @@ fn picked_from_row(row: &Row<'_>) -> rusqlite::Result<PickedTask> {
         url: row.get(4)?,
         title: row.get(5)?,
         picked_up_at: row.get::<_, SqlTime>(6)?.0,
+        // A task picked up before places were kept has none, and goes to the default area.
+        place: row
+            .get::<_, Option<String>>(7)?
+            .and_then(|place| serde_json::from_str(&place).ok())
+            .unwrap_or_default(),
     })
 }
 
@@ -589,6 +597,7 @@ mod tests {
             url: format!("https://3.basecamp.com/999/buckets/42/todos/{task_id}"),
             title: "Fix the login screen".into(),
             picked_up_at: at("2027-01-15T01:00:00Z"),
+            place: super::super::TrackerPlace::default(),
         }
     }
 
@@ -604,6 +613,27 @@ mod tests {
             ended_at: None,
             message: None,
         }
+    }
+
+    #[test]
+    fn a_picked_task_keeps_where_it_was_on_its_tracker() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hub.db");
+        let mut store = HubStore::open(&path).unwrap();
+        let place = super::super::TrackerPlace {
+            list: Some("7".into()),
+            components: vec!["Design system".into()],
+            labels: vec!["design".into()],
+        };
+        let task = PickedTask {
+            place: place.clone(),
+            ..picked("41", "42")
+        };
+        assert!(store.pick_task(&task).unwrap());
+        drop(store);
+        let store = HubStore::open(&path).unwrap();
+        let read = store.picked_task(Tracker::Basecamp, "41").unwrap().unwrap();
+        assert_eq!(read.place, place);
     }
 
     #[test]

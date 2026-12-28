@@ -12,6 +12,7 @@
 //!   [`EventBody`], [`ItemBody`], [`SessionStatus`]) decode unknown tags to an `Unknown` variant
 //!   that is absent from the schema and never sent; [`Provider`] keeps unknown names verbatim.
 
+mod areas;
 mod attachment;
 pub mod bot_agents;
 mod bots;
@@ -42,6 +43,7 @@ mod types;
 mod usage;
 mod web_artifacts;
 
+pub use areas::{AreaLink, MAX_AREA_NAME_CHARS, MAX_PROJECT_AREAS, ProjectArea, ProjectAreaChange};
 pub use attachment::{
     Attachment, FILE_MEDIA_TYPE, IMAGE_MEDIA_TYPES, IMAGE_NOT_BACKED_UP, Image, MAX_FILE_BYTES,
     MAX_FILE_NAME_BYTES, MAX_IMAGE_BYTES, MAX_PROMPT_ATTACHMENT_BYTES, PromptFile,
@@ -65,8 +67,8 @@ pub use hub_sessions::{
     SessionMessageOutcome, SessionMessageRefusal, SessionMessageResult,
 };
 pub use ids::{
-    AccountId, ApprovalId, ArtifactEditId, ArtifactId, ArtifactVersionId, AttachmentId, BotId,
-    BrowserSessionId, CommandId, DeviceId, FactId, HostId, ItemId, LedgerEntryId, PersonId,
+    AccountId, ApprovalId, AreaId, ArtifactEditId, ArtifactId, ArtifactVersionId, AttachmentId,
+    BotId, BrowserSessionId, CommandId, DeviceId, FactId, HostId, ItemId, LedgerEntryId, PersonId,
     PlacementId, PromptId, QuestionId, RunId, ScheduleId, SessionId, TerminalId, TurnId, UserId,
 };
 pub use people::{
@@ -77,14 +79,15 @@ pub use people::{
     bind_passkey_challenge, login_code, login_commitment,
 };
 pub use personal_agent::{
-    DEFAULT_AGENT_NAME, LedgerAnswer, LedgerEntry, LedgerEntrySpec, LedgerEvidence, LedgerKind,
-    LedgerRef, LedgerRefRole, LedgerRefTarget, LedgerSession, LedgerStatus, LedgerTurn, LedgerWait,
-    LedgerWriteBack, LedgerWriteBackState, MAX_AGENT_NAME_CHARS, MAX_AGENT_PROMPT_BYTES,
-    MAX_LEDGER_BYTES, MAX_LEDGER_ENTRIES, MAX_LEDGER_ENTRY_BYTES, MAX_PERSONAL_FACT_CHARS,
-    MAX_PERSONAL_FACTS, NoteAbout, NoteRequest, NoteWithdrawal, PersonalAgent,
-    PersonalAgentCommand, PersonalAgentCommandBody, PersonalAgentCommandResult, PersonalAgentNamed,
-    PersonalAgentOutcome, PersonalAgentStart, PersonalFact, QUIET_REPLY, ResolvedRequests,
-    TaskReply, TaskReplyOutcome, TaskReplyResult,
+    DEFAULT_AGENT_NAME, LedgerAnswer, LedgerCheckResult, LedgerCriterion, LedgerCriterionState,
+    LedgerEntry, LedgerEntrySpec, LedgerEvidence, LedgerKind, LedgerRef, LedgerRefRole,
+    LedgerRefTarget, LedgerSession, LedgerStatus, LedgerTurn, LedgerWait, LedgerWriteBack,
+    LedgerWriteBackState, MAX_AGENT_NAME_CHARS, MAX_AGENT_PROMPT_BYTES, MAX_LEDGER_BYTES,
+    MAX_LEDGER_ENTRIES, MAX_LEDGER_ENTRY_BYTES, MAX_PERSONAL_FACT_CHARS, MAX_PERSONAL_FACTS,
+    NoteAbout, NoteRequest, NoteWithdrawal, PersonalAgent, PersonalAgentCommand,
+    PersonalAgentCommandBody, PersonalAgentCommandResult, PersonalAgentNamed, PersonalAgentOutcome,
+    PersonalAgentStart, PersonalFact, QUIET_REPLY, ResolvedRequests, TaskReply, TaskReplyOutcome,
+    TaskReplyResult,
 };
 pub use placement::{
     PlacedSessionOutcome, PlacedSessionResult, PlacedSessionStart, Placement, PlacementSpec,

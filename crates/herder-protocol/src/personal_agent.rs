@@ -18,8 +18,8 @@ use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ApprovalId, CommandBody, CommandResult, ErrorInfo, FactId, HostId, LedgerEntryId, PersonId,
-    PromptId, QuestionId, SessionId, Timestamp, TurnId,
+    ApprovalId, AreaId, CommandBody, CommandResult, ErrorInfo, FactId, HostId, LedgerEntryId,
+    PersonId, PromptId, QuestionId, SessionId, Timestamp, TurnId,
 };
 
 /// The name every personal agent on a hub has until its owners change the default, or its
@@ -98,9 +98,10 @@ pub struct PersonalAgentStart {
 
 /// Where a piece of work in the ledger, a to-do, stands.
 ///
-/// Older peers know every status but [`LedgerStatus::Open`], and fail on a status they do not
-/// know, so an open entry goes on the wire as `active` with `open` set: an older host or app
-/// reads it as active, and one it writes back is active.
+/// Older peers know every status but [`LedgerStatus::Open`] and [`LedgerStatus::Checking`],
+/// and fail on a status they do not know, so an open entry goes on the wire as `active` with
+/// `open` set, and a checking one as `active` with `checking` set: an older host or app reads
+/// either as active, and one it writes back is active.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum LedgerStatus {
@@ -108,6 +109,10 @@ pub enum LedgerStatus {
     Open,
     /// Being worked on.
     Active,
+    /// The work is finished and a separate checker session is checking it against its
+    /// [`criteria`](LedgerEntrySpec::criteria). Only the checker's results move it on: to
+    /// done when every criterion passed, back to active when one failed.
+    Checking,
     /// Waiting: on its person's decision, a machine, or other work.
     Blocked,
     /// Finished: merged, deployed, or answered.
@@ -298,12 +303,58 @@ pub struct LedgerTurn {
     pub turn_id: TurnId,
 }
 
+/// One acceptance criterion of a task: what must hold for it to be done. The agent writes
+/// its text; only a checker session records its state and evidence
+/// ([`LedgerCheckResult`], with `record_task_check`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LedgerCriterion {
+    /// What must hold, on one line, such as "Words keep their spaces in streamed replies".
+    pub text: String,
+    /// What the checker found; `pending` when absent.
+    #[serde(default)]
+    pub state: LedgerCriterionState,
+    /// What the checker saw, on one line, such as "Test streaming_keeps_spaces passed";
+    /// absent before it looked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
+}
+
+/// What a checker found for a [`LedgerCriterion`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LedgerCriterionState {
+    /// It holds.
+    Passed,
+    /// It does not hold.
+    Failed,
+    /// Only a person can tell, such as how something looks or a choice of theirs.
+    NeedsPerson,
+    /// Not checked yet; also a state newer than this build, so that one never counts as
+    /// passed.
+    #[default]
+    #[serde(other)]
+    Pending,
+}
+
+/// A checker's result for one criterion of a task, recorded with `record_task_check`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LedgerCheckResult {
+    /// The criterion, by its place in the task's `criteria`, from 0.
+    pub index: u32,
+    /// What the checker found: `passed`, `failed` or `needs_person`.
+    pub state: LedgerCriterionState,
+    /// What it saw, on one line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<String>,
+}
+
 /// What the agent writes in a ledger entry, a to-do: every field of it but its id and times.
 ///
 /// On the wire it also carries what older peers read: `session`, the first of its
 /// [`sessions`](Self::sessions), and an open status as `active` with `open` set (see
-/// [`LedgerStatus`]). A newer peer reads `sessions` when it is there, and `[session]` when
-/// only `session` is, as an older peer sends it. It always carries `tasks: true`, which an
+/// [`LedgerStatus`]), and a checking one as `active` with `checking` set. A newer peer reads
+/// `sessions` when it is there, and `[session]` when only `session` is, as an older peer
+/// sends it. It always carries `tasks: true`, which an
 /// older peer's put lacks (see [`tasks`](Self::tasks)).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(from = "LedgerEntryWire", into = "LedgerEntryWire")]
@@ -335,10 +386,20 @@ pub struct LedgerEntrySpec {
     /// The agent's answer, on a question task once it answered. Boxed, as most tasks have
     /// none.
     pub answer: Option<Box<LedgerAnswer>>,
+    /// Its acceptance criteria, which a checker session checks it against before it is done.
+    /// The agent writes their text; the hub keeps the states and evidence the checker
+    /// recorded, and drops any the agent writes.
+    pub criteria: Vec<LedgerCriterion>,
+    /// The area of its project it belongs to; absent for none.
+    pub area: Option<AreaId>,
     /// Whether the peer that wrote it knows tasks, as every peer from P43.1 on does. False
     /// only when read from an older peer, whose put carries none of the fields above from
     /// `sessions` beyond the first on; the hub keeps its own of those. Always sent as true.
     pub tasks: bool,
+    /// Whether the peer that wrote it knows `criteria` and `area`, as every peer from P43.5
+    /// on does. False only when read from an older peer, whose put carries neither; the hub
+    /// keeps its own. Always sent as true.
+    pub checks: bool,
 }
 
 impl LedgerEntrySpec {
@@ -381,7 +442,12 @@ impl LedgerEntrySpec {
             });
             answer.text.len() + texts(&answer.links) + turn
         });
+        let criteria = self.criteria.iter().map(|criterion| {
+            item(criterion.text.len() + criterion.evidence.as_ref().map_or(0, String::len))
+        });
         self.goal.len()
+            + criteria.sum::<usize>()
+            + self.area.as_ref().map_or(0, |area| area.as_str().len())
             + texts(&self.decisions)
             + texts(&self.prs)
             + texts(&self.open_questions)
@@ -426,6 +492,9 @@ struct LedgerEntryWire {
     /// Set on an open entry, whose `status` says `active` for older peers.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     open: bool,
+    /// Set on a checking entry, whose `status` says `active` for older peers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    checking: bool,
     /// Decisions made along the way, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     decisions: Vec<String>,
@@ -460,15 +529,25 @@ struct LedgerEntryWire {
     /// The agent's answer, on a question task once it answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     answer: Option<Box<LedgerAnswer>>,
+    /// Its acceptance criteria, each with what a checker found.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    criteria: Vec<LedgerCriterion>,
+    /// The area of its project it belongs to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    area: Option<AreaId>,
     /// Always true from a peer that knows tasks. A put without it comes from an older peer,
     /// and leaves the hub's `sessions` beyond the first, `from`, `refs`, `evidence`,
     /// `blocked_on`, `kind` and `answer` as they are.
     #[serde(default)]
     tasks: bool,
+    /// Always true from a peer that knows `criteria` and `area`. A put without it comes from
+    /// an older peer, and leaves the hub's criteria and area as they are.
+    #[serde(default)]
+    checks: bool,
 }
 
 /// The items of a list this build can read, leaving out the others.
-fn readable<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+pub(crate) fn readable<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
 where
     D: serde::Deserializer<'de>,
     T: serde::de::DeserializeOwned,
@@ -492,12 +571,12 @@ impl From<LedgerEntryWire> for LedgerEntrySpec {
         Self {
             goal: wire.goal,
             sessions,
-            // `open` is a note on `active` only: an agent that copies an open task and sets
-            // another status leaves it behind.
-            status: if wire.open && wire.status == LedgerStatus::Active {
-                LedgerStatus::Open
-            } else {
-                wire.status
+            // `open` and `checking` are notes on `active` only: an agent that copies such a
+            // task and sets another status leaves them behind.
+            status: match wire.status {
+                LedgerStatus::Active if wire.open => LedgerStatus::Open,
+                LedgerStatus::Active if wire.checking => LedgerStatus::Checking,
+                status => status,
             },
             decisions: wire.decisions,
             prs: wire.prs,
@@ -508,7 +587,10 @@ impl From<LedgerEntryWire> for LedgerEntrySpec {
             blocked_on: wire.blocked_on,
             kind: wire.kind,
             answer: wire.answer,
+            criteria: wire.criteria,
+            area: wire.area,
             tasks: wire.tasks,
+            checks: wire.checks,
         }
     }
 }
@@ -516,16 +598,18 @@ impl From<LedgerEntryWire> for LedgerEntrySpec {
 impl From<LedgerEntrySpec> for LedgerEntryWire {
     fn from(spec: LedgerEntrySpec) -> Self {
         let open = spec.status == LedgerStatus::Open;
+        let checking = spec.status == LedgerStatus::Checking;
         Self {
             goal: spec.goal,
             session: spec.sessions.first().cloned(),
             sessions: spec.sessions,
-            status: if open {
+            status: if open || checking {
                 LedgerStatus::Active
             } else {
                 spec.status
             },
             open,
+            checking,
             decisions: spec.decisions,
             prs: spec.prs,
             open_questions: spec.open_questions,
@@ -535,7 +619,10 @@ impl From<LedgerEntrySpec> for LedgerEntryWire {
             blocked_on: spec.blocked_on,
             kind: spec.kind,
             answer: spec.answer,
+            criteria: spec.criteria,
+            area: spec.area,
             tasks: true,
+            checks: true,
         }
     }
 }
@@ -577,6 +664,18 @@ pub struct LedgerEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<crate::TimestampSchema>")]
     pub seen_at: Option<Timestamp>,
+    /// The checker session whose results its criteria hold, which the hub writes; absent
+    /// before a checker recorded any in its latest check.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checked_by: Option<SessionId>,
+    /// How many of its checks failed since its person last replied to it, which the hub
+    /// writes. At 2 it needs its person.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub check_failures: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl LedgerEntry {
@@ -622,6 +721,9 @@ pub struct PersonalAgentCommand {
 /// The personal agent commands a host carries, each the client command of the same name.
 /// The hub's default name and agent prompt, and whether the integration is on, are not among
 /// them: owners set those themselves.
+// A command or answer carried once per call, whose largest variant holds a whole ledger
+// entry: boxing it would only move that allocation, and change every match on it.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PersonalAgentCommandBody {
@@ -659,6 +761,24 @@ pub enum PersonalAgentCommandBody {
         entry_id: LedgerEntryId,
         /// The reply.
         text: String,
+        /// Whether it sends a checking task back to active.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        send_back: bool,
+    },
+    /// `record_task_check`: a checker session's results. Only a host carries it, naming the
+    /// session that recorded them, which the hub refuses when it is one of the task's own
+    /// sessions.
+    RecordTaskCheck {
+        /// The task.
+        entry_id: LedgerEntryId,
+        /// The checker session, which the host names: the session that called its `check`
+        /// tool.
+        session_id: SessionId,
+        /// What it found, criterion by criterion.
+        results: Vec<LedgerCheckResult>,
+        /// Whether its check is over, so that the task moves on.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        finished: bool,
     },
     /// `get_personal_memory`.
     GetPersonalMemory,
@@ -694,9 +814,26 @@ impl From<PersonalAgentCommandBody> for CommandBody {
             PersonalAgentCommandBody::MarkTaskSeen { entry_id } => {
                 CommandBody::MarkTaskSeen { entry_id }
             }
-            PersonalAgentCommandBody::ReplyToTask { entry_id, text } => {
-                CommandBody::ReplyToTask { entry_id, text }
-            }
+            PersonalAgentCommandBody::ReplyToTask {
+                entry_id,
+                text,
+                send_back,
+            } => CommandBody::ReplyToTask {
+                entry_id,
+                text,
+                send_back,
+            },
+            PersonalAgentCommandBody::RecordTaskCheck {
+                entry_id,
+                session_id,
+                results,
+                finished,
+            } => CommandBody::RecordTaskCheck {
+                entry_id,
+                session_id,
+                results,
+                finished,
+            },
             PersonalAgentCommandBody::GetPersonalMemory => CommandBody::GetPersonalMemory,
             PersonalAgentCommandBody::SetPersonalFact { fact_id, text } => {
                 CommandBody::SetPersonalFact { fact_id, text }
@@ -720,6 +857,9 @@ pub struct PersonalAgentCommandResult {
 
 /// How a [`PersonalAgentCommand`] went: the result the person's own client would get, or why
 /// it was refused.
+// A command or answer carried once per call, whose largest variant holds a whole ledger
+// entry: boxing it would only move that allocation, and change every match on it.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum PersonalAgentOutcome {

@@ -260,7 +260,7 @@ impl Replicator {
             (None, tokio::sync::mpsc::unbounded_channel().1)
         };
         // Schedule commands go whatever the switches say: the hub authorizes each.
-        let (_attached_commands, mut commands) = self.commands.attach();
+        let (_attached_commands, mut commands) = self.commands.attach(hello.task_checks);
         // So do skill library writes, and the hub's library comes back.
         let skills = self.sessions.skills().cloned();
         let (_attached_skills, forwards) = match &skills {

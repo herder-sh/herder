@@ -21,15 +21,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 pub use tools::{
-    AnswerArgs, AnswerInput, AnswerOutput, ChildStatus, CommandInput, EscalateArgs, EscalateInput,
-    EscalateOutput, ForgetInput, ForgetOutput, HistoryMatch, LedgerAction, LedgerInput,
-    LedgerOutput, MemoryAction, MemoryFact, MemoryInput, MemoryOutput, OverviewInput,
-    OverviewOutput, PromoteInput, PublishInput, PublishOutput, RememberInput, RememberOutput,
-    Request, RequestRef, RequestSecretInput, RequestSecretOutcome, RequestSecretOutput,
-    ScheduleAction, ScheduleInput, ScheduleOutput, SearchHistoryInput, SearchHistoryOutput,
-    SecretEntry, SecretsInput, SecretsOutput, SendInput, SendOutput, SendSessionInput,
-    SendSessionOutput, SpawnInput, SpawnOutput, StartSessionInput, StartSessionOutput, StatusInput,
-    StatusOutput, StoreSecretInput, StoreSecretOutput, WaitForInput, WaitForOutput,
+    AnswerArgs, AnswerInput, AnswerOutput, CheckAction, CheckInput, CheckOutput, ChildStatus,
+    CommandInput, EscalateArgs, EscalateInput, EscalateOutput, ForgetInput, ForgetOutput,
+    HistoryMatch, LedgerAction, LedgerInput, LedgerOutput, MemoryAction, MemoryFact, MemoryInput,
+    MemoryOutput, OverviewInput, OverviewOutput, PromoteInput, PublishInput, PublishOutput,
+    RememberInput, RememberOutput, Request, RequestRef, RequestSecretInput, RequestSecretOutcome,
+    RequestSecretOutput, ScheduleAction, ScheduleInput, ScheduleOutput, SearchHistoryInput,
+    SearchHistoryOutput, SecretEntry, SecretsInput, SecretsOutput, SendInput, SendOutput,
+    SendSessionInput, SendSessionOutput, SpawnInput, SpawnOutput, StartSessionInput,
+    StartSessionOutput, StatusInput, StatusOutput, StoreSecretInput, StoreSecretOutput,
+    WaitForInput, WaitForOutput,
 };
 
 /// One of the task tools.
@@ -77,6 +78,9 @@ pub enum Tool {
     StartSession,
     /// Promote a personal agent's helper to a visible session; a personal agent only.
     Promote,
+    /// Check a task of the person's against its acceptance criteria; every session but a
+    /// personal agent, whose work a separate session checks.
+    Check,
 }
 
 /// Which tools a session gets beyond everyone's.
@@ -92,7 +96,7 @@ pub enum Kind {
 
 impl Tool {
     /// Every tool, in `tools/list` order.
-    pub const ALL: [Tool; 21] = [
+    pub const ALL: [Tool; 22] = [
         Tool::Spawn,
         Tool::Send,
         Tool::SendSession,
@@ -114,6 +118,7 @@ impl Tool {
         Tool::SearchHistory,
         Tool::StartSession,
         Tool::Promote,
+        Tool::Check,
     ];
 
     /// The tools only a chat bot's sessions get.
@@ -134,6 +139,8 @@ impl Tool {
             kind == Kind::Bot
         } else if Tool::AGENT.contains(&self) {
             kind == Kind::PersonalAgent
+        } else if self == Tool::Check {
+            kind != Kind::PersonalAgent
         } else {
             true
         }
@@ -163,6 +170,7 @@ impl Tool {
             Tool::SearchHistory => "search_history",
             Tool::StartSession => "start_session",
             Tool::Promote => "promote",
+            Tool::Check => "check",
         }
     }
 
@@ -410,7 +418,13 @@ impl Tool {
                  it, which you leave out for one you asked. herder tells you once when what it \
                  waits for moves, and asks you each day to look at it again. `done` \
                  needs `evidence`: a `pr` (which must be merged), a `deploy`, an `answer` or \
-                 `other`. A question your person asks is a task of kind `question`: record \
+                 `other`. Give work its acceptance `criteria`, each a one-line `text` a \
+                 separate session can check, and keep the `area` a \
+                 task came with. When the work is finished, name its \
+                 evidence, set it `checking` and start a separate checker session (never one \
+                 of its `sessions`) told to `check` that task: the checker records each \
+                 criterion and moves it on, to done when all passed, back to `active` when one \
+                 failed. A task with criteria is done only once a checker passed them all. A question your person asks is a task of kind `question`: record \
                  your `answer` on it (short text and links, never a secret), then set it \
                  done. An open or active \
                  task nobody works on brings a reminder, and after three it shows as stalled. \
@@ -449,6 +463,15 @@ impl Tool {
                  children and you watch it through its ledger entry, added here. Answer its \
                  waiting question or approval first. Returns the session and its entry."
             }
+            Tool::Check => {
+                "Check a task of your person's against its acceptance criteria, only when you \
+                 were asked to check it by its id, and never one you worked on. `read` it, \
+                 check each criterion yourself (run the tests, look at the app, read the \
+                 diff), and `record` what you found as you go: `passed`, `failed`, or \
+                 `needs_person` for what only a person can judge, each with one line of \
+                 evidence. Then `record` with `finished`: all passed makes the task done, a \
+                 failure sends it back to its agent. Returns the task."
+            }
         }
     }
 
@@ -482,6 +505,7 @@ impl Tool {
             Tool::SearchHistory => tool_schema::<SearchHistoryInput>(),
             Tool::StartSession => tool_schema::<StartSessionInput>(),
             Tool::Promote => tool_schema::<PromoteInput>(),
+            Tool::Check => tool_schema::<CheckInput>(),
         }
     }
 
@@ -507,6 +531,7 @@ impl Tool {
             Tool::Memory => tool_schema::<MemoryOutput>(),
             Tool::SearchHistory => tool_schema::<SearchHistoryOutput>(),
             Tool::StartSession | Tool::Promote => tool_schema::<StartSessionOutput>(),
+            Tool::Check => tool_schema::<CheckOutput>(),
             Tool::Command => json_schema!({
                 "type": "object",
                 "properties": {
@@ -677,6 +702,8 @@ pub enum ToolCall {
     StartSession(StartSessionInput),
     /// `promote`.
     Promote(PromoteInput),
+    /// `check`.
+    Check(CheckInput),
 }
 
 impl ToolCall {
@@ -718,6 +745,7 @@ impl ToolCall {
             Tool::SearchHistory => serde_json::from_value(arguments).map(ToolCall::SearchHistory),
             Tool::StartSession => serde_json::from_value(arguments).map(ToolCall::StartSession),
             Tool::Promote => serde_json::from_value(arguments).map(ToolCall::Promote),
+            Tool::Check => serde_json::from_value(arguments).map(ToolCall::Check),
         };
         call.map_err(|error| {
             let mut message = error.to_string();
@@ -755,6 +783,7 @@ impl ToolCall {
             ToolCall::SearchHistory(_) => Tool::SearchHistory,
             ToolCall::StartSession(_) => Tool::StartSession,
             ToolCall::Promote(_) => Tool::Promote,
+            ToolCall::Check(_) => Tool::Check,
         }
     }
 }

@@ -281,6 +281,7 @@ impl Hub {
             return vec![HubMessage::Hello(HubHello {
                 summary_hashes: Default::default(),
                 artifact_publication: false,
+                task_checks: false,
                 replication_version: REPLICATION_VERSION,
                 build: "herder/0.0.0".into(),
                 acked,

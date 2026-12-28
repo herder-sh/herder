@@ -33,6 +33,8 @@ struct State {
     connection: Option<(u64, mpsc::UnboundedSender<Ask>)>,
     /// Connections attached so far, to number the next.
     attached: u64,
+    /// Whether the open connection's hub takes `record_task_check`.
+    task_checks: bool,
 }
 
 /// A command for the hub for `person`, sent on the replication connection.
@@ -83,14 +85,15 @@ impl Drop for Attached<'_> {
 }
 
 impl HubCommands {
-    /// Sends requests to a connection that just opened, in place of any earlier one, until
-    /// the returned guard drops.
-    pub(super) fn attach(&self) -> (Attached<'_>, mpsc::UnboundedReceiver<Ask>) {
+    /// Sends requests to a connection that just opened, to a hub that takes task checks or
+    /// not (`task_checks`), in place of any earlier one, until the returned guard drops.
+    pub(super) fn attach(&self, task_checks: bool) -> (Attached<'_>, mpsc::UnboundedReceiver<Ask>) {
         let (asks, received) = mpsc::unbounded_channel();
         let mut state = self.lock();
         state.attached += 1;
         let number = state.attached;
         state.connection = Some((number, asks));
+        state.task_checks = task_checks;
         drop(state);
         let attached = Attached {
             commands: self,
@@ -144,11 +147,27 @@ impl HubCommands {
         keeps: &str,
         does: &str,
     ) -> Result<T, ErrorInfo> {
-        let connection = self
-            .lock()
-            .connection
-            .as_ref()
-            .map(|(_, asks)| asks.clone());
+        let (connection, task_checks) = {
+            let state = self.lock();
+            let connection = state.connection.as_ref().map(|(_, asks)| asks.clone());
+            (connection, state.task_checks)
+        };
+        // An older hub fails the whole message on a command it doesn't know, and drops the
+        // connection.
+        if connection.is_some()
+            && !task_checks
+            && matches!(
+                &command,
+                Carried::PersonalAgent {
+                    command: PersonalAgentCommandBody::RecordTaskCheck { .. },
+                    ..
+                }
+            )
+        {
+            return Err(unavailable(
+                "this machine's hub runs a herder too old to check tasks, so update it",
+            ));
+        }
         let unreachable = || {
             unavailable(&format!(
                 "this machine cannot reach its hub now, which keeps {keeps}; try again later"
@@ -181,5 +200,49 @@ pub(crate) fn unavailable(message: &str) -> ErrorInfo {
     ErrorInfo {
         code: ErrorCode::Unsupported,
         message: message.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use herder_protocol::{LedgerEntryId, SessionId};
+
+    use super::*;
+
+    fn check() -> PersonalAgentCommandBody {
+        PersonalAgentCommandBody::RecordTaskCheck {
+            entry_id: LedgerEntryId::new("t1"),
+            session_id: SessionId::new("checker"),
+            results: Vec::new(),
+            finished: true,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_check_is_never_sent_to_a_hub_too_old_to_read_it() {
+        let commands = HubCommands::default();
+        let (_attached, mut asks) = commands.attach(false);
+        let refused = commands
+            .personal_agent(PersonId::new("p"), check())
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Unsupported);
+        assert!(refused.message.contains("too old to check tasks"));
+        assert!(asks.try_recv().is_err());
+        drop(_attached);
+
+        // A hub that takes checks gets it.
+        let (_attached, mut asks) = commands.attach(true);
+        let asking = commands.personal_agent(PersonId::new("p"), check());
+        let answering = async {
+            let ask = asks.recv().await.unwrap();
+            let Carried::PersonalAgent { command, answer } = ask.command else {
+                panic!("not a personal agent command");
+            };
+            assert_eq!(command, check());
+            answer.send(PersonalAgentOutcome::Applied).ok();
+        };
+        let (asked, ()) = tokio::join!(asking, answering);
+        assert!(asked.is_ok());
     }
 }

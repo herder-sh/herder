@@ -33,18 +33,19 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use herder_protocol::{
-    CommandBody, CommandResult, ConnectionScope, DEFAULT_TASK_TEMPLATE, ErrorCode, ErrorInfo,
-    EventBody, HostId, ItemBody, LedgerEntry, LedgerEntryId, LedgerEntrySpec, LedgerKind,
-    LedgerRef, LedgerRefRole, LedgerRefTarget, LedgerStatus, MAX_LEDGER_BYTES, MAX_LEDGER_ENTRIES,
-    PersonId, ProjectId, ProjectTaskSettings, RunFor, RunId, RunState, ScheduleRun, SessionId,
-    SessionStatus, TaskRef, TaskSection, TaskState, Tracker, TrackerTask, UserId,
+    AreaId, CommandBody, CommandResult, ConnectionScope, DEFAULT_TASK_TEMPLATE, ErrorCode,
+    ErrorInfo, EventBody, HostId, ItemBody, LedgerEntry, LedgerEntryId, LedgerEntrySpec,
+    LedgerKind, LedgerRef, LedgerRefRole, LedgerRefTarget, LedgerStatus, MAX_LEDGER_BYTES,
+    MAX_LEDGER_ENTRIES, PersonId, ProjectId, ProjectTaskSettings, RunFor, RunId, RunState,
+    ScheduleRun, SessionId, SessionStatus, TaskRef, TaskSection, TaskState, Tracker, TrackerTask,
+    UserId,
 };
 use tokio::sync::{Notify, mpsc};
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
 use super::schedules::{Schedules, TaskRunEvent};
-use super::store::{PickedTask, TaskRunSpec, TrackerLink};
+use super::store::{PickedTask, TaskRunSpec, TrackerLink, area_for};
 use super::{HubStore, blocking};
 use crate::trackers::auth::Trackers;
 
@@ -108,7 +109,12 @@ struct Finished {
 
 /// A new native task of `task`, titled `title`, made at `now`: open, `work`, with the item as
 /// the ref it completes.
-fn native_entry(task: &TaskRef, title: &str, now: herder_protocol::Timestamp) -> LedgerEntry {
+fn native_entry(
+    task: &TaskRef,
+    title: &str,
+    area: Option<AreaId>,
+    now: herder_protocol::Timestamp,
+) -> LedgerEntry {
     let goal = crate::hub::personal_agent::one_line(title);
     LedgerEntry {
         entry_id: LedgerEntryId::new(ulid::Ulid::generate().to_string()),
@@ -134,6 +140,9 @@ fn native_entry(task: &TaskRef, title: &str, now: herder_protocol::Timestamp) ->
             kind: LedgerKind::Work,
             answer: None,
             tasks: true,
+            checks: true,
+            criteria: Vec::new(),
+            area,
         },
         created_at: now,
         updated_at: now,
@@ -141,6 +150,8 @@ fn native_entry(task: &TaskRef, title: &str, now: herder_protocol::Timestamp) ->
         write_backs: Vec::new(),
         answered_at: None,
         seen_at: None,
+        checked_by: None,
+        check_failures: 0,
     }
 }
 
@@ -380,6 +391,7 @@ impl Tasks {
                             url: task.url.clone(),
                             title: task.title.clone(),
                             picked_up_at: now,
+                            place: task.place.clone(),
                         });
                     }
                     seen.insert(source.tracker_project, found);
@@ -857,6 +869,22 @@ impl Tasks {
                 self.wake.notify_one();
                 Ok(CommandResult::TaskSettings { settings })
             }
+            CommandBody::ListProjectAreas { project_id } => {
+                let areas = {
+                    let project_id = project_id.clone();
+                    self.store_call(move |store| store.project_areas(&project_id))
+                        .await?
+                };
+                Ok(CommandResult::ProjectAreas { project_id, areas })
+            }
+            CommandBody::ChangeProjectArea { project_id, change } => {
+                let changed = {
+                    let project_id = project_id.clone();
+                    self.store_call(move |store| store.change_project_area(&project_id, change))
+                        .await?
+                };
+                changed.map(|areas| CommandResult::ProjectAreas { project_id, areas })
+            }
             CommandBody::ListTrackerProjects { tracker } => {
                 let connected = self
                     .connect(tracker)
@@ -910,6 +938,7 @@ impl Tasks {
                                         entry.spec.status,
                                         LedgerStatus::Open
                                             | LedgerStatus::Active
+                                            | LedgerStatus::Checking
                                             | LedgerStatus::Blocked
                                     )
                                 },
@@ -985,9 +1014,13 @@ impl Tasks {
             let found = self
                 .store_call(move |store| {
                     let links = links(store)?;
+                    let areas = store.all_project_areas()?;
                     let mut found = Vec::new();
                     for task in listed {
                         let linked = links.get(&(tracker, task.tracker_project.clone()));
+                        let area_id = linked
+                            .and_then(|(project, _)| areas.get(project))
+                            .and_then(|areas| area_for(areas, tracker, &task.found.place));
                         let standing =
                             standing(store, tracker, &task.found.task_id, false, TaskState::New)?;
                         found.push(TrackerTask {
@@ -1008,6 +1041,7 @@ impl Tasks {
                             pr_url: standing.pr_url,
                             message: standing.message,
                             entry_id: None,
+                            area_id,
                         });
                     }
                     Ok(found)
@@ -1056,6 +1090,7 @@ impl Tasks {
                         task_id: picked.task_id,
                         url: picked.url,
                         title: picked.title,
+                        place: picked.place,
                     },
                     tracker_project_name: links
                         .get(&(tracker, picked.tracker_project.clone()))
@@ -1106,12 +1141,21 @@ impl Tasks {
             url: found.found.url.clone(),
         };
         let item = task.task_id.clone();
-        let (completed, running) = self
+        let (place, routed) = (
+            found.found.place.clone(),
+            project_id.clone().or(linked.clone()),
+        );
+        let (completed, running, area_id) = self
             .store_call(move |store| {
                 let runs = store.task_runs(tracker, &item)?;
+                let area_id = match &routed {
+                    Some(project) => area_for(&store.project_areas(project)?, tracker, &place),
+                    None => None,
+                };
                 Ok((
                     !store.completing(tracker, &item)?.is_empty(),
                     runs.first().is_some_and(|run| !run.state.is_final()),
+                    area_id,
                 ))
             })
             .await?;
@@ -1133,7 +1177,9 @@ impl Tasks {
                     format!("{name} task {} is already running", task.task_id),
                 ));
             }
-            let entry = self.native_task(&person, &task, &found.found.title).await?;
+            let entry = self
+                .native_task(&person, &task, &found.found.title, area_id.clone())
+                .await?;
             self.agents.task_started(&person, &entry).await;
             info!(tracker = tracker.as_str(), task_id = %task.task_id, entry_id = %entry.entry_id, "a task was started as a personal agent's");
             return Ok(CommandResult::Task {
@@ -1150,6 +1196,7 @@ impl Tasks {
                     pr_url: None,
                     message: None,
                     entry_id: Some(entry.entry_id),
+                    area_id,
                 },
             });
         }
@@ -1257,6 +1304,7 @@ impl Tasks {
                 pr_url: standing.pr_url,
                 message: standing.message,
                 entry_id: None,
+                area_id: None,
             },
         })
     }
@@ -1268,9 +1316,10 @@ impl Tasks {
         person: &PersonId,
         task: &TaskRef,
         title: &str,
+        area: Option<AreaId>,
     ) -> Result<LedgerEntry, ErrorInfo> {
         let now = self.schedules.now();
-        let entry = native_entry(task, title, now);
+        let entry = native_entry(task, title, area, now);
         let (user, kept) = (UserId::new(person.as_str()), entry.clone());
         let (tracker, item) = (task.tracker, task.task_id.clone());
         // Checked and kept in one call on the store, so that two Starts at once make one task.
@@ -1348,6 +1397,7 @@ fn agent_tasks(
         }
     }
     let links = links(store)?;
+    let areas = store.all_project_areas()?;
     let mut tasks = Vec::new();
     for picked in store.picked_tasks()? {
         if !on.contains(&picked.tracker) {
@@ -1362,6 +1412,9 @@ fn agent_tasks(
             TaskState::Queued,
         )?;
         let key = (picked.tracker, picked.tracker_project.clone());
+        let area_id = areas
+            .get(&picked.project_id)
+            .and_then(|areas| area_for(areas, picked.tracker, &picked.place));
         tasks.push(TrackerTask {
             task: TaskRef {
                 tracker: picked.tracker,
@@ -1381,6 +1434,7 @@ fn agent_tasks(
             pr_url: standing.pr_url,
             message: standing.message,
             entry_id: None,
+            area_id,
         });
     }
     Ok(tasks)

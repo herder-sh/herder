@@ -82,6 +82,11 @@ says what exists, why, and how it maps to foreign languages.
   hub's sessions asked for on the best machine (`place_session`), as its `placements` message
   last listed them, which an app follows to show why a request waits and to open the session
   once placed.
+  P43.5 added, compatibly, `task_stage`, `check_count` and `needs_you` (`TaskStage`,
+  `CheckCount`, `NeedsYou`): where a native task sits on the Tasks board, how many of its
+  acceptance criteria passed, and whether it needs its person and why, computed once here so
+  every app agrees (`docs/specs/agent-todos.md`, Decided in P43.5). The FFI exports them as
+  `task_stage`, `task_check_count` and `task_needs_you`.
 
 ## Shape, and how it maps to UniFFI
 

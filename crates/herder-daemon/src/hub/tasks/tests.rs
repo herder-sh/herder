@@ -89,12 +89,12 @@ fn a_native_task_is_kept_only_while_nothing_else_completes_its_item() {
         url: "https://3.basecamp.com/1/buckets/2/todos/45".into(),
     };
     let (ada, bob) = (UserId::new("ada"), UserId::new("bob"));
-    let first = native_entry(&item, "Write the release notes", Timestamp::now());
+    let first = native_entry(&item, "Write the release notes", None, Timestamp::now());
     let kept = keep_native_task(&mut store, &ada, &first, Tracker::Basecamp, "45").unwrap();
     assert_eq!(kept, None);
     // A second Start, by anyone, finds it under way in the same call that would keep it.
     for user in [&ada, &bob] {
-        let again = native_entry(&item, "Write the release notes", Timestamp::now());
+        let again = native_entry(&item, "Write the release notes", None, Timestamp::now());
         let refused = keep_native_task(&mut store, user, &again, Tracker::Basecamp, "45").unwrap();
         assert_eq!(refused, Some(ErrorCode::Conflict));
     }

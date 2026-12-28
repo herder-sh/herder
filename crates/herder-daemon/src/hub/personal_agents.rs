@@ -1315,13 +1315,21 @@ impl PersonalAgents {
 
     /// Carries `text`, `person`'s reply to their task `entry`, to their agent: as the answer
     /// to the question the task waits on, else as their prompt. Either way its prompt id
-    /// joins the task's `from`. The task as it is then.
+    /// joins the task's `from`, and its failed checks count afresh. With `send_back`, the
+    /// checking task goes back to active once the agent took the reply. The task as it is
+    /// then.
     pub(crate) async fn reply_to_task(
         &self,
         person: &PersonId,
         entry: LedgerEntry,
         text: String,
+        send_back: bool,
     ) -> Result<CommandResult, ErrorInfo> {
+        let text = if send_back {
+            format!("Sent back from checking: {text}")
+        } else {
+            text
+        };
         let away = |message: String| ErrorInfo {
             code: ErrorCode::Unavailable,
             message,
@@ -1392,8 +1400,18 @@ impl PersonalAgents {
             let Some(mut entry) = store.ledger_entry(&user, &id)? else {
                 return Ok(None);
             };
-            if reply_from(&mut entry, prompt_id) {
+            let mut changed = reply_from(&mut entry, prompt_id);
+            if send_back && entry.spec.status == LedgerStatus::Checking {
+                entry.spec.status = LedgerStatus::Active;
+                changed = true;
+            }
+            if changed {
                 store.put_ledger_entry(&user, &entry)?;
+            }
+            // Its person answered: the failed checks that brought it to them count afresh.
+            if entry.check_failures > 0 {
+                store.set_ledger_check(&user, &id, entry.checked_by.as_ref(), 0)?;
+                entry.check_failures = 0;
             }
             Ok(Some(entry))
         })
@@ -1440,6 +1458,18 @@ impl PersonalAgents {
     /// one away or being placed again.
     pub(crate) fn takes_tasks(&self, person: &PersonId) -> bool {
         self.enabled() && self.auth.role(&UserId::new(person.as_str())).is_some()
+    }
+
+    /// Tells `person`'s agent how the check of `entry` ended: done, waiting for its person,
+    /// or back to active with what failed.
+    pub(crate) async fn task_checked(&self, person: &PersonId, entry: &LedgerEntry) {
+        let Some(agent) = self.agent_of(person).0 else {
+            return;
+        };
+        let note = agent_todos::checked_note(entry, &agent.session_id);
+        if let Err(err) = self.send(person, note).await {
+            warn!(%person, "cannot tell a personal agent how a check went: {err:#}");
+        }
     }
 
     /// Tells `person`'s agent that they started `entry`, a native task. The note waits on the
@@ -2298,6 +2328,7 @@ fn seed_text(
         let status = match spec.status {
             LedgerStatus::Open => "open",
             LedgerStatus::Active => "active",
+            LedgerStatus::Checking => "checking",
             LedgerStatus::Blocked => "blocked",
             LedgerStatus::Done => "done",
             LedgerStatus::Dropped => "dropped",
@@ -2695,6 +2726,9 @@ mod tests {
                     kind: herder_protocol::LedgerKind::Work,
                     answer: None,
                     tasks: true,
+                    checks: true,
+                    criteria: Vec::new(),
+                    area: None,
                 },
                 created_at: hour_ago,
                 updated_at: hour_ago,
@@ -2702,6 +2736,8 @@ mod tests {
                 write_backs: Vec::new(),
                 answered_at: None,
                 seen_at: None,
+                checked_by: None,
+                check_failures: 0,
             };
             let user = UserId::new(who.as_str());
             assert!(store.put_ledger_entry(&user, &entry).unwrap());
@@ -2753,6 +2789,9 @@ mod tests {
                 kind: herder_protocol::LedgerKind::Work,
                 answer: None,
                 tasks: true,
+                checks: true,
+                criteria: Vec::new(),
+                area: None,
             },
             created_at: Timestamp::now(),
             updated_at: Timestamp::now(),
@@ -2760,6 +2799,8 @@ mod tests {
             write_backs: Vec::new(),
             answered_at: None,
             seen_at: None,
+            checked_by: None,
+            check_failures: 0,
         };
         let id = |n: u32| PromptId::new(format!("01J9REPLY{n:017}"));
         assert!(reply_from(&mut entry, id(1)));
@@ -2831,6 +2872,9 @@ mod tests {
                 kind: herder_protocol::LedgerKind::Work,
                 answer: None,
                 tasks: true,
+                checks: true,
+                criteria: Vec::new(),
+                area: None,
             },
             created_at: Timestamp::now(),
             updated_at: Timestamp::now(),
@@ -2838,6 +2882,8 @@ mod tests {
             write_backs: Vec::new(),
             answered_at: None,
             seen_at: None,
+            checked_by: None,
+            check_failures: 0,
         };
         let fact = PersonalFact {
             id: FactId::new("f1"),
@@ -2977,6 +3023,9 @@ mod tests {
                 kind: herder_protocol::LedgerKind::Work,
                 answer: None,
                 tasks: true,
+                checks: true,
+                criteria: Vec::new(),
+                area: None,
             },
             created_at: Timestamp::now(),
             updated_at: Timestamp::now(),
@@ -2984,6 +3033,8 @@ mod tests {
             write_backs: Vec::new(),
             answered_at: None,
             seen_at: None,
+            checked_by: None,
+            check_failures: 0,
         };
         let user = UserId::new(person.as_str());
         assert!(store.put_ledger_entry(&user, &entry).unwrap());

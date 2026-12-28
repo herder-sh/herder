@@ -283,6 +283,69 @@
         }
       ]
     },
+    "AreaId": {
+      "description": "Identifies an area of a herder project, on its hub; a ULID string, opaque.",
+      "type": "string"
+    },
+    "AreaLink": {
+      "description": "A tracker place whose items go into an area. Within a project, each place links one area\nat most.",
+      "oneOf": [
+        {
+          "description": "A Basecamp to-do list, by its id, as `list_tracker_projects` names it.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "basecamp_list"
+            },
+            "list_id": {
+              "description": "The list's id.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "list_id"
+          ]
+        },
+        {
+          "description": "A Jira component, by its name.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "jira_component"
+            },
+            "name": {
+              "description": "The component.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ]
+        },
+        {
+          "description": "A Jira label.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "jira_label"
+            },
+            "name": {
+              "description": "The label.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ]
+        }
+      ]
+    },
     "ArtifactId": {
       "description": "Identifies a web artifact across all its versions; opaque to receivers.",
       "type": "string"
@@ -3469,6 +3532,47 @@
           ]
         },
         {
+          "description": "On a hub, read a herder project's areas, archived ones included, in order; owners and\nmembers. A project never given one has none. Answered with `project_areas`. It changes\nnothing, so a resend is answered afresh. Refused with `unsupported` on a daemon that\nis not a hub.",
+          "type": "object",
+          "properties": {
+            "project_id": {
+              "description": "The herder project.",
+              "$ref": "#/$defs/ProjectId"
+            },
+            "type": {
+              "type": "string",
+              "const": "list_project_areas"
+            }
+          },
+          "required": [
+            "type",
+            "project_id"
+          ]
+        },
+        {
+          "description": "On a hub, change a herder project's areas; owners only. Archiving an area moves its\ntasks to the project's default. Answered with `project_areas`, as they are now.\nRefused with `bad_request` for an empty or too long name, archiving the default while\nanother area is not archived, making an archived area the default, or a project at\n`MAX_PROJECT_AREAS`; `conflict` for a name or a link another area of the project has;\n`not_found` for an area not in the project; and `unsupported` on a daemon that is not\na hub.",
+          "type": "object",
+          "properties": {
+            "change": {
+              "description": "The change.",
+              "$ref": "#/$defs/ProjectAreaChange"
+            },
+            "project_id": {
+              "description": "The herder project.",
+              "$ref": "#/$defs/ProjectId"
+            },
+            "type": {
+              "type": "string",
+              "const": "change_project_area"
+            }
+          },
+          "required": [
+            "type",
+            "project_id",
+            "change"
+          ]
+        },
+        {
           "description": "On a hub, create a session on the best machine: the hub picks the host, by the\nplacement rules of scheduled runs, and that host creates the session as the person\nasking and sends it `spec`'s prompt. Answered at once with `placement`: `starting` on\nthe host picked, or `waiting` with why no machine takes it; the hub's `placements`\nthen follows it to `placed`, with the session. It goes to a connected machine\nmarked 24/7 that the person is an owner or member of, or, while none of those is\nmarked, to any connected machine they are on; whatever the hub's integrations. A resend places a second session. Refused with `unsupported` on a\ndaemon that is not a hub.",
           "type": "object",
           "properties": {
@@ -4046,12 +4150,16 @@
           ]
         },
         {
-          "description": "On a hub, reply to a task of the sender's own ledger, as the sender's message to their\nagent tied to it; owners and members. It answers the agent's open question when the\ntask is blocked on one, and otherwise reaches the agent as a prompt from the sender;\neither way its prompt id joins the task's `from`. Answered with `ledger_entry`.\nRefused with `bad_request` for empty text or text that looks like a secret, `not_found`\nfor an entry not in the sender's ledger, and `unsupported` on a daemon that is not a\nhub, and on a hub that does not carry replies yet.",
+          "description": "On a hub, reply to a task of the sender's own ledger, as the sender's message to their\nagent tied to it; owners and members. It answers the agent's open question when the\ntask is blocked on one, and otherwise reaches the agent as a prompt from the sender;\neither way its prompt id joins the task's `from`. Answered with `ledger_entry`.\nRefused with `bad_request` for empty text or text that looks like a secret, `not_found`\nfor an entry not in the sender's ledger, and `unsupported` on a daemon that is not a\nhub, and on a hub that does not carry replies yet.\n\nWith `send_back`, the person sends a checking task back to active with the reply as\nwhy: its criteria are checked afresh once the agent moves it to checking again. Refused\nthen with `bad_request` for a task that is not checking. A hub older than\n`send_back` carries the reply and leaves the task checking.",
           "type": "object",
           "properties": {
             "entry_id": {
               "description": "The task.",
               "$ref": "#/$defs/LedgerEntryId"
+            },
+            "send_back": {
+              "description": "Whether it sends a checking task back to active.",
+              "type": "boolean"
             },
             "text": {
               "description": "The reply.",
@@ -4066,6 +4174,41 @@
             "type",
             "entry_id",
             "text"
+          ]
+        },
+        {
+          "description": "On a hub, a checker session's results for the criteria of a checking task of the\nperson's: carried by the checker's host only, which names the session, as\n`personal_agent_command`; a client's own is refused with `forbidden`. Each result sets\none criterion's state and evidence, and the task's `checked_by` becomes the session.\nWith `finished`, the check is over: every criterion passed makes the task done (it\nstays checking while a PR given as its evidence is not merged yet), one that failed\nsends it back to active and counts a failure, and one that needs a person leaves it\nchecking for them. Answered with `ledger_entry`. Refused with `bad_request` for a task\nthat is not checking or has no criteria, a criterion it does not have, a `pending`\nresult, a finish with a criterion still pending, or evidence that looks like a secret;\n`forbidden` for a session that is one of the task's own; `not_found` for a task not in\nthe person's ledger; and `unsupported` on a daemon that is not a hub.",
+          "type": "object",
+          "properties": {
+            "entry_id": {
+              "description": "The task.",
+              "$ref": "#/$defs/LedgerEntryId"
+            },
+            "finished": {
+              "description": "Whether its check is over.",
+              "type": "boolean"
+            },
+            "results": {
+              "description": "What it found, criterion by criterion.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/LedgerCheckResult"
+              }
+            },
+            "session_id": {
+              "description": "The checker session.",
+              "$ref": "#/$defs/SessionId"
+            },
+            "type": {
+              "type": "string",
+              "const": "record_task_check"
+            }
+          },
+          "required": [
+            "type",
+            "entry_id",
+            "session_id",
+            "results"
           ]
         },
         {
@@ -5983,6 +6126,83 @@
         "text"
       ]
     },
+    "LedgerCheckResult": {
+      "description": "A checker's result for one criterion of a task, recorded with `record_task_check`.",
+      "type": "object",
+      "properties": {
+        "evidence": {
+          "description": "What it saw, on one line.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "index": {
+          "description": "The criterion, by its place in the task's `criteria`, from 0.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "state": {
+          "description": "What the checker found: `passed`, `failed` or `needs_person`.",
+          "$ref": "#/$defs/LedgerCriterionState"
+        }
+      },
+      "required": [
+        "index",
+        "state"
+      ]
+    },
+    "LedgerCriterion": {
+      "description": "One acceptance criterion of a task: what must hold for it to be done. The agent writes\nits text; only a checker session records its state and evidence\n([`LedgerCheckResult`], with `record_task_check`).",
+      "type": "object",
+      "properties": {
+        "evidence": {
+          "description": "What the checker saw, on one line, such as \"Test streaming_keeps_spaces passed\";\nabsent before it looked.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "description": "What the checker found; `pending` when absent.",
+          "$ref": "#/$defs/LedgerCriterionState",
+          "default": "pending"
+        },
+        "text": {
+          "description": "What must hold, on one line, such as \"Words keep their spaces in streamed replies\".",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ]
+    },
+    "LedgerCriterionState": {
+      "description": "What a checker found for a [`LedgerCriterion`].",
+      "oneOf": [
+        {
+          "description": "It holds.",
+          "type": "string",
+          "const": "passed"
+        },
+        {
+          "description": "It does not hold.",
+          "type": "string",
+          "const": "failed"
+        },
+        {
+          "description": "Only a person can tell, such as how something looks or a choice of theirs.",
+          "type": "string",
+          "const": "needs_person"
+        },
+        {
+          "description": "Not checked yet; also a state newer than this build, so that one never counts as\npassed.",
+          "type": "string",
+          "const": "pending"
+        }
+      ]
+    },
     "LedgerEntryId": {
       "description": "Identifies an entry of a personal agent's ledger, on its hub; a ULID string, opaque.",
       "type": "string"
@@ -6002,6 +6222,17 @@
             }
           ]
         },
+        "area": {
+          "description": "The area of its project it belongs to.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AreaId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "blocked_on": {
           "description": "What it waits for: a session to end, the person to answer a question, a PR to move,\nor anything else. Absent when nothing blocks it.",
           "anyOf": [
@@ -6012,6 +6243,22 @@
               "type": "null"
             }
           ]
+        },
+        "checking": {
+          "description": "Set on a checking entry, whose `status` says `active` for older peers.",
+          "type": "boolean"
+        },
+        "checks": {
+          "description": "Always true from a peer that knows `criteria` and `area`. A put without it comes from\nan older peer, and leaves the hub's criteria and area as they are.",
+          "type": "boolean",
+          "default": false
+        },
+        "criteria": {
+          "description": "Its acceptance criteria, each with what a checker found.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LedgerCriterion"
+          }
         },
         "decisions": {
           "description": "Decisions made along the way, oldest first.",
@@ -6271,7 +6518,7 @@
       ]
     },
     "LedgerStatus": {
-      "description": "Where a piece of work in the ledger, a to-do, stands.\n\nOlder peers know every status but [`LedgerStatus::Open`], and fail on a status they do not\nknow, so an open entry goes on the wire as `active` with `open` set: an older host or app\nreads it as active, and one it writes back is active.",
+      "description": "Where a piece of work in the ledger, a to-do, stands.\n\nOlder peers know every status but [`LedgerStatus::Open`] and [`LedgerStatus::Checking`],\nand fail on a status they do not know, so an open entry goes on the wire as `active` with\n`open` set, and a checking one as `active` with `checking` set: an older host or app reads\neither as active, and one it writes back is active.",
       "oneOf": [
         {
           "description": "Created, not worked on yet.",
@@ -6282,6 +6529,11 @@
           "description": "Being worked on.",
           "type": "string",
           "const": "active"
+        },
+        {
+          "description": "The work is finished and a separate checker session is checking it against its\n[`criteria`](LedgerEntrySpec::criteria). Only the checker's results move it on: to\ndone when every criterion passed, back to active when one failed.",
+          "type": "string",
+          "const": "checking"
         },
         {
           "description": "Waiting: on its person's decision, a machine, or other work.",
@@ -6989,6 +7241,157 @@
           "description": "Closed without merging.",
           "type": "string",
           "const": "closed"
+        }
+      ]
+    },
+    "ProjectAreaChange": {
+      "description": "A change to a project's areas, with `change_project_area`.",
+      "oneOf": [
+        {
+          "description": "Add an area at the end; the project's first is its default.",
+          "type": "object",
+          "properties": {
+            "change": {
+              "type": "string",
+              "const": "add"
+            },
+            "name": {
+              "description": "Its name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "change",
+            "name"
+          ]
+        },
+        {
+          "description": "Rename an area.",
+          "type": "object",
+          "properties": {
+            "area_id": {
+              "description": "The area.",
+              "$ref": "#/$defs/AreaId"
+            },
+            "change": {
+              "type": "string",
+              "const": "rename"
+            },
+            "name": {
+              "description": "Its new name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "change",
+            "area_id",
+            "name"
+          ]
+        },
+        {
+          "description": "Move an area to `position` in the project's order, from 0; past the end is last.",
+          "type": "object",
+          "properties": {
+            "area_id": {
+              "description": "The area.",
+              "$ref": "#/$defs/AreaId"
+            },
+            "change": {
+              "type": "string",
+              "const": "move"
+            },
+            "position": {
+              "description": "Where it goes.",
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "change",
+            "area_id",
+            "position"
+          ]
+        },
+        {
+          "description": "Archive an area: its tasks move to the default. The default is archived only as the\nlast area not archived, and its tasks are then in none.",
+          "type": "object",
+          "properties": {
+            "area_id": {
+              "description": "The area.",
+              "$ref": "#/$defs/AreaId"
+            },
+            "change": {
+              "type": "string",
+              "const": "archive"
+            }
+          },
+          "required": [
+            "change",
+            "area_id"
+          ]
+        },
+        {
+          "description": "Restore an archived area; it becomes the default when no other area is.",
+          "type": "object",
+          "properties": {
+            "area_id": {
+              "description": "The area.",
+              "$ref": "#/$defs/AreaId"
+            },
+            "change": {
+              "type": "string",
+              "const": "restore"
+            }
+          },
+          "required": [
+            "change",
+            "area_id"
+          ]
+        },
+        {
+          "description": "Make an area that is not archived the project's default.",
+          "type": "object",
+          "properties": {
+            "area_id": {
+              "description": "The area.",
+              "$ref": "#/$defs/AreaId"
+            },
+            "change": {
+              "type": "string",
+              "const": "set_default"
+            }
+          },
+          "required": [
+            "change",
+            "area_id"
+          ]
+        },
+        {
+          "description": "Replace an area's links.",
+          "type": "object",
+          "properties": {
+            "area_id": {
+              "description": "The area.",
+              "$ref": "#/$defs/AreaId"
+            },
+            "change": {
+              "type": "string",
+              "const": "set_links"
+            },
+            "links": {
+              "description": "Every link of it.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/AreaLink"
+              }
+            }
+          },
+          "required": [
+            "change",
+            "area_id",
+            "links"
+          ]
         }
       ]
     },

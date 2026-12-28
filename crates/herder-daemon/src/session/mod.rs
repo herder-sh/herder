@@ -1344,6 +1344,8 @@ impl SessionManager {
             | CommandBody::ListTrackerProjects { .. }
             | CommandBody::GetTaskSettings { .. }
             | CommandBody::SetTaskSettings { .. }
+            | CommandBody::ListProjectAreas { .. }
+            | CommandBody::ChangeProjectArea { .. }
             | CommandBody::ListTasks
             | CommandBody::StartTask { .. } => {
                 return Err(error(
@@ -1361,6 +1363,7 @@ impl SessionManager {
             | CommandBody::DeleteLedgerEntry { .. }
             | CommandBody::MarkTaskSeen { .. }
             | CommandBody::ReplyToTask { .. }
+            | CommandBody::RecordTaskCheck { .. }
             | CommandBody::GetPersonalMemory
             | CommandBody::SetPersonalFact { .. }
             | CommandBody::DeletePersonalFact { .. } => {
