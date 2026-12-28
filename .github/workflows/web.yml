@@ -11,8 +11,10 @@ name: web
 # not verify fails the deploy, and the app stays as it was. A build made for herder.sh/app/,
 # before the move, would load its files from /app/, so it is not deployed either.
 #
-# Cloudflare Pages takes per-file headers from _headers, written here: index.html, which names
-# the hashed files, is fetched fresh, and those files are cached for good. The
+# Cloudflare Pages takes per-file headers from _headers, written here: the scripts, the WASM
+# and the styles, whose names carry content hashes, are cached for good; everything else,
+# index.html which names them first, and any path the single-page fallback answers with it,
+# is fetched fresh. The
 # Content-Security-Policy stays the <meta> tag scripts/csp.py writes, which holds the hash of
 # trunk's loader script; frame-ancestors, which a <meta> policy can't set, is a header.
 #
@@ -73,13 +75,16 @@ jobs:
             X-Frame-Options: DENY
             X-Content-Type-Options: nosniff
             Referrer-Policy: no-referrer
+            Cache-Control: no-cache
+          /*.js
+            ! Cache-Control
             Cache-Control: public, max-age=31536000, immutable
-          /
+          /*.wasm
             ! Cache-Control
-            Cache-Control: no-cache
-          /index.html
+            Cache-Control: public, max-age=31536000, immutable
+          /*.css
             ! Cache-Control
-            Cache-Control: no-cache
+            Cache-Control: public, max-age=31536000, immutable
           EOF
           echo "deploy=true" >> "$GITHUB_OUTPUT"
           echo "serving the web app of $tag at app.herder.sh"

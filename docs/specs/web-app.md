@@ -73,7 +73,12 @@ neither the hub nor anything in between sees inside or gains new authority.
   verifies a passkey signed on `https://herder.sh` (the apps) or `https://app.herder.sh`
   (the web app), and on no other subdomain (`auth/passkeys.rs`).
 - Browsers that signed in at `herder.sh/app/` must sign in again: IndexedDB is per origin.
-  `herder.sh/app/` redirects to `app.herder.sh`, keeping the link's query and fragment.
+  `herder.sh/app/` serves the old build until the first release built for `app.herder.sh` is
+  out (`pages.yml`). From then on it deletes the profile the app kept on `herder.sh`, whose
+  device keys no page there should hold, and redirects to `app.herder.sh`, keeping the link's
+  query and fragment.
+- A machine on a release from before the move admits only `https://herder.sh`, so the app at
+  `app.herder.sh` can't reach it until it is updated. No shim keeps the old origin.
 - Cloudflare Pages serves real headers (`_headers`, written by `web.yml`): `frame-ancestors
   'none'`, `nosniff` and no referrer for every file, `index.html` fetched fresh and the
   hashed files cached for good. The Content-Security-Policy stays a `<meta>` tag

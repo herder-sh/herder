@@ -12,8 +12,8 @@ name: pages
 # version's packages. For a release that went out without them, they come from the packages run
 # dispatched on its tag, while GitHub keeps that run's artifacts (90 days).
 #
-# The web app is not served here but at app.herder.sh, its own origin (web.yml); /app/ only
-# redirects there.
+# The web app is served at app.herder.sh, its own origin (web.yml). /app/ serves the latest
+# release's build only while that build is still made for /app/, and otherwise leads there.
 #
 # With pkgs-run, the repos come from that tag's release or packages run instead: release.yml
 # dispatches it as soon as the packages' install checks pass, before the Mac app is built and
@@ -87,22 +87,46 @@ jobs:
           else
             echo "::warning::$TAG has no appcast.xml, so the Mac app sees no update"
           fi
-      # Needs only a checkout, the token, the tag and where to unpack, so another workflow can
-      # take the step as it is.
-      # The web app moved to its own origin, app.herder.sh (web.yml). An old link or bookmark
-      # lands there, with the link's query and fragment.
-      - name: Redirect /app/ to app.herder.sh
+      # The web app moved to its own origin, app.herder.sh (web.yml). Until the latest release
+      # has a build for it, /app/ keeps serving that release's build for /app/, as before. From
+      # then on, /app/ deletes the profile the app kept here (its device keys, in IndexedDB,
+      # which no page of herder.sh should hold) and goes on to app.herder.sh, with the link's
+      # query and fragment.
+      - name: Add the web app, or the way to app.herder.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          OUT: _site/app
         run: |
-          mkdir -p _site/app
-          cat > _site/app/index.html <<'EOF'
+          mkdir -p "$OUT"
+          file=$(scripts/release-asset.py asset "$TAG" "herder-web-${TAG#v}.tar.gz" "$RUNNER_TEMP/web")
+          if [ -n "$file" ]; then
+            tar -xzf "$file" -C "$RUNNER_TEMP/web"
+            if grep -q '"/app/' "$RUNNER_TEMP/web/index.html"; then
+              tar -xzf "$file" -C "$OUT"
+              grep -q 'http-equiv="Content-Security-Policy"' "$OUT/index.html"
+              echo "serving the web app of $TAG at /app/ until a release is built for app.herder.sh"
+              exit 0
+            fi
+          fi
+          cat > "$OUT/index.html" <<'EOF'
           <!doctype html>
           <meta charset="utf-8">
           <meta name="robots" content="noindex">
-          <meta http-equiv="refresh" content="0; url=https://app.herder.sh/">
           <title>herder moved to app.herder.sh</title>
-          <script>location.replace("https://app.herder.sh/" + location.search + location.hash)</script>
+          <script>
+            const go = () => location.replace("https://app.herder.sh/" + location.search + location.hash);
+            try {
+              const deleting = indexedDB.deleteDatabase("herder");
+              deleting.onsuccess = deleting.onerror = deleting.onblocked = go;
+              setTimeout(go, 3000);
+            } catch (_) {
+              go();
+            }
+          </script>
           <p>herder's web app is now at <a href="https://app.herder.sh/">app.herder.sh</a>.</p>
           EOF
+          echo "/app/ leads to app.herder.sh"
       - name: Add the package repos
         env:
           GH_TOKEN: ${{ github.token }}

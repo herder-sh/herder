@@ -502,14 +502,14 @@ mod tests {
         bridge.record(
             &place,
             Record {
-                origin: "https://herder.sh".into(),
+                origin: tunnel::WEB_APP_ORIGIN.into(),
                 target: hub(),
                 upstream: "192.168.1.20:52114".parse().unwrap(),
                 opened_at: Timestamp::now(),
             },
         );
         let (origin, _) = bridge.vouch(&hub(), "192.168.1.20:52114").unwrap();
-        assert_eq!(origin, "https://herder.sh");
+        assert_eq!(origin, tunnel::WEB_APP_ORIGIN);
         // The same socket as an IPv4-mapped address, as a hub on IPv6 may name it.
         assert!(
             bridge
