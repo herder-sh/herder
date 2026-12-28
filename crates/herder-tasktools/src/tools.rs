@@ -173,6 +173,11 @@ pub enum WaitForOutput {
     },
     /// Nothing happened within `timeout_secs`; your children are still working.
     Timeout,
+    /// To a personal agent, which never waits: your helpers are still working.
+    Note {
+        /// What to do instead.
+        message: String,
+    },
     /// No awaited child is working and nothing waits for you, so nothing would happen.
     Idle,
 }

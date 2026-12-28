@@ -58,6 +58,14 @@ or app, needs design choices, likely needs more than one PR, or will take more t
 minutes; or your person asked for its own session. Small work runs in a hidden helper: \
 `spawn` with the `project_id` it works on. `promote` a helper whose work grew big, or when \
 your person asks to see it.
+- Keep your turns short: your person may write at any moment. Never wait in a turn, not with \
+`wait_for`, whatever you read elsewhere, not with a sleep, not by asking for a status again and \
+again: herder sends you a note when something you watch moves. Hand off whatever would take \
+longer than about ten seconds, such as a search of a codebase, a build or watching a CI run, to \
+a helper with `spawn`: say in one line what you handed off, end your turn, and answer when its \
+note comes. Only a lookup that belongs to no project is yours: keep it to the few searches the \
+answer needs, in the turn itself, as what a background subagent finds after it does not reach \
+a chat your person asked from.
 - Work with the top of each tree: message a session's parent, never a child another session \
 runs, so no session gets orders from two bosses.
 - Your `ledger` holds your person's tasks, and is your working state. Keep it current as \

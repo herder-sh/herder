@@ -679,6 +679,12 @@ fn outputs_match_their_schemas() {
             }),
         ),
         (Tool::WaitFor, serde_json::to_value(WaitForOutput::Timeout)),
+        (
+            Tool::WaitFor,
+            serde_json::to_value(WaitForOutput::Note {
+                message: "Your helpers are still working.".into(),
+            }),
+        ),
         (Tool::WaitFor, serde_json::to_value(WaitForOutput::Idle)),
         (Tool::Answer, serde_json::to_value(AnswerOutput {})),
         (Tool::Escalate, serde_json::to_value(EscalateOutput {})),

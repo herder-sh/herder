@@ -230,7 +230,9 @@ impl Tool {
                  pull request it opened merged is archived by the time you get its report, with \
                  `status` `archived`; otherwise it stays `idle`. A child whose turn failed or \
                  was interrupted, or that waits on a question or approval, is never archived \
-                 automatically."
+                 automatically. A personal agent never blocks here, as its person may write: it \
+                 gets what waits already, or `note` at once, and herder sends it a note when a \
+                 helper needs it."
             }
             Tool::Answer => {
                 "Answer a question or approval request that a child put to you, unblocking it. \

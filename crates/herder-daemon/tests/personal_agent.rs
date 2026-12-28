@@ -3187,6 +3187,60 @@ async fn a_turn_that_fails_over_still_answers_its_message() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_agent_never_waits_for_its_helpers() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &[]).await;
+    let alice = hub.person("alice");
+    let mac = Daemon::start(&tmp.path().join("mac"), "mac", &[], hub.host_config("mac")).await;
+    hub.agents(true).await;
+    let agent = mac.agent(&alice).await;
+    let wait = json!({ "timeout_secs": 600 });
+
+    // A working helper holds up the agent's turn, and so its chat, not at all.
+    let mut tools = mac.connect(&agent);
+    let spawn =
+        |prompt: &str| json!({ "project_id": project(), "task": "Checks", "prompt": prompt });
+    tools.ok("spawn", spawn("Hang.")).await;
+    let told = tokio::time::timeout(TIMEOUT, tools.ok("wait_for", wait.clone()))
+        .await
+        .expect("the agent waits for its helper");
+    assert_eq!(told["kind"], "note", "{told}");
+    assert!(
+        told["message"]
+            .as_str()
+            .unwrap()
+            .contains("sends you a note"),
+        "{told}"
+    );
+
+    // What waits already comes at once.
+    let asking = tools.ok("spawn", spawn("Ask.")).await;
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    let event = loop {
+        let event = tools.ok("wait_for", wait.clone()).await;
+        if event["kind"] != "note" {
+            break event;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "{event}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(event["kind"], "request", "{event}");
+    assert_eq!(event["child"], asking["child"], "{event}");
+
+    // Any other session waits as long as it asked to.
+    let parent = mac.create(&alice).await;
+    write(&mac, &alice, &parent, "Plan.").await;
+    finished(&mac, &parent, 1).await;
+    let mut tools = mac.connect(&parent);
+    let hang = json!({ "task": "Checks", "prompt": "Hang." });
+    tools.ok("spawn", hang).await;
+    let asked = tokio::time::Instant::now();
+    let event = tools.ok("wait_for", json!({ "timeout_secs": 1 })).await;
+    assert_eq!(event["kind"], "timeout", "{event}");
+    assert!(asked.elapsed() >= Duration::from_secs(1));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_person_removed_from_the_hub_gets_no_more_reminders() {
     let tmp = tempfile::tempdir().unwrap();
     let hub = Hub::start(&tmp.path().join("hub"), &["bob"]).await;

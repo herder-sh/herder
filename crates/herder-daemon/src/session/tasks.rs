@@ -202,6 +202,9 @@ impl Tasks {
                     return WaitForOutput::Idle;
                 }
             }
+            if timeout.is_zero() {
+                return WaitForOutput::Timeout;
+            }
             tokio::select! {
                 () = tokio::time::sleep_until(deadline) => return WaitForOutput::Timeout,
                 changed = changed.changed() => {
@@ -236,6 +239,11 @@ impl State {
         }
     }
 }
+
+/// What a personal agent is told instead of waiting for its helpers.
+const NO_WAITING: &str = "Your helpers are still working. You never wait for them, so that your \
+    person can reach you: herder sends you a note when one finishes a turn, asks something or \
+    fails. End your turn now unless you have something else to do.";
 
 /// The task tools, run by the session manager.
 pub(crate) struct TaskTools {
@@ -978,12 +986,24 @@ impl SessionManager {
         if let Some(child) = &input.child {
             self.child_anywhere(&caller, child).await?;
         }
-        let timeout = Duration::from_secs(input.timeout_secs.into());
-        Ok(self
-            .inner
-            .tasks
-            .wait(&caller, input.child.as_ref(), timeout)
-            .await)
+        let session = self.inner.journal.session(caller.clone()).await;
+        let session = session.map_err(|err| tool_internal(format!("{err:#}")))?;
+        // A personal agent's helpers reach it through the hub's notes, so it keeps its chat
+        // free for its person meanwhile.
+        let agent = session.is_some_and(|session| session.personal_agent.is_some());
+        let timeout = match agent {
+            true => Duration::ZERO,
+            false => Duration::from_secs(input.timeout_secs.into()),
+        };
+        let tasks = &self.inner.tasks;
+        Ok(
+            match tasks.wait(&caller, input.child.as_ref(), timeout).await {
+                WaitForOutput::Timeout if agent => WaitForOutput::Note {
+                    message: NO_WAITING.to_owned(),
+                },
+                output => output,
+            },
+        )
     }
 
     async fn answer(

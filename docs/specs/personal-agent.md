@@ -750,6 +750,20 @@ P39.24.
 
 No contract changes: the apps have `list_ledger`, `send_prompt` and `answer_question`.
 
+### Decided in #1553
+
+- **The agent never waits in a turn.** `wait_for` from a personal agent answers at once: with
+  the report or request that waits already, `idle`, or `note`, which says that herder sends a
+  note when a helper needs it (P39.6). Elsewhere it waits as before. In sessions with children
+  a message's wait was mostly spent inside `wait_for`: 18,640 of 39,291 s.
+- **What takes long is handed off.** The rules tell the agent to give anything over about ten
+  seconds to a helper and to end its turn. A lookup without a project it does itself, as a helper
+  needs a project. The answer after a background subagent of its CLI comes in a turn that no
+  message or note started, so it would reach no Slack or Telegram thread and no push. The wording
+  is advice; what guarantees that a message gets through is #1552.
+- *Rejected:* refusing `wait_for` to agents, as a report that waits already is worth having at
+  once; and a shorter limit, which only has the agent call it again.
+
 ## Contract changes
 
 | Contract | Change |
