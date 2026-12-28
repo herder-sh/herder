@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use herder_agent_line::{Agent, Ask, Seen};
 use herder_client_core::{AgentView, ConnectionState, Machine};
 use herder_protocol::{
     ApprovalId, BotId, HostId, ItemBody, ProjectId, QuestionId, SessionHead, SessionId,
@@ -197,9 +198,6 @@ pub struct View {
     /// a project each, by name; or one untitled.
     pub days: Vec<(String, Vec<Task>)>,
     pub archived: Vec<Task>,
-    /// The person's personal agent, pinned at the top of the Board and the chats; its helpers
-    /// are its children, which no list shows.
-    pub agent: Option<Task>,
 }
 
 /// The listed sessions, without the copies a hub keeps of a machine this device is paired
@@ -563,15 +561,10 @@ impl<'a> Lists<'a> {
                     .iter()
                     .any(|text| text.to_lowercase().contains(&query))
         });
-        let agent = agent.filter(|agent| {
-            matches!(section, Section::Board | Section::Chats)
-                && (query.is_empty() || matches(agent, &query))
-        });
         View {
             requests,
             days,
             archived,
-            agent,
         }
     }
 
@@ -587,6 +580,62 @@ impl<'a> Lists<'a> {
             })
             .max_by(|(_, a), (_, b)| a.session_id.cmp(&b.session_id))?;
         Some(self.task(machine, head))
+    }
+
+    /// What the agent's line tells of `agent`: its own requests and its helpers' that wait
+    /// for the person, and what of it they have not `seen`.
+    pub fn agent_facts(&self, agent: &Task, seen: Option<&Seen>) -> Agent {
+        let own = self.sessions.get(&agent.key);
+        let mut helpers = Vec::new();
+        let mut approval = self.approval_waits(&agent.key);
+        let mut under: Vec<&Task> = agent.children.iter().collect();
+        while let Some(helper) = under.pop() {
+            helpers.extend(self.asks(&helper.key));
+            approval |= self.approval_waits(&helper.key);
+            under.extend(&helper.children);
+        }
+        Agent {
+            status: agent.status,
+            questions: self.asks(&agent.key),
+            helper_questions: helpers,
+            approval,
+            news: own
+                .zip(seen)
+                .and_then(|(session, seen)| seen.news(&session.turns)),
+            working: own.is_some_and(|session| session.turns.working()),
+        }
+    }
+
+    fn approval_waits(&self, key: &SessionKey) -> bool {
+        let session = self.sessions.get(key);
+        session.is_some_and(|session| session.approvals.iter().any(|a| a.to_user()))
+    }
+
+    /// The questions of a session that wait for the person.
+    fn asks(&self, key: &SessionKey) -> Vec<Ask> {
+        let questions = self.sessions.get(key).map(|session| &session.questions);
+        questions
+            .into_iter()
+            .flatten()
+            .filter(|question| question.to_user())
+            .map(|question| Ask {
+                host_id: key.host_id.clone(),
+                session_id: key.session_id.clone(),
+                question_id: question.id.clone(),
+                text: question.text.clone(),
+                choices: question.choices.clone(),
+                multi_select: question.multi_select,
+                since: question.since,
+            })
+            .collect()
+    }
+
+    /// The title the lists give a session, while it is listed.
+    pub fn title_of(&self, wanted: &SessionKey) -> Option<String> {
+        let (_, head) = self
+            .heads()
+            .find(|(machine, head)| key(machine, head) == *wanted)?;
+        Some(self.title(head, self.sessions.get(wanted)))
     }
 
     /// The bots' conversations of `section` a search finds, a section a bot named by `name`,
@@ -643,7 +692,6 @@ impl<'a> Lists<'a> {
             requests: Vec::new(),
             days,
             archived,
-            agent: None,
         }
     }
 

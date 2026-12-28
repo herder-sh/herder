@@ -622,10 +622,19 @@ mod tests {
     #[test]
     fn the_first_line_reads_without_its_marks() {
         for (markdown, line) in [
-            ("Plain snake_case <tag> text.", "Plain snake_case <tag> text."),
-            ("\n\n## The **fix** is `merged`\n\nMore", "The fix is merged"),
+            (
+                "Plain snake_case <tag> text.",
+                "Plain snake_case <tag> text.",
+            ),
+            (
+                "\n\n## The **fix** is `merged`\n\nMore",
+                "The fix is merged",
+            ),
             ("One line\nand another", "One line"),
-            ("- [PR 12](https://example.com) is in\n- next", "PR 12 is in"),
+            (
+                "- [PR 12](https://example.com) is in\n- next",
+                "PR 12 is in",
+            ),
             ("```\ncargo test\nmore\n```", "cargo test"),
             ("", ""),
         ] {

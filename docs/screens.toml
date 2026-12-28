@@ -70,9 +70,9 @@ web = "crates/herder-web/src/board.rs:TaskRow"
 
 [[screen]]
 id = "personal-agent-row"
-name = "The personal agent's row, pinned at the top of the Board and the chats"
+name = "The personal agent's line at the foot of every page, which opens its chat; still a row pinned above the lists where a column's todo says so"
 apple = "PersonalAgentRow"
-linux = "linux/src/personal_agent.rs:row"
+linux = "linux/src/agent_line.rs:AgentLine"
 web = "crates/herder-web/src/lists_view.rs:PersonalAgentRow"
 
 [[screen]]
