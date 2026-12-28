@@ -264,13 +264,20 @@ impl Drop for Process {
     }
 }
 
-/// A free port on localhost, so a host comes back on the same address after a restart.
+/// A free port on localhost, so a host comes back on the same address after a restart. It is
+/// below those a system gives to outgoing connections and to port 0 (from 32768 on Linux, 49152
+/// on macOS), where another process could take it before the host listens.
 fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    static TAKEN: AtomicU64 = AtomicU64::new(0);
+    // Processes that run the drill at once start apart.
+    let first = u64::from(std::process::id()) * 16;
+    (0..10_000)
+        .map(|_| {
+            let next = first + TAKEN.fetch_add(1, Ordering::Relaxed);
+            u16::try_from(20_000 + next % 10_000).unwrap()
+        })
+        .find(|port| TcpListener::bind(("127.0.0.1", *port)).is_ok())
+        .expect("a free port")
 }
 
 /// Admission by the turn limit only, whatever the CI host's cores and load.
@@ -657,6 +664,13 @@ const A_TURNS: [&str; 3] = [
 ];
 const A_LAST: &str = "src/lib.rs=pub fn run() { half written\nhang";
 const B_TURN: &str = "src/lib.rs=pub fn run() { println!(\"recovered\") }";
+
+#[test]
+fn the_drills_ports_are_its_own() {
+    let ports = [free_port(), free_port(), free_port()];
+    assert!(ports.iter().all(|port| *port < 32_768), "{ports:?}");
+    assert!(ports[0] != ports[1] && ports[1] != ports[2], "{ports:?}");
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_dead_hosts_session_is_forked_on_another_host_from_the_hub() {
