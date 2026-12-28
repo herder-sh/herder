@@ -896,6 +896,11 @@ private struct FollowsEnd: ViewModifier {
         case .moved(let drift):
             log.kept(drift: drift, key: key)
             scroll(toOffset: state.offsetY + drift)
+        case .outOfLayout(let id) where !latest.blocks[window.range(in: latest.blocks)].contains { $0.id == id }:
+            // Gone for good, with the turn it was in folded: the place is where the view is now.
+            // Kept to, every check after looked for it, and no more rows came in above.
+            place.hold(state.visible)
+            extendWindow(state, readerMoves: readerMoves)
         case .outOfLayout(let id):
             log.kept(drift: nil, key: key)
             proxy.scrollTo(id, anchor: .top)
@@ -942,6 +947,9 @@ private struct FollowsEnd: ViewModifier {
                 growsAbove = false
                 checkPlaceSoon()
             }
+        } else if !readerMoves, range.count > TranscriptWindow.most, state.endOffset - state.offsetY > 10 * screen {
+            latest.extended = state
+            window.trimEnd()
         } else if range.upperBound < blocks.count, state.endOffset - state.offsetY < (range.count < TranscriptWindow.most ? 5 : 1) * screen {
             latest.extended = state
             window.extendDown(in: blocks)
