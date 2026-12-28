@@ -2189,6 +2189,7 @@ async fn an_agent_run_waiting_from_before_the_upgrade_is_held_and_start_replaces
                 url: "https://3.basecamp.com/11".into(),
                 title: "Fix the login redirect".into(),
                 picked_up_at: now,
+                place: Default::default(),
             })
             .unwrap();
         store
