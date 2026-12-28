@@ -8,7 +8,7 @@ struct TranscriptWindow: Equatable {
     /// How many blocks come in at a time.
     static let page = 30
     /// The most blocks kept as the reader goes up.
-    static let most = 300
+    static let most = 600
 
     /// The first block laid out; `nil` for the session's last ones, as they come.
     private var first: String?
