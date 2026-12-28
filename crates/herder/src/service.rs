@@ -67,7 +67,9 @@ fn ask_own(data_dir: &Path, wait: Duration) -> Result<Response> {
         let left = deadline.saturating_duration_since(Instant::now());
         match control::request_within(data_dir, &Request::Own, left) {
             Ok(response) => return Ok(response),
-            Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(250)),
+            Err(_) if Instant::now() < deadline => std::thread::sleep(
+                Duration::from_millis(250).min(deadline.saturating_duration_since(Instant::now())),
+            ),
             // Asking again only opens another claim window, so that is the one advice.
             Err(err) if err.is::<control::NoAnswer>() => bail!(
                 "the service did not answer within {} s: this machine may be busy; run `herder \

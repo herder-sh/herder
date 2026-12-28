@@ -153,10 +153,14 @@ impl LocalHub {
             let left = deadline.saturating_duration_since(Instant::now());
             match control::request_within(&self.dir, request, left) {
                 Ok(answer) => return Ok(answer),
-                Err(_) if Instant::now() < deadline => std::thread::sleep(RETRY),
+                Err(_) if Instant::now() < deadline => {
+                    std::thread::sleep(
+                        RETRY.min(deadline.saturating_duration_since(Instant::now())),
+                    );
+                }
                 Err(err) => {
                     let log = self.services.log_hint(&self.service());
-                    // It took the request: it started, and asking again is safe.
+                    // It took the request, so it started: it is busy, not down.
                     if err.is::<control::NoAnswer>() {
                         bail!(
                             "the hub did not answer within {} s: this machine may be busy; \
