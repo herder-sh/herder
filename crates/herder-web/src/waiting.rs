@@ -28,6 +28,9 @@ pub enum Waiting {
         address: Option<String>,
         route: LoginRoute,
         started_at: Timestamp,
+        /// The waiting device's certificate fingerprint, which approving names so that no
+        /// other device is approved in its place; `None` from a machine that doesn't tell.
+        device: Option<String>,
     },
     /// The machine's herder is from before it tells.
     Untold,
@@ -46,12 +49,14 @@ impl Waiting {
                 address,
                 route,
                 started_at,
+                device,
                 ..
             }) => Ok(Self::Known {
                 client,
                 address,
                 route,
                 started_at,
+                device,
             }),
             Ok(_) => Err(local("The machine answered something else.")),
             Err(Error::Rejected { info })
@@ -68,6 +73,14 @@ impl Waiting {
         }
     }
 
+    /// The device the machine said waits, for approving to name.
+    pub fn device(&self) -> Option<String> {
+        match self {
+            Self::Known { device, .. } => device.clone(),
+            Self::Untold => None,
+        }
+    }
+
     /// The facts to show, each with its name; none from a machine that tells nothing.
     pub fn facts(&self, now: Timestamp, tz: &TimeZone) -> Vec<(&'static str, String)> {
         let Self::Known {
@@ -75,6 +88,7 @@ impl Waiting {
             address,
             route,
             started_at,
+            ..
         } = self
         else {
             return Vec::new();
@@ -315,6 +329,22 @@ mod tests {
             started(at("12:00:00"), at("12:00:20"), &TimeZone::UTC),
             "12:00 (just now)"
         );
+    }
+
+    #[test]
+    fn approving_names_the_device_the_machine_said_waits() {
+        let told = Waiting::read(Ok(CommandResult::WaitingLogin {
+            client: "herder-web".into(),
+            address: None,
+            route: LoginRoute::Direct,
+            started_at: at("12:00:00"),
+            device: Some("ab".repeat(32)),
+            peer: Some("192.0.2.4:51234".into()),
+        }))
+        .unwrap();
+        assert_eq!(told.device(), Some("ab".repeat(32)));
+        assert_eq!(login("x", None, LoginRoute::Direct).device(), None);
+        assert_eq!(Waiting::Untold.device(), None);
     }
 
     #[test]

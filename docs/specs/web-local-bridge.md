@@ -353,6 +353,10 @@ never give such a link a more trusting sheet.
    `approve_login` with the link's code.
 4. If it isn't, or the app can't tell, the sheet is the ordinary one, unchanged.
 
+The Linux app has no approval sheet yet: `approve` and `approve-link` are still
+`linux = { todo = "P26.51" }` in `docs/screens.toml`. One-tap comes to Linux with that sheet,
+which makes the same check.
+
 The TUI has no link handler, so its approval still takes the typed code, and then shows the
 same line when the check passes. The web app can't receive a `herder://` link, and has no way
 to ask a daemon on its computer about its bridge, so its own approval sheet (`approve.rs`)
@@ -470,7 +474,7 @@ elsewhere can't borrow a local record.
 | T6 | A compromised daemon on the browser's computer | Read or change the traffic | It can't, because the TLS is end to end. It can drop or delay traffic and see metadata, like any network on the path. |
 | T7 | Anyone | Use the bridge as an open proxy | It dials only the linked hub or itself, at addresses it holds. Nothing in the request is dialed. |
 | T8 | Anyone local | Exhaust the daemon or the hub | Each bridge allows at most 16 streams to the hub, and 8 unauthenticated streams to this daemon behind a gate of their own. An upgrade request gets 5 s and 8 KiB, and frames are at most 256 KiB. **Residual:** each computer with a bridge can still take up to 16 of the hub's 64 unauthenticated passes (open question 5). |
-| T10 | Anyone who gets a person to open a `herder://login` link for a login of theirs | Get the "through herder on this computer" sheet | It shows only if the hub's `peer` for that code is the upstream socket of a bridge stream this computer's daemon is carrying right now, to the link's `fp`. The device's own word plays no part, and no record outlives its stream, so a login made elsewhere never qualifies. A login run through the bridge by a local process (T4) does, and it's labelled for what it is: "on this computer", the origin it *says*, and the code to compare. The approver's passkey is still required (see [One-tap sign-in](#one-tap-sign-in-from-the-herder-app-on-the-same-computer)). |
+| T10 | Anyone who gets a person to open a `herder://login` link for a login of theirs | Get the "through herder on this computer" sheet | It shows only if the hub's `peer` for that code is the upstream socket of a bridge stream this computer's daemon is carrying right now, to the link's `fp`. The device's own word plays no part, and no record outlives its stream, so a login made elsewhere never qualifies. A login run through the bridge by a local process (T4) does, and it's labelled for what it is: "on this computer", the origin it *says*, and the code to compare. The approver's passkey is still required (see [One-tap sign-in](#one-tap-sign-in-from-the-herder-app-on-the-same-computer)). **Residual:** the daemon vouches for its socket's local `ip:port`. A host on a network whose addresses overlap this computer's, connecting to the hub from that same address and port while the bridge stream is open, would match too. It would have to guess the ephemeral port within the stream's lifetime. |
 | T9 | `app.herder.sh`, if compromised | Abuse the loopback grant | That's already a full compromise of the web app, which holds device keys in IndexedDB. **New:** the loopback grant covers every service on the computer's loopback, not only herder's bridge. Since 2026-12-28 the app has its own origin, apart from the marketing site at `herder.sh` ([web-app.md](web-app.md)), and the bridge admits only `https://app.herder.sh`. |
 
 The brief missed four things:
