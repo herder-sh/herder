@@ -5,8 +5,8 @@
 //! A browser keeps its own shortcuts (new tab, reload, the tab by number, the address bar), and
 //! a page can't take most of them. So the web app's keys are single keys, as many web apps'
 //! are, which act while no text field has the focus: `N` for a new session, `?` for the cheat
-//! sheet, `1`–`4` for the pages. A key the browser owns ([`browser_owns`]) is refused when
-//! rebinding. The keys bound are kept in the browser's `localStorage`, as JSON by the Mac's
+//! sheet, `1`–`4` for the pages, `J` for your agent's chat. A key the browser owns
+//! ([`browser_owns`]) is refused when rebinding. The keys bound are kept in the browser's `localStorage`, as JSON by the Mac's
 //! names, an empty key for one cleared.
 
 use std::collections::HashMap;
@@ -23,6 +23,7 @@ pub enum Shortcut {
     Machines,
     Integrations,
     Skills,
+    Agent,
 }
 
 /// The groups the settings and the cheat sheet show them in, in this order.
@@ -50,7 +51,7 @@ impl Group {
 }
 
 impl Shortcut {
-    pub const ALL: [Shortcut; 8] = [
+    pub const ALL: [Shortcut; 9] = [
         Shortcut::NewSession,
         Shortcut::Reconnect,
         Shortcut::CheatSheet,
@@ -59,6 +60,7 @@ impl Shortcut {
         Shortcut::Machines,
         Shortcut::Integrations,
         Shortcut::Skills,
+        Shortcut::Agent,
     ];
 
     pub fn group(self) -> Group {
@@ -66,7 +68,8 @@ impl Shortcut {
             Shortcut::NewSession
             | Shortcut::Reconnect
             | Shortcut::CheatSheet
-            | Shortcut::Settings => Group::General,
+            | Shortcut::Settings
+            | Shortcut::Agent => Group::General,
             Shortcut::Board | Shortcut::Machines | Shortcut::Integrations | Shortcut::Skills => {
                 Group::Go
             }
@@ -83,6 +86,7 @@ impl Shortcut {
             Shortcut::Machines => "Machines",
             Shortcut::Integrations => "Integrations",
             Shortcut::Skills => "Skills",
+            Shortcut::Agent => "Chat with your agent",
         }
     }
 
@@ -97,6 +101,7 @@ impl Shortcut {
             Shortcut::Machines => "machines",
             Shortcut::Integrations => "integrations",
             Shortcut::Skills => "skills",
+            Shortcut::Agent => "agentChat",
         }
     }
 
@@ -111,6 +116,7 @@ impl Shortcut {
             Shortcut::Machines => "2",
             Shortcut::Integrations => "3",
             Shortcut::Skills => "4",
+            Shortcut::Agent => "J",
         };
         Key::plain(key)
     }

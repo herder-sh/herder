@@ -6,7 +6,7 @@
 //! on wasm32; natively the crate is what a person pastes ([`paste`]), the fleet's rows and the
 //! Board ([`fleet`]), the window's lists ([`lists`]), a machine's page ([`machine`]), the Hub
 //! and a hub's page ([`hub`]), its scheduled jobs ([`jobs`]), providers and accounts
-//! ([`accounts`]), a
+//! ([`accounts`]), what the personal agent's line is told ([`agent_line`]), a
 //! session's transcript as folded from its events ([`session`]), the agent's Markdown
 //! ([`markdown`]), what starting a session picks ([`starting`]), the terminal emulator
 //! ([`term`]), integrations and bots ([`integrations`]), skills ([`skills`]), keyboard
@@ -33,6 +33,7 @@ const fn shown(url: &'static str) -> &'static str {
 
 pub mod accounts;
 pub mod activity;
+pub mod agent_line;
 pub mod bots;
 pub mod fleet;
 pub mod hub;
@@ -56,6 +57,8 @@ pub mod waiting;
 
 #[cfg(target_arch = "wasm32")]
 mod activity_view;
+#[cfg(target_arch = "wasm32")]
+mod agent_view;
 #[cfg(target_arch = "wasm32")]
 mod app;
 #[cfg(target_arch = "wasm32")]

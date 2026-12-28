@@ -73,7 +73,7 @@ id = "personal-agent-row"
 name = "The personal agent's line at the foot of every page, which opens its chat; still a row pinned above the lists where a column's todo says so"
 apple = "PersonalAgentRow"
 linux = "linux/src/agent_line.rs:AgentLine"
-web = "crates/herder-web/src/lists_view.rs:PersonalAgentRow"
+web = "crates/herder-web/src/agent_view.rs:AgentLine"
 
 [[screen]]
 id = "request-card"

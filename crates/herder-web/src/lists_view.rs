@@ -1,24 +1,15 @@
-//! The window's lists as the Mac's draw them: a list's sort menu, its sections of tasks with
-//! the person's own agent pinned on top, a project's tasks and Chats, the line that says open
+//! The window's lists as the Mac's draw them: a list's sort menu, its sections of tasks, a
+//! project's tasks and Chats, the line that says open
 //! work waits on an offline machine, and the demo's band.
 
-use herder_protocol::{CommandBody, CommandResult, Timestamp};
+use herder_protocol::Timestamp;
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use wasm_bindgen::JsValue;
 
 use crate::app::Ctx;
 use crate::board::TaskRow;
-use crate::fleet::{self, SessionRow};
 use crate::lists::{self, Listed, Sort};
 use crate::session_view::Opened;
-
-/// The person's agent as its hub names it, and why none runs when none does.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct AgentInfo {
-    pub name: String,
-    pub waiting: Option<String>,
-}
 
 /// Where the Board's sort is kept in this browser, and a project's list's and Chats'.
 pub const BOARD_SORT: &str = "herder.boardSort";
@@ -138,29 +129,14 @@ pub fn SortMenu(sort: RwSignal<Sort>, choices: [Sort; 3]) -> impl IntoView {
     }
 }
 
-/// A list's tasks: the person's agent pinned on top, then each section under its heading.
+/// A list's tasks: each section under its heading.
 /// `empty` says why there is nothing.
 #[component]
-pub fn Tasks(
-    listed: Memo<Listed>,
-    agent: Signal<Option<AgentInfo>>,
-    open: Callback<Opened>,
-    empty: &'static str,
-) -> impl IntoView {
-    let pinned = move || {
-        let info = agent.get()?;
-        let row = listed.with(|listed| listed.agent.clone());
-        (row.is_some() || info.waiting.is_some()).then(|| {
-            view! { <PersonalAgentRow info=info row=row.map(|(row, _)| row) open=open /> }
-        })
-    };
+pub fn Tasks(listed: Memo<Listed>, open: Callback<Opened>, empty: &'static str) -> impl IntoView {
     let sections = move || {
         let listed = listed.get();
         if listed.sections.is_empty() {
-            let shown = listed.agent.is_some() && agent.with(Option::is_some);
-            return (!shown)
-                .then(|| view! { <p class="empty">{empty}</p> })
-                .into_any();
+            return view! { <p class="empty">{empty}</p> }.into_any();
         }
         listed
             .sections
@@ -190,19 +166,17 @@ pub fn Tasks(
     };
     view! {
         <div class="task-list">
-            {pinned}
             {sections}
         </div>
     }
 }
 
-/// A project's tasks, or the chats: its sort, then its tasks; a chat pins the person's agent.
+/// A project's tasks, or the chats: its sort, then its tasks.
 // screen: project-sessions
 #[component]
 pub fn ProjectSessions(
     listed: Memo<Listed>,
     sort: RwSignal<Sort>,
-    agent: Signal<Option<AgentInfo>>,
     open: Callback<Opened>,
     chats: bool,
 ) -> impl IntoView {
@@ -215,110 +189,8 @@ pub fn ProjectSessions(
         <div class="list-tools">
             <SortMenu sort=sort choices=Sort::SESSIONS />
         </div>
-        <Tasks listed=listed agent=agent open=open empty=empty />
+        <Tasks listed=listed open=open empty=empty />
     }
-}
-
-/// The agent's mark, wherever it is named: a filled round letter in the accent, where an
-/// ordinary session has an outlined state.
-#[component]
-pub fn AgentMark(#[prop(into)] name: Signal<String>) -> impl IntoView {
-    let letter = move || {
-        let first = name.with(|name| name.trim().chars().next());
-        first.map_or_else(|| "A".to_owned(), |first| first.to_uppercase().collect())
-    };
-    view! { <span class="agent-mark" aria-hidden="true">{letter}</span> }
-}
-
-/// The person's agent, pinned at the top of the Board and the chats: its name, and what it is
-/// about, or why none runs. It opens the agent's session when one runs.
-// screen: personal-agent-row
-#[component]
-pub fn PersonalAgentRow(
-    info: AgentInfo,
-    row: Option<SessionRow>,
-    open: Callback<Opened>,
-) -> impl IntoView {
-    let line = lists::agent_line(row.as_ref(), info.waiting.as_deref());
-    let attention = row.is_none();
-    let opened = row.as_ref().map(|row| Opened {
-        via: row.via.clone(),
-        session_id: herder_protocol::SessionId::new(row.id.clone()),
-    });
-    // Only what its person should see to: that it works on its own is not news.
-    let state = row
-        .as_ref()
-        .map(|row| {
-            (
-                fleet::status_class(row.status),
-                fleet::status_text(row.status),
-            )
-        })
-        .filter(|(class, _)| matches!(*class, "needs-you" | "failed"));
-    view! {
-        <ul class="sessions card personal-agent" data-session=row.map(|row| row.id)>
-            <li class="session">
-                <button
-                    class="task-row"
-                    data-action="personal-agent"
-                    title=info.name.clone()
-                    disabled=opened.is_none()
-                    on:click=move |_| {
-                        if let Some(opened) = opened.clone() {
-                            open.run(opened);
-                        }
-                    }
-                >
-                    <span class="agent-corner">
-                        <AgentMark name=info.name.clone() />
-                        {state.map(|(class, text)| view! {
-                            <span class=format!("glyph {class}") role="img" aria-label=text title=text></span>
-                        })}
-                    </span>
-                    <span class="task-text">
-                        <span class="agent-top">
-                            <span class="session-title">{info.name.clone()}</span>
-                            <span class="agent-tag secondary-text">"Your agent"</span>
-                        </span>
-                        <span class="task-line secondary-text" class:attention=attention>{line}</span>
-                    </span>
-                </button>
-            </li>
-        </ul>
-    }
-}
-
-/// Asks the hub the person's agent lives on for its name and why none runs, whenever that hub
-/// or the agent's session changes, or its title, as on a rename; `None` with no such hub.
-pub fn follow_agent(
-    ctx: &Ctx,
-    agent_session: Memo<Option<(String, String)>>,
-) -> RwSignal<Option<AgentInfo>> {
-    let info = RwSignal::new(None::<AgentInfo>);
-    let machines = ctx.machines;
-    let hub = Memo::new(move |_| {
-        machines.with(|machines| lists::agent_hub(machines).map(|hub| hub.host_id.clone()))
-    });
-    let client = ctx.client.clone();
-    Effect::new(move |_| {
-        let _ = agent_session.get();
-        let Some(hub) = hub.get() else {
-            info.set(None);
-            return;
-        };
-        let client = client.clone();
-        spawn_local(async move {
-            if let Ok(CommandResult::PersonalAgent { agent }) =
-                client.send(hub, CommandBody::GetPersonalAgent).await
-            {
-                info.set(agent.enabled.then_some(AgentInfo {
-                    name: agent.name,
-                    waiting: agent.waiting,
-                }));
-            }
-        });
-    });
-    info
 }
 
 /// The one thing the sidebar says about the machines: that open work waits on one that is

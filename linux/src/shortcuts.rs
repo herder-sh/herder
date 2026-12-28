@@ -78,7 +78,7 @@ impl Shortcut {
             Shortcut::Reconnect => "Reconnect",
             Shortcut::CheatSheet => "Keyboard shortcuts",
             Shortcut::Sidebar => "Collapse or expand the sidebar",
-            Shortcut::Agent => "Your agent’s chat",
+            Shortcut::Agent => "Chat with your agent",
             Shortcut::Board => "Sessions",
             Shortcut::Chats => "Chats",
             Shortcut::Hub => "Hub",

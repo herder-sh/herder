@@ -253,8 +253,17 @@ button.link {
 /* Shell: sidebar beside the content */
 
 .shell {
+  position: relative;
   display: flex;
+  flex-direction: column;
   height: 100%;
+}
+
+/* What the personal agent's line is at the foot of. */
+.panes {
+  flex: 1;
+  min-height: 0;
+  display: flex;
 }
 
 .sidebar {

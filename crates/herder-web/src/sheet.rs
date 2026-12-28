@@ -28,6 +28,8 @@ pub fn Sheet(
                 on:click=|ev| ev.stop_propagation()
                 on:keydown=move |ev| {
                     if ev.key() == "Escape" {
+                        // It closes nothing more than this, as the agent's chat under it.
+                        ev.prevent_default();
                         close.run(());
                     }
                 }

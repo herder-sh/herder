@@ -22,13 +22,13 @@ use herder_protocol::{
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
+use crate::agent_view::{AgentMark, MyAgent};
 use crate::app::Ctx;
 use crate::artifacts::{ArtifactCard, ArtifactViewer};
-use crate::composer::{Attached, Composer, ModelPicker};
+use crate::composer::{Composer, ModelPicker};
 use crate::fetch::Attachments;
 use crate::fleet;
 use crate::inspector::{AgentPage, Inspector, SubAgentCard, Tab};
-use crate::lists_view::{AgentInfo, AgentMark};
 use crate::markdown;
 use crate::passage_view::PassageComment;
 use crate::secrets::{SecretRequestCard, SecretStoreAsk};
@@ -52,6 +52,14 @@ const WINDOW: usize = 150;
 pub struct Opened {
     pub via: HostId,
     pub session_id: SessionId,
+}
+
+/// A session view in the personal agent's chat: the page behind the chat, which the next
+/// message tells the agent of, and what takes it off.
+#[derive(Clone, Copy)]
+pub struct InChat {
+    pub about: Signal<Option<String>>,
+    pub about_off: Callback<()>,
 }
 
 /// What the header and the composer's controls show.
@@ -91,6 +99,8 @@ impl Default for Head {
 #[derive(Clone, Copy)]
 pub(crate) struct Live {
     pub session: StoredValue<Session>,
+    /// What finds its transcript in the page, which may have the agent's chat beside it.
+    scroller: StoredValue<String>,
     /// How many entries there are.
     pub len: RwSignal<usize>,
     /// The first entry the transcript shows.
@@ -164,6 +174,11 @@ impl Live {
         Signal::derive(move || head.with(|head| (head.provider.clone(), head.account_id.clone())))
     }
 
+    /// Its transcript in the page.
+    pub fn scroller(&self) -> String {
+        self.scroller.get_value()
+    }
+
     /// Shows the entry `at`: widens the window to it, stops following the end, and scrolls it
     /// into view once it is drawn.
     pub fn reveal(&self, at: usize) {
@@ -171,9 +186,10 @@ impl Live {
             self.start.set(at);
         }
         self.following.set(false);
+        let scroller = self.scroller();
         request_animation_frame(move || {
             let found = document()
-                .query_selector(&format!(".transcript [data-entry=\"{at}\"]"))
+                .query_selector(&format!("{scroller} [data-entry=\"{at}\"]"))
                 .ok()
                 .flatten();
             if let Some(el) = found {
@@ -302,9 +318,13 @@ struct Tool {
 }
 
 impl Live {
-    fn new() -> Self {
+    /// `in_chat`, the one in the agent's chat: a narrow window may hold its session hidden too.
+    fn new(session_id: &SessionId, in_chat: bool) -> Self {
+        let within = if in_chat { ".agent-chat" } else { "main" };
+        let view = format!("{within} .session-view[data-session=\"{session_id}\"]");
         Self {
             session: StoredValue::new(Session::default()),
+            scroller: StoredValue::new(format!("{view} .transcript")),
             len: RwSignal::new(0),
             start: RwSignal::new(0),
             streaming: RwSignal::new(Vec::new()),
@@ -459,17 +479,20 @@ fn set_if_changed<T: PartialEq + Send + Sync + 'static>(signal: RwSignal<T>, val
 pub fn SessionView(
     ctx: Ctx,
     opened: Opened,
-    /// What the person's hub says of their agent.
-    agent: Signal<Option<AgentInfo>>,
+    /// The person's agent, which this may be.
+    agent: MyAgent,
     back: Callback<()>,
     open: Callback<Opened>,
+    /// Set in the agent's chat, which has a header of its own.
+    #[prop(optional)]
+    chat: Option<InChat>,
 ) -> impl IntoView {
-    let live = Live::new();
+    let live = Live::new(&opened.session_id, chat.is_some());
     let ui = Ui::new();
     let failed = RwSignal::new(None::<String>);
     let client = ctx.client.clone();
     let Opened { via, session_id } = opened.clone();
-    let _ = client.show_sessions(via.clone(), vec![session_id.clone()]);
+    ctx.session_shows(&opened, true);
     let (abort, registration) = AbortHandle::new_pair();
     let watched = client.clone();
     let (host, id) = (via.clone(), session_id.clone());
@@ -488,10 +511,10 @@ pub fn SessionView(
         )
         .map(drop),
     );
-    let hidden = (client.clone(), via.clone());
+    let hidden = (ctx.clone(), opened.clone());
     on_cleanup(move || {
         abort.abort();
-        let _ = hidden.0.show_sessions(hidden.1, Vec::new());
+        hidden.0.session_shows(&hidden.1, false);
     });
 
     // Sends `command` to the session's machine, showing what went wrong.
@@ -589,7 +612,9 @@ pub fn SessionView(
     view! {
         <div class="session-view" class:with-inspector=side class:terminal-open=shows_terminal data-session=session_id.to_string()>
             <div class="session-main">
-                <SessionHeader here=here listed=listed agent=agent back=back owner=owner terminal=terminal />
+                {chat.is_none().then(|| view! {
+                    <SessionHeader here=here listed=listed agent=agent back=back owner=owner terminal=terminal />
+                })}
                 <ActsFor here=here />
                 <FindBar here=here />
                 {move || failed.get().map(|why| view! { <p class="error session-error">{why}</p> })}
@@ -613,6 +638,8 @@ pub fn SessionView(
                         error=error
                         send=send
                         comment=commented
+                        agent=agent
+                        chat=chat
                     />
                 </div>
             </div>
@@ -633,7 +660,7 @@ pub fn SessionView(
 fn SessionHeader(
     here: Here,
     listed: Memo<Option<String>>,
-    agent: Signal<Option<AgentInfo>>,
+    agent: MyAgent,
     back: Callback<()>,
     owner: Memo<bool>,
     terminal: RwSignal<bool>,
@@ -647,12 +674,7 @@ fn SessionHeader(
         let of = own.with(|own| own.as_ref().and_then(|own| own.personal_agent.clone()));
         of.is_some() && of == person.get()
     });
-    let agent_name = move || {
-        is_agent
-            .get()
-            .then(|| agent.with(|agent| agent.as_ref().map(|agent| agent.name.clone())))
-            .flatten()
-    };
+    let agent_name = move || is_agent.get().then(|| agent.name.get()).flatten();
     let title = Signal::derive(move || {
         agent_name().or_else(|| listed.get()).unwrap_or_else(|| {
             head.with(|head| {
@@ -1260,8 +1282,15 @@ fn SessionComposer(
     error: RwSignal<Option<String>>,
     send: Callback<CommandBody>,
     comment: RwSignal<Option<String>>,
+    agent: MyAgent,
+    chat: Option<InChat>,
 ) -> impl IntoView {
-    let text = RwSignal::new(String::new());
+    // The agent's unsent prompt is one, in its chat and in full.
+    let (text, images) = if untrack(|| agent.is(&opened)) {
+        (agent.text, agent.images)
+    } else {
+        (RwSignal::new(String::new()), RwSignal::new(Vec::new()))
+    };
     // A passage commented on goes at the top of what the person is writing.
     Effect::new(move |_| {
         if let Some(quoted) = comment.get() {
@@ -1275,7 +1304,6 @@ fn SessionComposer(
             });
         }
     });
-    let images = RwSignal::new(Vec::<Attached>::new());
     let sending = RwSignal::new(false);
     let session_id = opened.session_id.clone();
     let question = move || live.questions.with(|questions| questions.first().cloned());
@@ -1291,6 +1319,11 @@ fn SessionComposer(
             })
         })
     };
+    // The page behind the chat, but not in an answer.
+    let about = Memo::new(move |_| {
+        let chat = chat.filter(|_| live.questions.with(Vec::is_empty))?;
+        chat.about.get()
+    });
     let client = ctx.client.clone();
     let via = opened.via.clone();
     let submit = {
@@ -1310,7 +1343,10 @@ fn SessionComposer(
                 },
                 _ => CommandBody::SendPrompt {
                     session_id: session_id.clone(),
-                    text: prompt.clone(),
+                    text: match about.get_untracked() {
+                        Some(page) => herder_agent_line::with_page(&prompt, &page),
+                        None => prompt.clone(),
+                    },
                     images: attached.iter().map(|a| a.image.clone()).collect(),
                     files: Vec::new(),
                 },
@@ -1323,12 +1359,18 @@ fn SessionComposer(
             let (client, via) = (client.clone(), via.clone());
             spawn_local(async move {
                 if let Err(err) = client.send(via, command).await {
-                    // Nothing went: the prompt comes back, with why.
-                    text.set(prompt);
-                    images.set(attached);
-                    error.set(Some(err.to_string()));
+                    // Nothing went: the prompt comes back, with why, before what was written
+                    // since. The view may be gone, while the agent's prompt stays.
+                    let _ = text.try_update(|text| {
+                        *text = match text.is_empty() {
+                            true => prompt,
+                            false => format!("{prompt}\n\n{text}"),
+                        };
+                    });
+                    let _ = images.try_update(|images| drop(images.splice(..0, attached)));
+                    let _ = error.try_set(Some(err.to_string()));
                 }
-                sending.set(false);
+                let _ = sending.try_set(false);
             });
         })
     };
@@ -1341,11 +1383,17 @@ fn SessionComposer(
         })
     };
     let read_only = move || live.head.with(|head| head.status == SessionStatus::Moved);
+    let own = {
+        let opened = opened.clone();
+        Memo::new(move |_| agent.is(&opened))
+    };
     let placeholder = Signal::derive(move || {
         if read_only() {
             "This session moved to another machine.".to_owned()
         } else if question().is_some() {
             "Answer, or send a message".to_owned()
+        } else if own.get() && !working.get() {
+            herder_agent_line::placeholder(&agent.name.get().unwrap_or_default())
         } else {
             "Message".to_owned()
         }
@@ -1391,6 +1439,20 @@ fn SessionComposer(
         });
     });
     view! {
+        {move || about.get().zip(chat).map(|(page, chat)| view! {
+            <p class="agent-about">
+                <span class="agent-about-page">{herder_agent_line::about(&page)}</span>
+                <button
+                    class="chip-remove"
+                    title="Remove"
+                    aria-label="Do not tell your agent which page is open"
+                    data-action="agent-about-off"
+                    on:click=move |_| chat.about_off.run(())
+                >
+                    "×"
+                </button>
+            </p>
+        })}
         <Composer
             text=text
             images=images
