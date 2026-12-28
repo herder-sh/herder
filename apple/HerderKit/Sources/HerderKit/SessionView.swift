@@ -725,6 +725,10 @@ private struct FollowsEnd: ViewModifier {
     @Environment(\.observeTranscriptScroll) private var observeTranscriptScroll
     /// The reader is scrolling: nothing moves the view under their hand.
     @State private var scrolling = false
+    /// Rows of the session are on their way in above the reader's. The view then keeps its
+    /// distance from the end, so the scroll view itself keeps the place: set back afterwards,
+    /// a flick under way lost what it had moved meanwhile.
+    @State private var growsAbove = false
     /// The view moves, by the reader's hand or a scroll of its own (to the top, from the
     /// status bar): its place is where it goes. Not observed.
     @State private var moving = Moving()
@@ -908,19 +912,25 @@ private struct FollowsEnd: ViewModifier {
 
     /// Up the transcript, lays out more rows before the reader comes to the last of them: five
     /// screens ahead while the view is still, more than a flick goes. While it moves, rows above
-    /// only when it is about to run out of them, as keeping the reader's place then holds it up.
+    /// only when it is about to run out of them, as laying them out holds it up.
     ///
     /// Only where the reader's place is kept, and once for a geometry: asked again before the
     /// rows it added had moved the view down, it added more, and one scroll up went all the way
     /// to the start.
     private func extendWindow(_ state: TranscriptScrollState, readerMoves: Bool) {
-        guard latest.extended != state else { return }
+        guard latest.extended != state, !growsAbove else { return }
         let blocks = latest.blocks
         let screen = state.container.height
         let range = window.range(in: blocks)
         if range.lowerBound > 0, state.offsetY < (readerMoves ? 0.25 : 5) * screen {
             latest.extended = state
+            growsAbove = true
             window.extendUp(in: blocks)
+            // Once they are laid out, in this turn of the run loop.
+            onMainRunLoop(after: 0.1) {
+                growsAbove = false
+                checkPlaceSoon()
+            }
         } else if range.upperBound < blocks.count, state.endOffset - state.offsetY < (range.count < TranscriptWindow.most ? 5 : 1) * screen {
             latest.extended = state
             window.extendDown(in: blocks)
@@ -957,7 +967,7 @@ private struct FollowsEnd: ViewModifier {
             .defaultScrollAnchor(.bottom, for: .alignment)
             // Anchored at the bottom, growth anywhere pushes what is read up; unanchored, the
             // view keeps its offset, and `TranscriptPlace` the reader's rows.
-            .defaultScrollAnchor(follows ? .bottom : nil, for: .sizeChanges)
+            .defaultScrollAnchor(follows || growsAbove ? .bottom : nil, for: .sizeChanges)
             .onScrollTargetVisibilityChange(idType: String.self, threshold: 0.01) { ids in
                 let ids = ids.filter { $0 != TranscriptEnd.id }
                 top.id = ids.first
@@ -1047,7 +1057,7 @@ private struct FollowsEnd: ViewModifier {
                 log.blocks(from: old, to: new, key: key)
             }
             .onChange(of: blocks[window.range(in: blocks)].first?.id) { old, _ in
-                if old != nil { place.cameAbove = true }
+                if old != nil && !growsAbove { place.cameAbove = true }
             }
             // The history came in, and the line that said it loads went from above the rows.
             .onChange(of: blocks.first?.id) { old, _ in
