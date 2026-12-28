@@ -844,14 +844,15 @@ private struct FollowsEnd: ViewModifier {
     private func checkPlace() {
         guard let state = latest.state else { return }
         let readerMoves = scrolling || moving.now || handJustMoved || wheeled
-        extendWindow(state, readerMoves: readerMoves)
         guard !follows, !readerMoves || place.cameAbove else {
             place.hold(state.visible)
+            if !follows { extendWindow(state, readerMoves: true) }
             return
         }
         switch place.place(in: state.visible) {
         case .kept:
             place.hold(state.visible)
+            extendWindow(state, readerMoves: readerMoves)
         case .moved(let drift):
             log.kept(drift: drift, key: key)
             position.scrollTo(y: state.offsetY + drift)
@@ -864,14 +865,20 @@ private struct FollowsEnd: ViewModifier {
     /// Up the transcript, lays out more rows before the reader comes to the last of them: three
     /// screens ahead while the view is still. While it moves, rows above only within a screen,
     /// as keeping the reader's place then stops a flick.
+    ///
+    /// Only where the reader's place is kept, and once for a geometry: asked again before the
+    /// rows it added had moved the view down, it added more, and one scroll up went all the way
+    /// to the start.
     private func extendWindow(_ state: TranscriptScrollState, readerMoves: Bool) {
-        guard !follows else { return }
+        guard latest.extended != state else { return }
         let blocks = latest.blocks
         let screen = state.container.height
         let range = window.range(in: blocks)
         if range.lowerBound > 0, state.offsetY < (readerMoves ? 1 : 3) * screen {
+            latest.extended = state
             window.extendUp(in: blocks)
         } else if range.upperBound < blocks.count, state.endOffset - state.offsetY < 3 * screen {
+            latest.extended = state
             window.extendDown(in: blocks)
         }
     }
@@ -1047,6 +1054,8 @@ private struct FollowsEnd: ViewModifier {
     var seen: String?
     /// The session's blocks as last drawn, for what runs after a layout.
     var blocks: [TranscriptBlock] = []
+    /// The geometry more blocks were last laid out for.
+    var extended: TranscriptScrollState?
 }
 
 /// The transcript's last row: its bottom margin, under the last block by the stack's spacing.
