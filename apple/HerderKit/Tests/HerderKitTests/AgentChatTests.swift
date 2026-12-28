@@ -67,24 +67,6 @@ enum AgentScript {
         }
     }
 
-    /// What was said has its own turn's reply: not an older one's to the same words, nor what the
-    /// agent said meanwhile to somebody else.
-    @Test func theAnswerIsToWhatWasAsked() {
-        var script = Script()
-        var model = script.model([Chat.created] + Chat.turn("t1", [Chat.asks("t1", "How is it going?")], [Chat.says("t1", "Slowly.")]))
-        #expect(model.times(asked: "How is it going?") == 1)
-        #expect(model.answer(to: "How is it going?") == "Slowly.")
-        func then(_ bodies: [EventBody]) { model.apply(SessionUpdate(events: bodies.map { script.event($0) }, streaming: [])) }
-        then(Chat.turn("t2", [Chat.asks("t2", "And the other?")], [Chat.says("t2", "Merged.")]))
-        #expect(model.answer(to: "How is it going?") == "Slowly.")
-        then(Chat.turn("t3", [Chat.asks("t3", "How is it going?")], Chat.runs("t3") + [Chat.says("t3", "Nearly done.")], ends: false))
-        #expect(model.times(asked: "How is it going?") == 2)
-        #expect(model.answer(to: "How is it going?") == nil)
-        then([.turnCompleted(turnId: "t3", usage: nil), .sessionStatusChanged(status: .idle, retryAt: nil)])
-        #expect(model.answer(to: "How is it going?") == "Nearly done.")
-        #expect(model.answer(to: "Never asked") == nil)
-    }
-
     @Test func aQuietExchangeNeverShows() {
         var script = Script()
         var model = script.model([Chat.created] + Chat.turn("t1", [Chat.asks("t1", "Fix the login page.")],

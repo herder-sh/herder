@@ -8,7 +8,6 @@ public struct AgentActivityState: Codable, Hashable, Sendable {
         case listening
         /// The recording has ended; something is still on its way.
         case working
-        case answer
         /// Nothing more comes.
         case ended
         case failed
@@ -22,7 +21,7 @@ public struct AgentActivityState: Codable, Hashable, Sendable {
 
     public var kind: Kind
     public var title: String
-    /// What was said so far, or the agent's answer.
+    /// What was said so far. Nothing of the agent's chat ever shows.
     public var text: String?
     public var hint: String?
     public var action: Action?
@@ -33,11 +32,9 @@ public struct AgentActivityState: Codable, Hashable, Sendable {
     public init(_ kind: Kind, _ title: String, text: String? = nil, hint: String? = nil, action: Action? = nil) {
         self.kind = kind
         self.title = title
-        // The latest words said, but the start of an answer.
+        // The latest words said.
         self.text = text.flatMap { text in
-            guard !text.isEmpty else { return nil }
-            guard text.count > Self.longest else { return text }
-            return kind == .answer ? text.prefix(Self.longest) + "…" : "…" + text.suffix(Self.longest)
+            text.isEmpty ? nil : text.count > Self.longest ? "…" + text.suffix(Self.longest) : text
         }
         self.hint = hint
         self.action = action

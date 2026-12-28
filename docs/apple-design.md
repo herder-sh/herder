@@ -810,7 +810,7 @@ The words and rules are in `docs/specs/personal-agent.md` ("Without opening herd
   app, launched in the background, where `AgentControl` runs an `AgentVoice` of its own.
 - `AgentActivity` is the package both link: the state the app sends, and the view that shows it.
 - The view is the agent's letter (28 pt), a headline with a symbol at its right end, up to three
-  lines of words (four of an answer), a hint, and one button, on black at 75%.
+  lines of the words said, a hint, and one button, on black at 75%.
 - Screenshots: `agent-activity-*.png` (HerderKit's tests, every state). The Lock Screen, the
   Dynamic Island, the Action button and recording while locked need a real iPhone.
 

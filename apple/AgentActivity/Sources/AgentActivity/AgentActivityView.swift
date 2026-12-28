@@ -27,9 +27,9 @@ public struct AgentActivityView<Buttons: View>: View {
                 if let text = state.text {
                     Text(text)
                         .font(.subheadline)
-                        .lineLimit(state.kind == .answer ? 4 : 3)
+                        .lineLimit(3)
                         // The latest words, once they are more than fit.
-                        .truncationMode(state.kind == .answer ? .tail : .head)
+                        .truncationMode(.head)
                         .foregroundStyle(.white.opacity(0.9))
                         // Hidden where the system hides what is private.
                         .privacySensitive()
@@ -78,7 +78,6 @@ public struct AgentActivitySymbol: View {
         let (symbol, colour, label): (String, Color, String) = switch kind {
         case .listening: ("mic.fill", .red, "Listening")
         case .working: ("ellipsis", .white.opacity(0.6), "Working")
-        case .answer: ("text.bubble.fill", .white, "Answered")
         case .ended: ("checkmark", .white.opacity(0.6), "Done")
         case .failed: ("exclamationmark.triangle.fill", .orange, "Needs a look")
         }

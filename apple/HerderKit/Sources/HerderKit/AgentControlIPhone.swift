@@ -3,10 +3,9 @@ import ActivityKit
 import AgentActivity
 import AVFoundation
 import UIKit
-import UserNotifications
 
-/// The iPhone, as `AgentControl` uses it: its audio session, the Live Activity, the setting for
-/// notification previews, and the time iOS gives herder in the background.
+/// The iPhone, as `AgentControl` uses it: its audio session, the Live Activity, and the time
+/// iOS gives herder in the background.
 @MainActor
 final class IPhone: AgentControlPhone {
     /// ActivityKit's: herder has an `Activity` of its own.
@@ -25,7 +24,7 @@ final class IPhone: AgentControlPhone {
     /// A state that has not changed for longer than this was left behind by a herder that ended:
     /// no recording lasts longer, nor iOS's time after it.
     private nonisolated static let stale: TimeInterval = SpeechEnd.longest + 30
-    /// How long the last state stays on the Lock Screen: time to read an answer.
+    /// How long the last state stays on the Lock Screen: time to read it.
     private static let stays: TimeInterval = 120
 
     func start(quits: @escaping @MainActor () -> Void) {
@@ -107,20 +106,6 @@ final class IPhone: AgentControlPhone {
     /// Found by its id, off the main actor: an activity cannot be sent there from it.
     private nonisolated static func each(_ id: String, _ change: @Sendable (ActivityKit.Activity<AgentActivityAttributes>) async -> Void) async {
         for activity in ActivityKit.Activity<AgentActivityAttributes>.activities where activity.id == id { await change(activity) }
-    }
-
-    // MARK: Notifications
-
-    func showsPreviews() async -> Bool {
-        let settings = await UNUserNotificationCenter.current().notificationSettings()
-        // `whenAuthenticated`, which is iOS's own default, hides them on a locked iPhone. Nor does
-        // one that shows no notification of herder's there show what one would say.
-        return settings.authorizationStatus == .authorized && settings.lockScreenSetting == .enabled
-            && settings.showPreviewsSetting == .always
-    }
-
-    func notify(_ answer: String, from name: String, of agent: SessionKey) async {
-        await RequestNotifier.shared.answered(answer, from: name, of: agent)
     }
 
     // MARK: The background
