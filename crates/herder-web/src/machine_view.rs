@@ -55,9 +55,13 @@ impl HerderUpdates {
                 .await
             {
                 Ok(_) => Answer::Accepted,
-                Err(err @ (Error::Rejected { .. } | Error::Demo)) => {
-                    Answer::Refused(err.to_string())
-                }
+                // Refused, or never sent: nothing changed.
+                Err(
+                    err @ (Error::Rejected { .. }
+                    | Error::Demo
+                    | Error::Local { .. }
+                    | Error::UnknownMachine { .. }),
+                ) => Answer::Refused(err.to_string()),
                 Err(err) => Answer::Unanswered(err.to_string()),
             };
             jobs.try_update(|jobs| {
