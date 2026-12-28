@@ -3511,7 +3511,7 @@ fn project_header_screenshots() {
     let window = crate::view_tests::long_project_window();
     for (width, name) in [(1010, "wide"), (720, "narrow"), (360, "phone")] {
         window.set_size(width, 420);
-        while window.root().width() != width {
+        while !(width - 10..=width).contains(&window.root().width()) {
             settle(Duration::from_millis(50));
         }
         settle(Duration::from_millis(1000));

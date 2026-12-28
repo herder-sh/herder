@@ -9066,11 +9066,12 @@ fn a_projects_header_keeps_its_status_whole_beside_its_task_count() {
     crate::theme::load();
     let window = long_project_window();
     // Three panes, two, two at their narrowest, then one at its widest and a phone's.
-    for width in [1010, 900, 700, 670, 360] {
+    for width in [1020, 900, 700, 670, 360] {
         window.set_size(width, 700);
         until("the width", || {
             settle(Duration::from_millis(50));
-            window.root().width() == width
+            // X11 counts the window's frame in the size, 10 px of it.
+            (width - 10..=width).contains(&window.root().width())
         });
         assert!(window.project_tasks_for_test().is_some());
         let (title, status) = window.list_header_for_test();
