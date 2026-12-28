@@ -18,9 +18,6 @@ struct DesktopShell: View {
     let opened: (SessionKey) -> Void
     /// Carries out a command, as the menu bar does.
     let perform: (AppCommand) -> Void
-    /// The person's agent's chat over the window, opened from the line at its foot.
-    var agent: AgentAccess?
-    var drafts: PromptDrafts = .shared
     @AppStorage("sidebarCollapsed") private var sidebarCollapsed = true
     @AppStorage(ProjectOrder.sortKey) private var projectSort = ProjectSort.manual
     @AppStorage(ProjectOrder.manualKey) private var projectOrder = ""
@@ -32,46 +29,6 @@ struct DesktopShell: View {
     @State private var typed = ""
 
     var body: some View {
-        VStack(spacing: 0) {
-            panes
-                .environment(\.underAgentPanel, showsAgentChat)
-                .overlay(alignment: .bottomLeading) { agentChat }
-            if agent != nil {
-                AgentLineBar(fleet: fleet, toggle: { perform(.agentChat) }, open: {
-                    if agent?.open == false { perform(.agentChat) }
-                })
-            }
-        }
-        .background(Theme.canvas)
-        #if os(macOS)
-        .ignoresSafeArea(.container, edges: .top)
-        #endif
-    }
-
-    /// The agent's chat, risen from the line over the list, so the open session stays readable;
-    /// no taller than the window.
-    @ViewBuilder private var agentChat: some View {
-        if let agent = openedAgent, showsAgentChat {
-            AgentPanel(fleet: fleet, access: agent, drafts: drafts)
-                .clipShape(.rect(cornerRadius: Radius.xl))
-                .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(Theme.strokeStrong))
-                .floating()
-                .frame(maxWidth: AgentPanel.size.width, maxHeight: AgentPanel.size.height)
-                .padding(.leading, (sidebarCollapsed ? 76 : 220) + 1 + Space.p12)
-                .padding([.top, .trailing, .bottom], Space.p12)
-        }
-    }
-
-    private var showsAgentChat: Bool { agent?.open == true && AgentLine.shows(fleet) }
-
-    /// The agent's access, its pages opening over this window's.
-    private var openedAgent: AgentAccess? {
-        var access = agent
-        access?.openPage = open
-        return access
-    }
-
-    private var panes: some View {
         HStack(spacing: 0) {
             Group {
                 if sidebarCollapsed {
@@ -104,7 +61,9 @@ struct DesktopShell: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .environment(\.pages, PageNavigator(scope: "desktop", open: open, close: { pages.close() }))
+        .background(Theme.canvas)
         #if os(macOS)
+        .ignoresSafeArea(.container, edges: .top)
         // As AppKit's own lists do: a page that fits the window stays put rather than stretch
         // under a swipe, each frame of which redraws the whole pane.
         .scrollBounceBehavior(.basedOnSize)
@@ -169,8 +128,8 @@ struct DesktopShell: View {
         switch item {
         case .project(let id):
             let project = lists.projects.first { $0.id == id }
-            ListAndSession(fleet: fleet, drafts: drafts, session: $session, draft: $draft, typed: $typed,
-                           opened: opened, start: ("New session", { perform(.newSession) })) {
+            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
+                           start: ("New session", { perform(.newSession) })) {
                 Pane(fleet: fleet, title: project?.name ?? "Project",
                      status: project.map { ProjectSessions.status(live: $0.live, archived: $0.archived) } ?? "",
                      shortStatus: project.map { ProjectSessions.shortStatus(live: $0.live, archived: $0.archived) },
@@ -195,8 +154,8 @@ struct DesktopShell: View {
             }
             .pollsTasks(fleet)
         case .chats:
-            ListAndSession(fleet: fleet, drafts: drafts, session: $session, draft: $draft, typed: $typed,
-                           opened: opened, start: ("New chat", { perform(.newSession) })) {
+            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
+                           start: ("New chat", { perform(.newSession) })) {
                 Pane(fleet: fleet, title: "Chats",
                      status: ProjectSessions.status(live: lists.chats, archived: lists.archivedChats, noun: .chat),
                      shortStatus: ProjectSessions.shortStatus(live: lists.chats, archived: lists.archivedChats, noun: .chat),
@@ -214,8 +173,8 @@ struct DesktopShell: View {
             }
         case .bots(let id):
             let groups = lists.bots(id)
-            ListAndSession(fleet: fleet, drafts: drafts, session: $session, draft: $draft, typed: $typed,
-                           opened: opened, start: nil) {
+            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
+                           start: nil) {
                 Pane(fleet: fleet, title: id == nil ? "Bots" : groups.first.map(fleet.botName) ?? "Bots",
                      status: BotSessions.status(groups), switcher: switcher) {
                     BotSessions(fleet: fleet, groups: groups, query: query, selection: $session)
@@ -231,8 +190,8 @@ struct DesktopShell: View {
                 }
             }
         case .board:
-            ListAndSession(fleet: fleet, drafts: drafts, session: $session, draft: $draft, typed: $typed,
-                           opened: opened, start: ("New session", { perform(.newSession) })) {
+            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
+                           start: ("New session", { perform(.newSession) })) {
                 Pane(fleet: fleet, title: "Sessions", status: boardStatus(lists), switcher: switcher) {
                     drafting { BoardView(fleet: fleet, selection: $session, query: query) }
                 } actions: {
@@ -274,7 +233,7 @@ struct DesktopShell: View {
     private func drafting<List: View>(
         _ shows: (Draft) -> Bool = { !$0.isChat }, @ViewBuilder _ list: () -> List
     ) -> some View {
-        let unsent = drafts.unsent.compactMap { kept in kept.draft.map { (draft: $0, text: kept.text) } }
+        let unsent = PromptDrafts.shared.unsent.compactMap { kept in kept.draft.map { (draft: $0, text: kept.text) } }
             .filter { $0.draft.key != draft?.key && shows($0.draft) }
         let cards = (draft.map { [(draft: $0, text: typed)] } ?? []) + unsent
         let starting = fleet.starting.filter { shows($0.draft) }
@@ -288,7 +247,7 @@ struct DesktopShell: View {
                 DraftCard(draft: card.draft, fleet: fleet, text: card.text, open: card.draft.key == draft?.key) {
                     draft = card.draft
                 } drop: {
-                    drafts.drop(card.draft)
+                    PromptDrafts.shared.drop(card.draft)
                     if draft?.key == card.draft.key { draft = nil }
                 }
                 .frame(maxWidth: 760)
@@ -316,7 +275,6 @@ struct DesktopShell: View {
 /// the list's place, with a way back.
 private struct ListAndSession<List: View>: View {
     let fleet: Fleet
-    let drafts: PromptDrafts
     @Binding var session: SessionKey?
     @Binding var draft: Draft?
     @Binding var typed: String
@@ -383,7 +341,7 @@ private struct ListAndSession<List: View>: View {
             DraftSessionView(fleet: fleet, draft: draft, created: opened, moved: { self.draft = $0 }, typed: $typed)
                 .id(draft.id)
         } else if let session {
-            SessionView(fleet: fleet, key: session, drafts: drafts) { self.session = $0 }
+            SessionView(fleet: fleet, key: session) { self.session = $0 }
                 .environment(\.focusesPrompt, session != movedOn)
         } else {
             EmptyState(symbol: "text.bubble", title: "No session open", message: "Pick one from the list.") {
@@ -852,9 +810,14 @@ struct ProjectSessions: View {
         let sections = BoardSection.sections(open, by: sort, now: .now)
         let rows = sections.flatMap(\.trees) + (showsArchived ? archived : [])
         let machines = Self.spansMachines(live + self.archived)
+        let agent = chats && PersonalAgentRow.shows(fleet, query: query)
         List {
+            // The person's agent, a chat, pinned above the chats.
+            if agent {
+                PersonalAgentRow(fleet: fleet, selection: selection).taskListRow()
+            }
             ForEach(starting) { StartingCard(start: $0, fleet: fleet).taskListRow() }
-            if open.isEmpty && archived.isEmpty && starting.isEmpty {
+            if open.isEmpty && archived.isEmpty && starting.isEmpty && !agent {
                 Group {
                     if query.isEmpty {
                         if chats {

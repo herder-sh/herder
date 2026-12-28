@@ -157,18 +157,12 @@ public final class Fleet {
     /// The hub and the agent session listed when the agent was last asked for, so a change asks
     /// again.
     @ObservationIgnored var personalAgentAsked: String?
-    /// How many sessions the person's agent follows, as its ledger last said; see
-    /// `askAgentFollows`.
-    var agentFollows: Int?
-    @ObservationIgnored var agentFollowsAsked: AgentFollowsAsked?
     /// The rebuild of `lists` waiting to run; see `listsChanged`.
     @ObservationIgnored private var listsRefresh: Task<Void, Never>?
     /// How long the lists last took to rebuild; see `listsChanged`.
     @ObservationIgnored private var listsCost: Duration = .zero
-    /// The sessions shown on screen now, whose turns ending are seen, by the view that
-    /// shows each: the agent's chat over a page can show the one that opens in full.
-    @ObservationIgnored private var watching: [UUID: SessionKey] = [:]
-    static let someView = UUID()
+    /// The sessions shown on screen now, whose turns ending are seen.
+    @ObservationIgnored private var watching: Set<SessionKey> = []
 
     /// `doneFile` keeps the done sessions across launches; `nil` keeps them in memory.
     public init(client: Client, doneFile: URL? = nil) {
@@ -350,7 +344,6 @@ public final class Fleet {
         lists.show(Lists(machines: current, sessions: sessions, done: done, archiving: archiving, copies: copies,
                          held: held.mapValues { $0.map(\.questionId) }, agentName: personalAgent?.name))
         askPersonalAgent()
-        askAgentFollows()
     }
 
     /// The copy whose state a view of `key` shows. A session a hub replicates is listed from
@@ -502,9 +495,9 @@ public final class Fleet {
         boxes[key] = SessionBox(model)
     }
 
-    /// The session view `view` shows `key`: it is seen, and stays seen while shown.
-    func watch(_ key: SessionKey, by view: UUID = Fleet.someView) {
-        watching[view] = key
+    /// A session view shows `key`: it is seen, and stays seen while shown.
+    func watch(_ key: SessionKey) {
+        watching.insert(key)
         done.remove(key)
         for copy in copies.others[key] ?? [] { done.remove(copy) }
         showSessions(of: key.hostId)
@@ -512,19 +505,19 @@ public final class Fleet {
 
     /// Whether a session view shows `key` or another copy of its session.
     private func isWatched(_ key: SessionKey) -> Bool {
-        watching.values.contains(key) || (copies.others[key] ?? []).contains { watching.values.contains($0) }
+        watching.contains(key) || (copies.others[key] ?? []).contains { watching.contains($0) }
     }
 
-    /// The session view `view` stopped showing `key`.
-    func unwatch(_ key: SessionKey, by view: UUID = Fleet.someView) {
-        if watching[view] == key { watching[view] = nil }
+    /// A session view stopped showing `key`.
+    func unwatch(_ key: SessionKey) {
+        watching.remove(key)
         showSessions(of: key.hostId)
     }
 
     /// Tells the client which sessions of `hostId` the views show: after a reconnect, they
     /// catch up ahead of the others.
     private func showSessions(of hostId: HostId) {
-        let shown = Set(watching.values).filter { $0.hostId == hostId }.map(\.sessionId)
+        let shown = watching.filter { $0.hostId == hostId }.map(\.sessionId)
         try? client.showSessions(hostId: hostId, sessionIds: shown)
     }
 

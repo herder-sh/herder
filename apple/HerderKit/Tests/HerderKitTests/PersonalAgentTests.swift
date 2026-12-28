@@ -25,7 +25,7 @@ private func agentMachine(person: PersonId? = "p1") -> Machine {
 }
 
 @MainActor struct PersonalAgentTests {
-    @Test func theAgentAndItsHelpersLeaveTheLists() {
+    @Test func theAgentIsPinnedAndItsHelpersLeaveTheLists() {
         let lists = Lists(machines: [agentMachine()], sessions: [:])
         #expect(lists.agent?.key == SessionKey(hostId: "box", sessionId: "01A"))
         #expect(lists.agent?.summary == "Runs your work.")
@@ -42,8 +42,15 @@ private func agentMachine(person: PersonId? = "p1") -> Machine {
         #expect(lists.chats.map(\.key.sessionId).contains("01A"))
     }
 
+    @Test func theRowSaysWhyNoAgentRunsElseWhatItIsAbout() {
+        let lists = Lists(machines: [agentMachine()], sessions: [:])
+        #expect(PersonalAgentText.line(agent: lists.agent, waiting: nil) == "Runs your work.")
+        #expect(PersonalAgentText.line(agent: nil, waiting: "no online machine runs hub work")
+            == "Waiting: no online machine runs hub work")
+    }
+
     /// The agent goes by the hub's name for it, else the title its machine lists, and never by
-    /// the title written from its conversation: on its line, in its header, requests and search.
+    /// the title written from its conversation: in its row, header, requests and search.
     @Test func theAgentGoesByItsNameEverywhere() {
         var head = agentMachine().sessions[0]
         head.title = "Juniper"
@@ -74,24 +81,27 @@ private func agentMachine(person: PersonId? = "p1") -> Machine {
         #expect(AgentMark.initial("7") == "7")
     }
 
-    /// The line keeps its place while its hub is away, under the title the machine lists: the
+    /// The row keeps its place while its hub is away, under the title the machine lists: the
     /// hub's name for the agent goes with its connection, and comes back with it.
-    @Test func theLineStaysWhileItsHubIsAway() throws {
+    @Test func theRowStaysWhileItsHubIsAway() throws {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
             throw CancellationError()
         }
-        #expect(!AgentLine.shows(fleet))
+        #expect(!PersonalAgentRow.shows(fleet))
         var hub = agentMachine()
         hub.hosts = [FleetHost(hostId: "box", hostName: "box", online: true, lastSeen: "")]
         hub.sessions[0].title = "Juniper"
         hub.connection = .disconnected(error: "gone")
         fleet.setMachinesForTesting([hub])
         #expect(fleet.agentHub == nil)
-        #expect(AgentLine.shows(fleet))
+        #expect(PersonalAgentRow.shows(fleet))
+        #expect(PersonalAgentRow.shows(fleet, query: "juni"))
+        #expect(PersonalAgentRow.shows(fleet, query: "juniper "))
+        #expect(!PersonalAgentRow.shows(fleet, query: "padding"))
         #expect(fleet.agentName == "Juniper")
         hub.sessions.removeFirst()
         fleet.setMachinesForTesting([hub])
-        #expect(!AgentLine.shows(fleet))
+        #expect(!PersonalAgentRow.shows(fleet))
     }
 
     /// A rename on another device reaches this one as the title of the agent's session: the hub
@@ -136,6 +146,13 @@ private func agentMachine(person: PersonId? = "p1") -> Machine {
         #expect(fleet.namesMachine(of: SessionKey(hostId: "box", sessionId: "01C")))
         fleet.setMachinesForTesting([agentMachine(person: "p2")])
         #expect(fleet.namesMachine(of: own))
+    }
+
+    /// The row's mark carries a state only when the person has to act.
+    @Test func theRowsMarkSaysOnlyWhatNeedsThePerson() {
+        let shown = [SessionState.running, .waiting, .needsYou, .idle, .done, .error, .archived, .moved]
+            .filter { PersonalAgentText.attention($0) != nil }
+        #expect(shown == [.needsYou, .error])
     }
 
     /// The header says a turn runs only when its chat shows it, or the person waits behind it.
@@ -207,7 +224,7 @@ private func agentMachine(person: PersonId? = "p1") -> Machine {
     }
 
     #if os(macOS)
-    /// The Board, which leaves the agent out, with a session and its summary, a helper card, and the
+    /// The Board with the agent pinned over a session and its summary, a helper card, and the
     /// hub's Personal agent as an owner, at the Mac's width and the iPhone's, in light and
     /// dark; with `HERDER_SCREENSHOT_DIR` set, written there as `personal-agent-<what>-<device>-<scheme>.png`.
     @Test func drawsThePersonalAgent() async throws {

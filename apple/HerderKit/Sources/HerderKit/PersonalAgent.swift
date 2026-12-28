@@ -1,11 +1,10 @@
 import Herder
 import SwiftUI
 
-/// The signed-in person's personal agent (`docs/specs/personal-agent.md`), but for the line at
-/// the foot of every page and the chat it opens (`AgentLine`): its hidden helpers as cards in its
-/// transcript that open and promote, on a hub's page the agent's name, and the Personal agent
-/// integration's page (`PersonalAgentPage`): on or off, and for owners the hub's default name and
-/// agent prompt.
+/// The signed-in person's personal agent (`docs/specs/personal-agent.md`): pinned at the top of
+/// the Board and the chats under its name, its hidden helpers as cards in its transcript that
+/// open and promote, on a hub's page the agent's name, and the Personal agent integration's page
+/// (`PersonalAgentPage`): on or off, and for owners the hub's default name and agent prompt.
 ///
 /// The agent's session is the newest live one a machine lists as the person's agent
 /// (`Lists.agent`). Its name and why none runs come from the hub, with `get_personal_agent`:
@@ -18,11 +17,25 @@ enum PersonalAgentText {
         return trimmed.isEmpty ? nil : trimmed
     }
 
+    /// The pinned row's second line: why no agent runs, else what it is about, else what it is
+    /// doing.
+    static func line(agent: SessionSummary?, waiting: String?) -> String {
+        guard let agent else { return waiting.map { "Waiting: \($0)" } ?? "Starting…" }
+        if let summary = agent.summary, !summary.isEmpty { return summary }
+        return agent.activity
+    }
+
     /// What the agent's session is called everywhere: the `name` the hub says, else the title its
     /// machine lists, which newer machines keep as the agent's name. Never the title written
     /// from its conversation.
     static func title(name: String?, head: SessionHead?) -> String {
         [name, head?.title].lazy.compactMap { $0 }.first { !$0.isEmpty } ?? "Your agent"
+    }
+
+    /// The state the pinned row's mark carries: only one the person has to act on. That the
+    /// agent works on its own is no news.
+    static func attention(_ state: SessionState) -> SessionState? {
+        state == .needsYou || state == .error ? state : nil
     }
 
     /// The header's small line after its `state`, if it says one: whose agent it is and where
@@ -111,6 +124,71 @@ extension Fleet {
             throw HerderError.Local(detail: "The hub did not answer with the agent")
         }
         personalAgent = agent
+    }
+}
+
+/// The person's agent, pinned at the top of the Board and the chats: its name, and what it is
+/// about or why none runs. A tap opens its session.
+// screen: personal-agent-row
+struct PersonalAgentRow: View {
+    let fleet: Fleet
+    let selection: Binding<SessionKey?>?
+    @Environment(\.sessionPath) private var path
+
+    /// Whether there is one to pin: an agent session a machine lists, connected or not, so the
+    /// row keeps its place while its hub is away; or the hub's word on why none runs. In a
+    /// search, one whose name it finds.
+    @MainActor static func shows(_ fleet: Fleet, query: String = "") -> Bool {
+        let query = query.trimmingCharacters(in: .whitespaces)
+        return (fleet.lists.agent != nil || fleet.personalAgent?.waiting != nil)
+            && (query.isEmpty || fleet.agentName.localizedStandardContains(query))
+    }
+
+    var body: some View {
+        let agent = fleet.lists.agent
+        let name = fleet.agentName
+        let attention = agent.flatMap { PersonalAgentText.attention($0.state) }
+        let state = attention.map { state in agent.flatMap { fleet.session($0.key)?.stateLabel } ?? state.label }
+        let line = PersonalAgentText.line(agent: agent, waiting: fleet.personalAgent?.waiting)
+        let content = HStack(alignment: .top, spacing: 10) {
+            AgentMark(name: name, size: 32)
+                .overlay(alignment: .bottomTrailing) {
+                    if let attention, let state {
+                        StatusGlyph(state: attention, size: 9)
+                            .frame(width: 16, height: 16)
+                            .background(.ground, in: .circle)
+                            .offset(x: 5, y: 5)
+                            .accessibilityLabel(state)
+                    }
+                }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(name).font(Theme.title).foregroundStyle(Theme.text).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text("Your agent").font(Theme.meta).foregroundStyle(Theme.tertiary)
+                }
+                Text(line)
+                    .font(Theme.body)
+                    .foregroundStyle(agent == nil ? Theme.attention : Theme.tertiary)
+                    .lineLimit(2)
+            }
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 10)
+        .overlay {
+            RoundedRectangle(cornerRadius: Radius.lg).strokeBorder(Theme.accent.opacity(0.38), lineWidth: 1)
+        }
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("personal-agent")
+        if let agent {
+            SessionButton(key: agent.key, open: sessionOpener(selection: selection, path: path)) { content }
+                // The list drew its chevron outside the row's border; the tasks' rows have none.
+                .navigationLinkIndicatorVisibility(.hidden)
+                .accessibilityLabel([name, "your agent", state, line].compactMap { $0 }.joined(separator: ", "))
+        } else {
+            content
+        }
     }
 }
 
@@ -263,7 +341,7 @@ struct PersonalAgentPage: View {
         _alwaysOn = State(initialValue: alwaysOn)
     }
 
-    static let about = "Each person on the hub gets one chat, their personal agent, on the line at the foot of every page. It starts and follows their work in herder, and answers them in Slack and Telegram."
+    static let about = "Each person on the hub gets one chat, their personal agent, pinned at the top of their sessions. It starts and follows their work in herder, and answers them in Slack and Telegram."
     static let machinesCaption = "Agents run on the hub owners’ machines marked 24/7 that have their person on them."
 
     var body: some View {

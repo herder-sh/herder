@@ -14,8 +14,6 @@ enum AppCommand: Hashable, Sendable {
     /// Dictation in the session or draft on show; with none open, a new chat listening, so you
     /// just talk.
     case speakToChat
-    /// Opens or closes the chat with the person's agent over the page.
-    case agentChat
     /// Reconnects every machine.
     case reconnect
     case go(Section)
@@ -91,9 +89,6 @@ final class AppCommands {
         pending = command
     }
 
-    /// The composer the person types in, whose Send has its key while the agent's chat has another.
-    var typing: UUID?
-
     /// Whether a session's or a draft's composer is on show, which Speak to Chat dictates into.
     var composing: Bool { !shown.isEmpty }
 
@@ -162,7 +157,6 @@ enum CommandRoute: Equatable {
     /// Opens a session once its machine lists it, as a link does.
     case session(SessionKey)
     case reconnect
-    case agentChat
     /// Not yet: no machine to chat on is connected, but one is connecting.
     case wait
     /// It cannot be done; the toast says why.
@@ -193,8 +187,6 @@ enum CommandRoute: Equatable {
             } else {
                 self = .problem("No machine is connected to chat on")
             }
-        case .agentChat:
-            self = AgentLine.shows(fleet) ? .agentChat : .problem("Your agent needs a hub with the Personal agent on")
         case .reconnect:
             self = .reconnect
         // Integrations is listed only for a machine's owner; anyone else it would show nothing.
@@ -254,8 +246,6 @@ public struct HerderCommands: Commands {
             // On the Mac its key is also the system-wide hotkey (`AppCommands.followHotkey`).
             Button("Speak to chat") { send(.speakToChat) }
                 .keyboardShortcut(.speakToChat)
-            Button("Chat with your agent") { send(.agentChat) }
-                .keyboardShortcut(.agentChat)
         }
         CommandGroup(after: .sidebar) {
             Button(sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar") { sidebarCollapsed.toggle() }

@@ -92,10 +92,6 @@ struct FleetView: View {
     @State private var hubSection = HubSection.overview
     @State private var integrationsPath: [NavRoute] = []
     @State private var boardQuery = ""
-    /// Whether the chat with the person's agent is open over the page, and the page the person
-    /// took off its messages.
-    @State private var agentOpen = false
-    @State private var agentPageDropped: String?
     /// The session a `herder://session` link asked for, until its machine says whether it has it.
     @State private var linked: SessionKey?
     /// Why a link's session did not open, for the alert that says so.
@@ -268,7 +264,7 @@ struct FleetView: View {
     /// The nearby card, up on its own unless another sheet is: it waits for that one to close.
     /// Closing it is Not now.
     private var nearbyCard: Binding<Bool> {
-        Binding(get: { nearby.popsUp && sheet == nil && actionRequest == nil && !(compact && agentOpen) }, set: { shown in
+        Binding(get: { nearby.popsUp && sheet == nil && actionRequest == nil }, set: { shown in
             if !shown, sheet == nil, actionRequest == nil { nearby.dismiss() }
         })
     }
@@ -328,16 +324,6 @@ struct FleetView: View {
         presenting
             // The menu bar's and the hotkey's commands; a chat waits for its machine to connect.
             .onChange(observing: { AppCommands.shared.pending }, initial: true) { _, _ in performPending() }
-            // Its session opened in full another way, as from a link: two of it would show.
-            .onChange(observing: { agentInFull }) { _, full in if full { agentOpen = false } }
-            // With the line gone, it would come back by itself with the hub.
-            .onChange(observing: { AgentLine.shows(fleet) }) { _, shows in if !shows { agentOpen = false } }
-            // A page taken off the agent's messages stays off until another shows, chat open or not.
-            .onChange(observing: { agentPageDropped == nil ? nil : agentAccess.page() }) { _, shown in
-                if shown != agentPageDropped { agentPageDropped = nil }
-            }
-            // The iPhone shows one sheet at a time, and what opens under the chat is not seen.
-            .onChange(of: sheet != nil || actionRequest != nil || draft != nil) { _, over in if over { leaveAgentSheet() } }
             .onChange(observing: { fleet.machines.filter { $0.connection == .connected }.map(\.hostId) }) { _, _ in
                 performPending()
             }
@@ -550,52 +536,8 @@ struct FleetView: View {
 
     private var shell: some View {
         DesktopShell(fleet: fleet, sheet: $sheet, item: selection, pages: $pages, session: $session, draft: $draft,
-                     people: people, opened: opened, perform: perform, agent: agentAccess)
+                     people: people, opened: opened, perform: perform)
     }
-
-    private var agentAccess: AgentAccess {
-        AgentAccess(open: $agentOpen, dropped: $agentPageDropped) { [fleet, pages, session, item] in
-            #if os(iOS)
-            if compact { return compactAgentPage }
-            #endif
-            return AgentPage.name(page: pages.top, session: session, item: item, in: fleet)
-        }
-    }
-
-    /// Closes the agent's chat on the iPhone, where it covers what opens; elsewhere it floats
-    /// beside it.
-    private func leaveAgentSheet() {
-        if compact { agentOpen = false }
-    }
-
-    /// Whether the agent's session shows in full, where its chat over the page has nothing to add.
-    private var agentInFull: Bool {
-        #if os(iOS)
-        if compact {
-            guard case .session(let key)? = path(tab).wrappedValue.last else { return false }
-            return fleet.isPersonalAgent(key)
-        }
-        #endif
-        return pages.top == nil && session.map(fleet.isPersonalAgent) == true
-    }
-
-    #if os(iOS)
-    /// What the tab on show has open, by name: what was pushed last on it, else the tab.
-    private var compactAgentPage: String? {
-        switch path(tab).wrappedValue.last {
-        case .session(let key): AgentPage.name(page: nil, session: key, item: .board, in: fleet)
-        case .project(let id): AgentPage.name(page: nil, session: nil, item: .project(id), in: fleet)
-        case .page(let page): AgentPage.name(page: page, session: nil, item: .board, in: fleet)
-        case nil:
-            switch tab {
-            case .board, .chats: nil
-            case .projects: "Projects"
-            case .hub: hubSection.crumb
-            case .integrations: "Integrations"
-            }
-        }
-    }
-    #endif
 
     /// Carries out the command the menu bar or the hotkey sent, unless it has to wait.
     private func performPending() {
@@ -629,7 +571,6 @@ struct FleetView: View {
         case .sheet(let next):
             sheet = next
         case .section(let next):
-            leaveAgentSheet()
             pages.back(to: 0)
             select(next)
             tab = CompactTab(next)
@@ -642,10 +583,6 @@ struct FleetView: View {
             linkProblem = nil
             linked = key
             resolveLink()
-        case .agentChat:
-            // Under another sheet it would show only once that one closes.
-            let covered = sheet != nil || actionRequest != nil || compact && draft != nil
-            if agentOpen || !agentInFull && !covered { agentOpen.toggle() }
         case .reconnect:
             fleet.wake()
         case .wait:
@@ -704,7 +641,6 @@ struct FleetView: View {
     private func openMachine(_ hostId: HostId) {
         #if os(iOS)
         if sizeClass == .compact {
-            leaveAgentSheet()
             tab = .hub
             hubSection = .machines
             hubPath = [.page(.machine(hostId))]
@@ -732,7 +668,6 @@ struct FleetView: View {
     /// Brings a session forward: selected beside the Board, Chats for a chat, or Bots for a bot's,
     /// on the Mac and iPad; pushed on the Board tab on iPhone.
     private func show(_ key: SessionKey) {
-        leaveAgentSheet()
         sheet = nil
         draft = nil
         pages.back(to: 0)
@@ -766,25 +701,6 @@ struct FleetView: View {
                                                          close: { _ = path(tab).wrappedValue.popLast() }))
             }
         }
-        .modifier(AgentAccessory(fleet: fleet, inSession: inSession) { agentOpen = true })
-        .sheet(isPresented: $agentOpen) {
-            AgentPanel(fleet: fleet, access: compactAgentAccess)
-                .presentationDetents([.large])
-                .layer(.sheet)
-                .presentationBackground(Theme.sheet)
-        }
-    }
-
-    /// The agent's access, its pages opening on the tab on show.
-    private var compactAgentAccess: AgentAccess {
-        var access = agentAccess
-        access.openPage = { path(tab).wrappedValue.append(.page($0)) }
-        return access
-    }
-
-    /// Whether the tab on show has a session open, which hides the tab bar.
-    private var inSession: Bool {
-        if case .session? = path(tab).wrappedValue.last { true } else { false }
     }
 
     private func path(_ tab: CompactTab) -> Binding<[NavRoute]> {

@@ -101,15 +101,6 @@ final class PromptDrafts {
     /// What a session's draft is kept by; apart from any project's or repository's.
     static func key(_ session: SessionKey) -> String { "session:\(session.hostId)/\(session.sessionId)" }
 
-    /// What the person's agent's draft is kept by, whichever session it runs in, and while none
-    /// runs: what was written to it is there once it does.
-    static let agentKey = "agent"
-
-    /// What `session`'s draft is kept by in `fleet`.
-    static func key(_ session: SessionKey, in fleet: Fleet) -> String {
-        fleet.isPersonalAgent(session) ? agentKey : key(session)
-    }
-
     /// The draft kept by `key`: a new session's project or repository, or a session's.
     func load(_ key: String) -> Content? {
         dropped.remove(key)
@@ -126,32 +117,6 @@ final class PromptDrafts {
             return
         }
         write(content, to: file(key))
-    }
-
-    /// What an open composer shows once its draft, `typed` so far, is kept by `now` rather than
-    /// `old`: the draft kept there. A session that turns out to be the person's agent's takes
-    /// what was typed along, after what its draft held.
-    /// Its passage comments go the same way, in the objects the views show.
-    func carry(_ typed: Content, from old: String, to now: String) -> Content {
-        let before = passageComments(for: old), after = passageComments(for: now)
-        var typed = typed
-        typed.comments = before.items
-        guard now == Self.agentKey, !typed.isEmpty else {
-            save(typed, for: old)
-            return load(now) ?? Content(text: "", images: [])
-        }
-        after.items += before.items
-        before.items = []
-        var both = typed
-        if let kept = load(now) {
-            both.text = [kept.text, typed.text].filter { !$0.isEmpty }.joined(separator: "\n\n")
-            both.images = kept.images + typed.images
-            both.files = kept.files + typed.files
-        }
-        both.comments = after.items
-        save(both, for: now)
-        save(Content(text: "", images: []), for: old)
-        return both
     }
 
     /// Keeps `content`, sent from `draft` to the hub `hub` for a session on the best machine,

@@ -88,7 +88,6 @@ final class ScreenshotTests: XCTestCase {
     /// The Board, then sessions opened from it.
     private func sessions() {
         shoot(platform("home"))
-        agentChat()
 
         // A session whose Claude subagents work in parallel, then one of them.
         if open("Audit webhook retries") {
@@ -178,22 +177,6 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
-    /// The personal agent's chat over the Board, from its line at the foot, then the line once
-    /// the chat has shown its answer.
-    private func agentChat() {
-        let line = app.descendants(matching: .any)["agent-line"].firstMatch
-        guard wait(line, "the agent's line") else { return }
-        press(line)
-        let chat = app.descendants(matching: .any)["agent-chat"].firstMatch
-        guard wait(chat, "the agent's chat") else { return }
-        settle()
-        shoot(platform("agent-chat"))
-        let close = chat.buttons["Close"].firstMatch
-        if wait(close, "the agent's chat's Close") { press(close) }
-        settle()
-        shoot(platform("agent-line"))
-    }
-
     /// Every section but the Board and the projects.
     private func pages() {
         // Hub's Machines: the hub with its machines under it; then Overview's people and Add.
@@ -260,7 +243,6 @@ final class ScreenshotTests: XCTestCase {
     /// Hub, Providers, a bot conversation and a session's terminal.
     private func padScreenshots() {
         shoot("ipad-home")
-        agentChat()
         if open("Upgrade date-fns to v4") { shoot("ipad-approval") }
         agents()
         if hubSection("Machines") { shoot("ipad-machines") }
@@ -1056,9 +1038,7 @@ final class ScreenshotTests: XCTestCase {
             // The requests pinned over the list cover its top as the bar does.
             let pinned = app.descendants(matching: .any)["needs-you"].firstMatch
             let top = max(bar.exists ? bar.frame.maxY : 0, pinned.exists ? pinned.frame.maxY : 0)
-            // The agent's line sits over the tab bar.
-            let line = app.descendants(matching: .any)["agent-line"].firstMatch
-            let bottom = min(tabs.exists ? tabs.frame.minY : .infinity, line.exists ? line.frame.minY : .infinity)
+            let bottom = tabs.exists ? tabs.frame.minY : .infinity
             if let middle, middle > top, middle < bottom { break }
             let down = middle.map { $0 > bottom } ?? (step < 4)
             if down { app.swipeUp(velocity: .slow) } else { app.swipeDown(velocity: .slow) }

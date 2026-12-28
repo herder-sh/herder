@@ -37,9 +37,6 @@ private struct SessionPane: View {
     /// Opens another session (a child); `nil` pushes it.
     var open: ((SessionKey) -> Void)?
     @State private var pushedFork: SessionKey?
-    /// Who this view is to `Fleet`, which knows what each one shows.
-    @State private var viewId = UUID()
-    @Environment(\.sessionPath) private var path
     /// Whether the session's host has been out of reach for `Fleet.awayDelay`.
     @State private var awayLong = false
     @State private var showsTerminal = false
@@ -62,9 +59,7 @@ private struct SessionPane: View {
     #else
     private let compact = false
     #endif
-    /// The agent's chat over a page is as narrow as a phone, and has a header of its own.
-    @Environment(\.inAgentPanel) private var inAgentPanel
-    private var inspector: InspectorPresentation { InspectorPresentation(compact: compact || inAgentPanel) }
+    private var inspector: InspectorPresentation { InspectorPresentation(compact: compact) }
     /// The block at the top of the transcript, for the checkpoint rail.
     @State private var top = TranscriptTop()
     /// The reader follows the transcript's end; see `FollowsEnd`. A jump to a block stops it.
@@ -89,7 +84,7 @@ private struct SessionPane: View {
         let summary = agent ?? fleet.lists.projects.lazy.flatMap(\.sessions).first { $0.key == listed }
         let passageComments = model.flatMap { model -> PassageComments? in
             guard !showsTerminal, readOnly(model, summary) == nil else { return nil }
-            return drafts.passageComments(for: PromptDrafts.key(opened, in: fleet))
+            return drafts.passageComments(for: PromptDrafts.key(opened))
         }
         let blocks = fleet.transcript(key, activity: activity)
         let matches = find.shown ? find.matches(blocks) : []
@@ -104,10 +99,8 @@ private struct SessionPane: View {
                let actsFor = model?.parent == nil ? model?.actsFor : parent.flatMap({ fleet.session($0)?.actsFor }) {
                 ActsForBanner(fleet: fleet, machine: machine, actsFor: actsFor)
             }
-            if !inAgentPanel {
-                header(model, summary, agent: agent != nil)
-                Rectangle().fill(agent == nil ? Theme.stroke : Theme.accent.opacity(0.4)).frame(height: 1)
-            }
+            header(model, summary, agent: agent != nil)
+            Rectangle().fill(agent == nil ? Theme.stroke : Theme.accent.opacity(0.4)).frame(height: 1)
             if showsTerminal {
                 TerminalPane(fleet: fleet, key: opened)
             } else {
@@ -189,7 +182,7 @@ private struct SessionPane: View {
             .overlay(alignment: .leading) {
                 // Hover is how the rail reads; a phone has none, and no margin to spare. Not
                 // built there either: the view builds it on every round a turn streams.
-                if !compact, !inAgentPanel, case let checkpoints = Checkpoints(blocks), checkpoints.items.count > 1 {
+                if !compact, case let checkpoints = Checkpoints(blocks), checkpoints.items.count > 1 {
                     CheckpointRail(checkpoints: checkpoints, top: top) { id in jump(to: id, anchor: .top, proxy) }
                 }
             }
@@ -254,14 +247,14 @@ private struct SessionPane: View {
             inspectedAgent = nil
             pageHeights = PageHeights()
             showsPRs = false
-            fleet.unwatch(old, by: viewId)
-            fleet.watch(opened, by: viewId)
+            fleet.unwatch(old)
+            fleet.watch(opened)
         }
-        .onAppear { fleet.watch(opened, by: viewId) }
+        .onAppear { fleet.watch(opened) }
         .task(id: key) { await fleet.showLatest(key) }
-        .onDisappear { fleet.unwatch(opened, by: viewId) }
+        .onDisappear { fleet.unwatch(opened) }
         // Its keys are the menu bar's; a fork pushed over it takes them.
-        .focusedSceneValue(\.sessionCommands, pushedFork == nil && !inAgentPanel ? commands(model, passageComments: passageComments) : nil)
+        .focusedSceneValue(\.sessionCommands, pushedFork == nil ? commands(model, passageComments: passageComments) : nil)
         .navigationDestination(isPresented: Binding(
             get: { pushedFork != nil }, set: { if !$0 { pushedFork = nil } }
         )) {
@@ -277,11 +270,10 @@ private struct SessionPane: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
-            if compact, !inAgentPanel {
+            if compact {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     prChip(inToolbar: true)
                     if let model { actionsMenu(model, threads: summary?.threads ?? [], inToolbar: true) }
-                    if agent == nil { AgentBarButton(fleet: fleet) }
                 }
             }
         }
@@ -475,19 +467,7 @@ private struct SessionPane: View {
     /// Opens a child from the inspector: beside the list, else pushed, closing the sheet.
     private func openChild(_ child: SessionKey) {
         inspectorSheet = false
-        push(child)
-    }
-
-    /// Opens another session: beside the list, else on the tab's stack, which knows then what
-    /// shows, else over this one.
-    private func push(_ session: SessionKey) {
-        if let open {
-            open(session)
-        } else if let path {
-            path.wrappedValue.append(.session(session))
-        } else {
-            pushedFork = session
-        }
+        if let open { open(child) } else { pushedFork = child }
     }
 
     private func showInspector() {
@@ -523,7 +503,7 @@ private struct SessionPane: View {
             .popover(isPresented: $showsPRs, arrowEdge: .bottom) {
                 PRList(fleet: fleet, key: key, rollup: rollup, presentation: PRListPresentation(compact: compact)) { child in
                     showsPRs = false
-                    push(child)
+                    if let open { open(child) } else { pushedFork = child }
                 }
                 .presentationCompactAdaptation(.sheet)
             }
@@ -626,9 +606,7 @@ private struct SessionPane: View {
                 Composer(fleet: fleet, key: key, draft: opened, model: model, drafts: drafts) { host, account in
                     Task {
                         guard let fork = await fleet.handOff(key, to: host, account: account) else { return }
-                        // The person may have gone elsewhere on the tab meanwhile.
-                        if open == nil, let path, path.wrappedValue.last != .session(opened) { return }
-                        push(fork)
+                        if let open { open(fork) } else { pushedFork = fork }
                     }
                 }
                 // Its own box per session: switching sessions keeps what each had typed.
@@ -1030,8 +1008,6 @@ private struct Composer: View {
     /// Hands the session off to a machine, on an account or the machine's default.
     let handOff: (HostId, AccountId?) -> Void
     @Environment(\.passageComments) private var passageComments
-    /// The page a message to the person's agent names, in its chat over that page.
-    @Environment(\.agentPage) private var agentPage
     @AppStorage(AgentChat.activityKey) private var activity = false
     @State private var text = ""
     @State private var images: [Herder.Image] = []
@@ -1045,8 +1021,6 @@ private struct Composer: View {
         let namesMachine = fleet.namesMachine(of: key)
         // The provider is the session's; its account menu moves it to another provider's account.
         let current = ModelCatalog.Choice(provider: model.provider ?? "", model: model.model ?? "")
-        let queued = fleet.queue(of: key)
-        let kept = PromptDrafts.key(draft, in: fleet)
         VStack(alignment: .leading, spacing: Space.p6) {
             if model.state == .archived {
                 ComposerNote(text: "Archived. Sending a message brings it back.", symbol: "archivebox")
@@ -1057,14 +1031,11 @@ private struct Composer: View {
             if !queue.isEmpty {
                 QueueTray(fleet: fleet, key: key, queue: queue, running: model.turn != nil)
             }
-            // Not with a question pending: what is typed is its answer.
-            if let agentPage, model.questions.isEmpty { AgentPageLabel(page: agentPage) }
             ComposerBox(
                 text: $text,
                 images: $images,
                 files: $files,
-                placeholder: namesMachine ? model.composerHint(queued, activity: activity)
-                    : model.agentHint(queued, activity: activity, name: fleet.agentName),
+                placeholder: model.composerHint(fleet.queue(of: key), activity: activity),
                 tint: model.parent != nil ? Theme.child : nil,
                 models: fleet.modelGroups(on: key.hostId, providers: model.provider.map { [$0] } ?? [],
                                           current: current, offersDefault: false),
@@ -1103,28 +1074,17 @@ private struct Composer: View {
             }
         }
         .onAppear {
-            if let content = drafts.load(kept) {
-                show(content)
-            } else if kept == PromptDrafts.agentKey {
-                // Sent from the agent's chat over a page while this was out of sight.
-                show(.init(text: "", images: []))
+            if let kept = drafts.load(PromptDrafts.key(draft)) {
+                text = kept.text
+                images = kept.herderImages
+                files = kept.promptFiles
             }
-        }
-        // The lists may tell which session is the agent's only after this opened.
-        .onChange(of: kept) { old, now in
-            show(drafts.carry(.init(text: text, images: images, files: files), from: old, to: now))
         }
         // Not read here: a keystroke then runs only what shows the text, not this body.
         .background {
             DraftKeeper(text: $text, images: $images, files: $files, comments: passageComments, drafts: drafts,
-                        key: kept)
+                        key: PromptDrafts.key(draft))
         }
-    }
-
-    private func show(_ content: PromptDrafts.Content) {
-        text = content.text
-        images = content.herderImages
-        files = content.promptFiles
     }
 
     /// The machine's accounts, the session's provider's first; picking one moves the session to
@@ -1154,19 +1114,17 @@ private struct Composer: View {
     private var forkable: Bool { model.loaded && model.parent == nil }
 
     private func send() {
-        var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let (images, files) = (images, files)
         guard !text.isEmpty || !images.isEmpty || !files.isEmpty else { return }
-        if model.questions.isEmpty { text = AgentPage.adding(agentPage?.name, to: text) }
-        let prompt = text
         self.text = ""
         self.images = []
         self.files = []
-        drafts.save(PromptDrafts.Content(text: "", images: []), for: PromptDrafts.key(draft, in: fleet))
+        drafts.save(PromptDrafts.Content(text: "", images: []), for: PromptDrafts.key(draft))
         if model.state == .archived {
-            Task { await fleet.unarchiveAndSubmit(prompt, images: images, files: files, to: key) }
+            Task { await fleet.unarchiveAndSubmit(text, images: images, files: files, to: key) }
         } else {
-            Task { await fleet.submit(prompt, images: images, files: files, to: key) }
+            Task { await fleet.submit(text, images: images, files: files, to: key) }
         }
     }
 }
