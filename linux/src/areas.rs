@@ -53,6 +53,25 @@ pub fn default_note(areas: &[ProjectArea]) -> String {
     }
 }
 
+/// The `move` that puts the area shown at `from` where the one shown at `to` is, among the
+/// areas not archived. The hub counts its position in the whole list, archived areas included,
+/// once the area is taken out of it.
+pub fn move_to(areas: &[ProjectArea], from: usize, to: usize) -> Option<(AreaId, u32)> {
+    let shown: Vec<&ProjectArea> = areas.iter().filter(|a| !a.archived).collect();
+    let (moved, target) = (shown.get(from)?, shown.get(to)?);
+    if from == to {
+        return None;
+    }
+    let rest: Vec<&ProjectArea> = areas
+        .iter()
+        .filter(|a| a.area_id != moved.area_id)
+        .collect();
+    let at = rest.iter().position(|a| a.area_id == target.area_id)?;
+    // Moving down, it goes after the target; up, before it.
+    let position = if from < to { at + 1 } else { at };
+    Some((moved.area_id.clone(), u32::try_from(position).ok()?))
+}
+
 /// Told the areas as the hub answered a change.
 pub type Changed = Rc<dyn Fn(&ProjectId, Vec<ProjectArea>)>;
 
@@ -66,7 +85,7 @@ struct State {
     sender: Sender,
     changed: Changed,
     /// The area whose page shows, and the box it fills.
-    page: Option<(AreaId, gtk::Box)>,
+    page: Option<(AreaId, gtk::Box, adw::NavigationPage)>,
 }
 
 /// The Areas sheet of one project. Cheap to clone.
@@ -195,7 +214,11 @@ impl AreasSheet {
                     changed(&project_id, areas);
                 }
                 Ok(_) => sheet.toast("The hub did not answer with the areas"),
-                Err(why) => sheet.toast(&format!("Couldn’t change the areas: {why}")),
+                Err(why) => {
+                    sheet.toast(&format!("Couldn’t change the areas: {why}"));
+                    // What was turned or typed goes back to what the hub has.
+                    sheet.draw_page();
+                }
             }
         });
     }
@@ -206,19 +229,9 @@ impl AreasSheet {
 
     /// Moves the area at `from` to `to`, as a drop does.
     pub fn reorder(&self, from: usize, to: usize) {
-        let area = {
-            let state = self.state.borrow();
-            let shown: Vec<&ProjectArea> = state.areas.iter().filter(|a| !a.archived).collect();
-            if from == to || to >= shown.len() {
-                return;
-            }
-            shown.get(from).map(|a| a.area_id.clone())
-        };
-        if let Some(area_id) = area {
-            self.change(ProjectAreaChange::Move {
-                area_id,
-                position: u32::try_from(to).unwrap_or(u32::MAX),
-            });
+        let moved = move_to(&self.state.borrow().areas, from, to);
+        if let Some((area_id, position)) = moved {
+            self.change(ProjectAreaChange::Move { area_id, position });
         }
     }
 
@@ -376,7 +389,7 @@ impl AreasSheet {
             .find(|a| &a.area_id == area)
             .map_or_else(String::new, |a| a.name.clone());
         let page = self.page(&title, &content, None);
-        self.state.borrow_mut().page = Some((area.clone(), content));
+        self.state.borrow_mut().page = Some((area.clone(), content, page.clone()));
         self.draw_page();
         self.nav.push(&page);
     }
@@ -421,7 +434,7 @@ impl AreasSheet {
     /// Fills the shown area's page from the areas.
     // screen: area-page
     fn draw_page(&self) {
-        let Some((id, content)) = self.state.borrow().page.clone() else {
+        let Some((id, content, page)) = self.state.borrow().page.clone() else {
             return;
         };
         while let Some(child) = content.first_child() {
@@ -434,6 +447,7 @@ impl AreasSheet {
         let Some(area) = areas.iter().find(|a| a.area_id == id).cloned() else {
             return;
         };
+        page.set_title(&area.name);
         let main = adw::PreferencesGroup::new();
         if owner && !area.archived {
             let name = adw::EntryRow::builder()
@@ -649,6 +663,26 @@ mod tests {
             ("Jira component", "Search")
         );
         assert_eq!(link_words(&new_link(2, "ui")), ("Jira label", "ui"));
+    }
+
+    #[test]
+    fn a_drop_moves_among_the_shown_areas_past_archived_ones() {
+        use crate::task_board::fixtures::area;
+        let mut archived = area("a-old", "Old", false, Vec::new());
+        archived.archived = true;
+        // Shown: B, C, D; stored: B, Old, C, D.
+        let areas = vec![
+            area("b", "B", true, Vec::new()),
+            archived,
+            area("c", "C", false, Vec::new()),
+            area("d", "D", false, Vec::new()),
+        ];
+        // B onto C: after C, past Old, as the hub counts once B is out.
+        assert_eq!(move_to(&areas, 0, 1), Some((AreaId::new("b"), 2)));
+        // D onto B: before B.
+        assert_eq!(move_to(&areas, 2, 0), Some((AreaId::new("d"), 0)));
+        assert_eq!(move_to(&areas, 1, 1), None);
+        assert_eq!(move_to(&areas, 0, 3), None);
     }
 
     #[test]

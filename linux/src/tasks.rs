@@ -148,6 +148,8 @@ struct Drawn {
     view: View,
     open: Option<CardKey>,
     page: Option<Card>,
+    /// The page's task as its hub listed it, which shows more than its card.
+    page_source: Option<(Option<LedgerEntry>, Option<TrackerTask>)>,
     starting: Vec<CardKey>,
     refusal: Option<String>,
     errors: Vec<String>,
@@ -998,12 +1000,37 @@ impl TasksPage {
                 .open
                 .as_ref()
                 .and_then(|open| cards.iter().find(|c| &c.key == open).cloned());
+            let page_source = state.open.as_ref().map(|open| match open {
+                CardKey::Entry { hub, entry_id } => (
+                    entries
+                        .iter()
+                        .find(|e| &e.hub == hub && &e.entry.entry_id == entry_id)
+                        .map(|e| e.entry.clone()),
+                    None,
+                ),
+                CardKey::Item {
+                    hub,
+                    tracker,
+                    task_id,
+                } => (
+                    None,
+                    items
+                        .iter()
+                        .find(|t| {
+                            &t.hub == hub
+                                && t.task.task.tracker == *tracker
+                                && &t.task.task.task_id == task_id
+                        })
+                        .map(|t| t.task.clone()),
+                ),
+            });
             state.cards = cards;
             let drawn = Drawn {
                 board,
                 view: state.view.clone(),
                 open: state.open.clone(),
                 page,
+                page_source,
                 starting: state.starting.clone(),
                 refusal: state.refusal.clone(),
                 errors,
