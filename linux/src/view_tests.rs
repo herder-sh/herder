@@ -1876,11 +1876,16 @@ fn integrations_lists_the_machines_bots_then_the_catalog() {
         .downcast::<adw::AlertDialog>()
         .expect("the add-person dialog");
     assert_eq!(ask.heading().as_deref(), Some("Add person"));
-    entry(&ask, "Member ID").set_text("u04jo0004");
+    // Without a member ID it says so and stays.
+    let closed = closes(&ask);
     entry(&ask, "Name").set_text("Jo");
-    sent.borrow_mut().clear();
-    ask.emit_by_name_with_details::<()>("response", glib::Quark::from_str("add"), &[&"add"]);
+    click_response(&ask, "Add");
     settle(Duration::from_millis(50));
+    assert!(!closed.get(), "closed over its error");
+    entry(&ask, "Member ID").set_text("u04jo0004");
+    sent.borrow_mut().clear();
+    click_response(&ask, "Add");
+    until("the dialog closed", || closed.get());
     assert!(sent.borrow().iter().any(|(_, command)| matches!(
         command,
         CommandBody::PutBot { bot } if bot.allow.iter().any(|u| u.external_user_id == "U04JO0004" && u.display_name == "Jo")
@@ -5904,15 +5909,20 @@ pub(crate) fn press(window: &MainWindow, label: &str) {
 
 /// Presses Set up on Integrations' Scheduled jobs row.
 pub(crate) fn press_set_up(window: &MainWindow) {
+    press_set_up_on(window, "Scheduled jobs");
+}
+
+/// Presses Set up on Integrations' row `name`.
+fn press_set_up_on(window: &MainWindow, name: &str) {
     let row = window
-        .integrations_row("Scheduled jobs")
-        .expect("Scheduled jobs' row");
+        .integrations_row(name)
+        .unwrap_or_else(|| panic!("the {name} row"));
     let mut buttons: Vec<gtk::Button> = Vec::new();
     crate::window::find_all_for_test(row.upcast_ref(), &mut buttons);
     buttons
         .iter()
         .find(|button| button.label().as_deref() == Some("Set up"))
-        .expect("Set up on Scheduled jobs' row")
+        .unwrap_or_else(|| panic!("Set up on the {name} row"))
         .emit_clicked();
 }
 
@@ -6794,6 +6804,141 @@ fn jira_shows_its_last_error_and_connects_with_oauth_in_the_browser() {
         scope: ConnectionScope::Yours,
         auth: TrackerAuth::Oauth,
     }));
+}
+
+/// Clicks `dialog`'s own button for a response: libadwaita closes a dialog that can close
+/// before it says which response it was, which emitting `response` skips.
+fn click_response(dialog: &adw::AlertDialog, label: &str) {
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(dialog.upcast_ref(), &mut buttons);
+    buttons
+        .iter()
+        .find(|button| button.label().as_deref() == Some(label))
+        .unwrap_or_else(|| panic!("a {label} button"))
+        .emit_clicked();
+}
+
+/// Set once `dialog` closes.
+fn closes(dialog: &adw::AlertDialog) -> Rc<std::cell::Cell<bool>> {
+    let closed = Rc::new(std::cell::Cell::new(false));
+    let told = Rc::clone(&closed);
+    dialog.connect_closed(move |_| told.set(true));
+    closed
+}
+
+/// A bot whose tokens can't be saved keeps the Add bot dialog open with the reason (#1535);
+/// one that is saved closes it.
+#[gtk::test]
+fn add_bot_stays_open_until_the_bot_is_saved() {
+    use herder_protocol::LinkedHub;
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    let sent: Sent = Rc::default();
+    let log = Rc::clone(&sent);
+    let linked = Rc::new(std::cell::Cell::new(false));
+    let is_linked = Rc::clone(&linked);
+    window.set_sender(Rc::new(move |host_id: HostId, command: CommandBody| {
+        log.borrow_mut().push((host_id, command.clone()));
+        let linked = is_linked.get();
+        Box::pin(async move {
+            Ok(match command {
+                CommandBody::ListBots => CommandResult::Bots { bots: Vec::new() },
+                CommandBody::GetHubLink => CommandResult::HubLink {
+                    is_hub: false,
+                    hub: linked.then(|| {
+                        serde_json::from_value::<LinkedHub>(serde_json::json!({
+                            "address": "hub:7447", "fingerprint": "cd".repeat(32),
+                            "backup": true, "secrets": true,
+                        }))
+                        .expect("a hub link")
+                    }),
+                    volume: None,
+                    local_hub: false,
+                },
+                CommandBody::ListSecrets => CommandResult::Secrets {
+                    sets: Vec::new(),
+                    secrets: Vec::new(),
+                },
+                _ => CommandResult::Applied,
+            })
+        })
+    }));
+    let studio = crate::lists::tests::machine("studio", "studio", Vec::new());
+    let mut hub = crate::lists::tests::machine("hub", "hub", Vec::new());
+    hub.fingerprint = "cd".repeat(32);
+    window.show_machines(&[studio, hub]);
+    window.pick_for_test(crate::lists::Section::Integrations);
+    window.root().present();
+    settle(Duration::from_millis(50));
+    let open = || {
+        press_set_up_on(&window, "Telegram");
+        settle(Duration::from_millis(50));
+        let dialog = window.dialog();
+        entry(&dialog, "Name, as the chat shows it").set_text("ops");
+        entry(&dialog, "Bot token").set_text("123:abc");
+        let closed = closes(&dialog);
+        (dialog, closed)
+    };
+
+    let (dialog, closed) = open();
+    click_response(&dialog, "Add bot");
+    until("why not", || {
+        has(
+            &dialog_texts(dialog.upcast_ref()),
+            "The machine is linked to no hub",
+        )
+    });
+    assert!(!closed.get(), "closed over its error");
+    click_response(&dialog, "Cancel");
+    until("the dialog closed", || closed.get());
+
+    // Escape closes it too.
+    let (dialog, closed) = open();
+    settle(Duration::from_millis(50));
+    dialog.close();
+    until("the dialog closed", || closed.get());
+
+    linked.set(true);
+    let (dialog, closed) = open();
+    click_response(&dialog, "Add bot");
+    until("the dialog closed", || closed.get());
+    assert!(
+        sent.borrow()
+            .iter()
+            .any(|(host, command)| host.as_str() == "studio"
+                && matches!(command, CommandBody::PutBot { bot } if bot.name == "ops"))
+    );
+}
+
+/// An API token Jira's form can't send keeps the dialog open, to fill in what is missing.
+#[gtk::test]
+fn the_api_token_dialog_stays_open_while_a_field_is_missing() {
+    let (window, sent, _) = trackers_window();
+    window.open_tracker_for_test(&HostId::new("home-hub"), herder_protocol::Tracker::Jira);
+    until("the page", || {
+        has(&window.integrations_texts(), "Use an API token…")
+    });
+    press(&window, "Use an API token…");
+    settle(Duration::from_millis(100));
+    let dialog = window.dialog();
+    let closed = closes(&dialog);
+    entry(&dialog, "API token").set_text("ATATT-secret");
+    click_response(&dialog, "Connect");
+    settle(Duration::from_millis(50));
+    assert!(!closed.get(), "closed over its error");
+    assert!(has(
+        &dialog_texts(dialog.upcast_ref()),
+        "Give the site, the email and the token."
+    ));
+    entry(&dialog, "Site, such as example.atlassian.net").set_text("acme.atlassian.net");
+    entry(&dialog, "The herder account’s email").set_text("herder@acme.example");
+    click_response(&dialog, "Connect");
+    until("the dialog closed", || closed.get());
+    assert!(
+        commands(&sent)
+            .iter()
+            .any(|command| matches!(command, CommandBody::ConnectTracker { .. }))
+    );
 }
 
 #[gtk::test]

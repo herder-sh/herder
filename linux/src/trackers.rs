@@ -973,9 +973,9 @@ impl TrackerPage {
             .build();
         dialog.add_responses(&[("cancel", "Cancel"), ("connect", "Connect")]);
         dialog.set_response_appearance("connect", adw::ResponseAppearance::Suggested);
+        crate::answer_dialog::stays_open(&dialog);
         let page = self.clone();
         dialog.connect_response(Some("connect"), move |dialog, _| {
-            dialog.set_can_close(false);
             let (site, email, value) = (
                 site.text().trim().to_owned(),
                 email.text().trim().to_owned(),
@@ -983,20 +983,17 @@ impl TrackerPage {
             );
             if site.is_empty() || email.is_empty() || value.is_empty() {
                 crate::mcp::show(&message, "Give the site, the email and the token.", true);
-                dialog.set_can_close(true);
-                let dialog = dialog.clone();
-                glib::idle_add_local_once(move || dialog.set_can_close(false));
                 return;
             }
             // The token leaves the form before anything is sent.
             token.set_text("");
             crate::mcp::show(&message, "Checking the token with Jira…", false);
             dialog.set_response_enabled("connect", false);
+            dialog.set_response_enabled("cancel", false);
             let (page, dialog, message) = (page.clone(), dialog.clone(), message.clone());
             glib::spawn_future_local(async move {
                 match page.connect_token(site, email, &value).await {
                     Ok(integration) => {
-                        dialog.set_can_close(true);
                         dialog.force_close();
                         page.state.borrow_mut().error = None;
                         page.took(Load::Loaded(integration));
@@ -1004,8 +1001,8 @@ impl TrackerPage {
                     }
                     Err(why) => {
                         crate::mcp::show(&message, &why, true);
-                        dialog.set_can_close(true);
                         dialog.set_response_enabled("connect", true);
+                        dialog.set_response_enabled("cancel", true);
                     }
                 }
             });
