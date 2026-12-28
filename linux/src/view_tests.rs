@@ -6837,9 +6837,11 @@ fn add_bot_stays_open_until_the_bot_is_saved() {
     let log = Rc::clone(&sent);
     let linked = Rc::new(std::cell::Cell::new(false));
     let is_linked = Rc::clone(&linked);
+    let stuck = Rc::new(std::cell::Cell::new(true));
+    let is_stuck = Rc::clone(&stuck);
     window.set_sender(Rc::new(move |host_id: HostId, command: CommandBody| {
         log.borrow_mut().push((host_id, command.clone()));
-        let linked = is_linked.get();
+        let (linked, stuck) = (is_linked.get(), is_stuck.get());
         Box::pin(async move {
             Ok(match command {
                 CommandBody::ListBots => CommandResult::Bots { bots: Vec::new() },
@@ -6859,6 +6861,8 @@ fn add_bot_stays_open_until_the_bot_is_saved() {
                     sets: Vec::new(),
                     secrets: Vec::new(),
                 },
+                // The hub went away: its answer comes whenever it is back.
+                CommandBody::GrantSecretSet { .. } if stuck => std::future::pending().await,
                 _ => CommandResult::Applied,
             })
         })
@@ -6898,7 +6902,19 @@ fn add_bot_stays_open_until_the_bot_is_saved() {
     dialog.close();
     until("the dialog closed", || closed.get());
 
+    // So does Cancel while a save waits for a hub that went away.
     linked.set(true);
+    let (dialog, closed) = open();
+    click_response(&dialog, "Add bot");
+    until("the save under way", || {
+        sent.borrow()
+            .iter()
+            .any(|(_, command)| matches!(command, CommandBody::GrantSecretSet { .. }))
+    });
+    click_response(&dialog, "Cancel");
+    until("the dialog closed", || closed.get());
+
+    stuck.set(false);
     let (dialog, closed) = open();
     click_response(&dialog, "Add bot");
     until("the dialog closed", || closed.get());

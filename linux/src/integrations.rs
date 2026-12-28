@@ -2081,7 +2081,7 @@ impl IntegrationsPage {
             .build();
         dialog.add_responses(&[("cancel", "Cancel"), ("add", "Add bot")]);
         dialog.set_response_appearance("add", adw::ResponseAppearance::Suggested);
-        crate::answer_dialog::stays_open(&dialog);
+        let close = crate::answer_dialog::stays_open(&dialog);
         let page = self.clone();
         dialog.connect_response(Some("add"), move |dialog, _| {
             let target = targets.get(machine.selected() as usize).cloned();
@@ -2105,20 +2105,18 @@ impl IntegrationsPage {
             app_token.set_text("");
             show(&message, "Saving the tokens on the hub…", false);
             dialog.set_response_enabled("add", false);
-            dialog.set_response_enabled("cancel", false);
-            let page = page.clone();
+            let (page, close) = (page.clone(), Rc::clone(&close));
             let dialog = dialog.clone();
             let message = message.clone();
             glib::spawn_future_local(async move {
                 match page.save_bot(&host_id, bot, &setup).await {
                     Ok(()) => {
-                        dialog.force_close();
+                        close();
                         page.ask_bots(&host_id);
                     }
                     Err(err) => {
                         show(&message, &err, true);
                         dialog.set_response_enabled("add", true);
-                        dialog.set_response_enabled("cancel", true);
                     }
                 }
             });
@@ -2906,17 +2904,17 @@ impl IntegrationsPage {
             .build();
         dialog.add_responses(&[("cancel", "Cancel"), ("add", "Add")]);
         dialog.set_response_appearance("add", adw::ResponseAppearance::Suggested);
-        crate::answer_dialog::stays_open(&dialog);
+        let close = crate::answer_dialog::stays_open(&dialog);
         let page = self.clone();
         let (host, id) = (host_id.clone(), bot_id.clone());
-        dialog.connect_response(Some("add"), move |dialog, _| {
+        dialog.connect_response(Some("add"), move |_, _| {
             let people = page
                 .bot(&host, &id)
                 .map(|bot| bot.allow)
                 .unwrap_or_default();
             match person(&member.text(), &name.text(), &people) {
                 Ok(user) => {
-                    dialog.force_close();
+                    close();
                     page.change(&host, &id, |bot| bot.allow.push(user));
                 }
                 Err(why) => show(&message, &why, true),
