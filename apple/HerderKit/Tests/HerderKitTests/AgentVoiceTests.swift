@@ -422,7 +422,12 @@ extension DictationTests {
             #expect(await talk.came(to: .problem(.notSent)))
             try await Task.sleep(for: AgentVoice.answerTime + .seconds(1))
             #expect(talk.voice.state == .problem(.notSent))
+            // Back in herder, with a sheet still over it.
+            _ = talk.voice.leaves(.covered)
             talk.voice.returns()
+            try await Task.sleep(for: AgentVoice.answerTime + .seconds(1))
+            #expect(talk.voice.state == .problem(.notSent))
+            talk.voice.returns(.covered)
             #expect(talk.voice.state == .problem(.notSent))
             #expect(await talk.rests(.idle))
         }

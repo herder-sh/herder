@@ -273,6 +273,13 @@ struct FleetView: View {
         })
     }
 
+    #if os(iOS)
+    /// Whether a sheet is over the card that shows what is said to the agent.
+    private var coversCard: Bool {
+        sheet != nil || actionRequest != nil || compact && draft != nil || nearbyCard.wrappedValue
+    }
+    #endif
+
     private var presenting: some View {
         content
         .onChange(of: listensNearby, initial: true) { _, listens in nearby.foreground(listens) }
@@ -344,9 +351,9 @@ struct FleetView: View {
             .onChange(of: sheet != nil || actionRequest != nil || draft != nil) { _, over in if over { leaveAgentSheet() } }
             #if os(iOS)
             // Nor is the card that shows what is being said: that ends there and is kept.
-            .onChange(of: sheet != nil || actionRequest != nil || compact && draft != nil) { _, over in
+            .onChange(of: coversCard) { _, over in
                 guard AgentVoice.shared.fleet === fleet else { return }
-                if over { _ = AgentVoice.shared.leaves() } else { AgentVoice.shared.returns() }
+                if over { _ = AgentVoice.shared.leaves(.covered) } else { AgentVoice.shared.returns(.covered) }
             }
             #endif
             // What is said to the agent names the page on screen, while herder is in front, unless
@@ -357,7 +364,10 @@ struct FleetView: View {
             .onAppear { AppCommands.shared.windows += 1 }
             .onDisappear {
                 AppCommands.shared.windows -= 1
-                if AgentVoice.shared.fleet === fleet { AgentVoice.shared.pageBehind = nil }
+                if AgentVoice.shared.fleet === fleet {
+                    AgentVoice.shared.pageBehind = nil
+                    AgentVoice.shared.returns(.covered)
+                }
             }
             .onChange(observing: { fleet.machines.filter { $0.connection == .connected }.map(\.hostId) }) { _, _ in
                 performPending()

@@ -130,8 +130,9 @@ final class AgentVoice {
     /// What the person was at when herder left the screen, with the recording under way.
     private enum Left { case talking, sending }
     @ObservationIgnored private var left: Left?
-    /// Nobody sees what shows: herder is off the screen, or a sheet is over it.
-    @ObservationIgnored private var away = false
+    /// Why nobody sees what shows: herder is off the screen, or a sheet is over the card.
+    enum Unseen { case offScreen, covered }
+    @ObservationIgnored private var unseen: Set<Unseen> = []
     @ObservationIgnored private var withKey = false
     /// Sent once the two seconds are over.
     @ObservationIgnored private var waiting: Said?
@@ -406,8 +407,8 @@ final class AgentVoice {
 
     /// herder leaves the screen. What is being said ends there and is kept, not sent; what was sent
     /// goes at once, with nobody there to take it back. Whether any of it is still on its way.
-    func leaves() -> Bool {
-        away = true
+    func leaves(_ why: Unseen = .offScreen) -> Bool {
+        unseen.insert(why)
         if recording != nil, left == nil {
             left = state == .finishing ? .sending : .talking
             finish()
@@ -420,9 +421,8 @@ final class AgentVoice {
     }
 
     /// herder is on the screen again: what came meanwhile shows for its whole time.
-    func returns() {
-        guard away else { return }
-        away = false
+    func returns(_ why: Unseen = .offScreen) {
+        guard unseen.remove(why) != nil, unseen.isEmpty else { return }
         if Self.tells(state) { show(state) }
     }
 
@@ -540,7 +540,7 @@ final class AgentVoice {
         }
     }
 
-    private func stays(_ state: State) -> Bool { hovered || away && Self.tells(state) }
+    private func stays(_ state: State) -> Bool { hovered || !unseen.isEmpty && Self.tells(state) }
 
     /// A button of what shows was used, or the question answered.
     func dismiss() {
