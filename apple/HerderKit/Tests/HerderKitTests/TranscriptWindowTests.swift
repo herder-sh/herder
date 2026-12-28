@@ -31,7 +31,7 @@ struct TranscriptWindowTests {
         #expect(window.reachesEnd(in: grown))
     }
 
-    @Test func aReaderGoingUpGetsMoreAboveAndTheEndGoes() {
+    @Test func aReaderGoingUpGetsMoreAboveAndTheEndGoesAfter() {
         let all = blocks(0..<1000)
         var window = TranscriptWindow()
         window.hold(in: all)
@@ -39,6 +39,8 @@ struct TranscriptWindowTests {
         window.extendUp(in: all)
         #expect(window.range(in: all) == first - TranscriptWindow.page..<1000)
         for _ in 0..<50 { window.extendUp(in: all) }
+        #expect(window.range(in: all) == 0..<1000)
+        window.trimEnd()
         #expect(window.range(in: all) == 0..<TranscriptWindow.most)
         // And back down.
         window.extendDown(in: all)

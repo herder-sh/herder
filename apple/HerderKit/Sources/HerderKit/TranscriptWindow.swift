@@ -7,8 +7,8 @@ import Foundation
 struct TranscriptWindow: Equatable {
     /// How many blocks come in at a time.
     static let page = 30
-    /// The most blocks kept as the reader goes up.
-    static let most = 600
+    /// The most blocks kept once the reader stands still up the transcript.
+    static let most = 300
 
     /// The first block laid out; `nil` for the session's last ones, as they come.
     private var first: String?
@@ -35,12 +35,15 @@ struct TranscriptWindow: Equatable {
         take(range(in: blocks), of: blocks)
     }
 
-    /// Lays out a page more above. Past `most`, the last blocks go, far below the reader.
+    /// Lays out a page more above. None go below at once: the view keeps its distance from the
+    /// end as they come, which would move the reader by the height of those that went.
     mutating func extendUp(in blocks: [TranscriptBlock]) {
         let range = range(in: blocks)
-        let start = max(0, range.lowerBound - Self.page)
-        take(start..<min(range.upperBound, start + Self.most), of: blocks)
+        take(max(0, range.lowerBound - Self.page)..<range.upperBound, of: blocks)
     }
+
+    /// Past `most`, lets the last blocks go, far below the reader.
+    mutating func trimEnd() { rows = min(rows, Self.most) }
 
     /// Lays out a page more below.
     mutating func extendDown(in blocks: [TranscriptBlock]) {

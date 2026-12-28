@@ -228,6 +228,53 @@ final class TranscriptScrollTests {
         #expect(abs(scroll.fromEnd - fromEnd - 3000) < 1, "\(scroll.position)\n\(transcriptLog())")
     }
 
+    /// Far up a long session the rows far below go. They went as more came in above, and the view,
+    /// keeping its distance from the end meanwhile, moved the reader by their height.
+    @Test func farUpALongSessionTheRowsThatGoBelowMoveNothing() async throws {
+        fleet.applyForTesting(SessionUpdate(events: longSession(&script, turns: 140), streaming: []), to: script.key)
+        let scroll = try await open()
+        var step = 0, went = false
+        while !went, step < 200, scroll.top > 300 {
+            step += 1
+            let (text, spot) = try #require(Self.texts(in: scroll).first { $0.0.hasPrefix("Next step") || $0.1 >= 0 })
+            await Self.wheel(scroll, 200)
+            if let now = textSpot(scroll, text), text.hasPrefix("Next step") {
+                #expect(abs(now - spot - 200) < 20, "step \(step): \(scroll.position)\n\(transcriptLog())")
+            }
+            guard step % 10 == 0 else { continue }
+            // Standing still, more rows come in above and those far below go.
+            let still = Self.texts(in: scroll).first { $0.0.hasPrefix("Next step") }
+            let fromEnd = scroll.fromEnd
+            await Self.spin(0.8)
+            await Self.settle(scroll)
+            if let still { #expect(textSpot(scroll, still.0) == still.1, "standing still: \(scroll.position)\n\(transcriptLog())") }
+            went = scroll.fromEnd < fromEnd - 1000
+        }
+        #expect(went, "no rows went below: \(scroll.position)")
+    }
+
+    /// The turn a reader is up in ends and folds all they read, the first row laid out with it.
+    /// The place they had is gone, and looking for it kept the rows above from coming in.
+    @Test func aTurnThatFoldsAroundTheReaderLeavesTheSessionsStartInReach() async throws {
+        fleet.applyForTesting(SessionUpdate(events: longSession(&script, turns: 50) + [script.event(.turnStarted(turnId: "n"))]
+            + (0..<130).map { round in
+                script.event(.itemAdded(item: Item(agentMessage: nil, parentCallId: nil, id: "m\(round)", turnId: "n",
+                                                   body: .assistantMessage(text: "Part \(round) of a long turn."))))
+            }, streaming: []), to: script.key)
+        let scroll = try await open()
+        await Self.wheel(scroll, 1000)
+        try #require(Self.texts(in: scroll).allSatisfy { $0.0.hasPrefix("Part ") }, "\(scroll.position)")
+        fleet.applyForTesting(SessionUpdate(events: [script.event(.turnCompleted(turnId: "n", usage: nil))], streaming: []),
+                              to: script.key)
+        await Self.settle(scroll)
+        var step = 0
+        while Self.texts(in: scroll).allSatisfy({ $0.0 != "Next step 0." }), step < 60 {
+            step += 1
+            await Self.wheel(scroll, 500)
+        }
+        #expect(textSpot(scroll, "Next step 0.") != nil, "the start is out of reach: \(scroll.position)\n\(transcriptLog())")
+    }
+
     /// The owner's session went blank on the Mac: rows resizing as they appear (a page's card
     /// measured after it loads) under a jump left the lazy stack over rows it never drew.
     @Test func aLongSessionKeepsItsRowsOnScreenWhereverItIsScrolled() async throws {
