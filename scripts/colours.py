@@ -28,6 +28,8 @@ TOKEN_FILES = {
     "apple/HerderKit/Sources/HerderKit/CodeHighlight.swift": "the code-syntax highlighting palette",
     "apple/HerderKit/Sources/HerderKit/TerminalPane.swift": "the terminal emulator's colours",
     "apple/Watch/Palette.swift": "the watch app's roles; the watch cannot link HerderKit",
+    "apple/AgentActivity/Sources/AgentActivity/ActivityPalette.swift":
+        "the Live Activity's roles; its extension does not link HerderKit",
     "linux/src/theme.rs": "the Linux app's tokens, as CSS colours",
     "crates/herder-tui/src/ui/theme.rs": "the TUI's roles and the terminal's ANSI palette",
     "crates/herder-tui/src/views/screenshots.rs": "writes each terminal colour as its ANSI escape",
