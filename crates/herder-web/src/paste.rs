@@ -115,9 +115,9 @@ pub fn expires(link: &FleetLink) -> Option<Timestamp> {
 
 /// Whether a browser can open `address`, one a link names a machine at: a `wss://` one (a
 /// tunnel's, with a web-PKI certificate; `https://` names the same), or at loopback a plain
-/// `ws://` (or `http://`) one, as `trunk serve` has. A `host:port`, a WireGuard route, the Durable Object relay (its upgrade needs a
-/// header, which a browser can't send) and a route through a hub (`hub://`) are not;
-/// [`reachable`] follows the last.
+/// `ws://` (or `http://`) one, as `trunk serve` has. A `host:port`, a WireGuard route, the
+/// Durable Object relay (its upgrade needs a header, which a browser can't send) and a route
+/// through a hub (`hub://`) are not; [`reachable`] follows the last.
 fn browser_opens(address: &str) -> bool {
     let Ok(url) = url::Url::parse(address) else {
         return false;
