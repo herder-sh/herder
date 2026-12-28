@@ -198,10 +198,13 @@ private struct PendingRow<Trailing: View>: View {
         }
         .padding(.vertical, Space.p8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // The fill reaches past the content, as a task row's highlight does, so the text stays
-        // on the list's edge.
-        .background(filled ? Theme.raised : hovering ? Theme.raised.opacity(0.6) : .clear,
-                    in: RoundedRectangle(cornerRadius: Radius.md).inset(by: -Space.p8))
+        // The fill reaches past the content sideways, as a task row's highlight does, so the text
+        // stays on the list's edge. Not up or down, where it would cover the rows next to it.
+        .background {
+            RoundedRectangle(cornerRadius: Radius.md)
+                .fill(filled ? Theme.raised : hovering ? Theme.raised.opacity(0.6) : .clear)
+                .padding(.horizontal, -Space.p8)
+        }
     }
 }
 
