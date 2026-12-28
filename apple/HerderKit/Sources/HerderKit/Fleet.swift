@@ -994,12 +994,16 @@ public final class Fleet {
     /// Starts a session from a draft in the background, so the draft is free to close and
     /// another to start meanwhile: it is listed in `starting` until its machine creates it, when
     /// the session's own row, titled by the prompt on its way, takes its place. A failure puts
-    /// the prompt back in the draft, kept in `drafts`, and is toasted.
+    /// the prompt back in the draft, kept in `drafts`, and is toasted; so does the next launch, if
+    /// the app quits before the machine answers.
     func start(
         _ draft: Draft, accountId: AccountId, model: String, mode: PermissionMode, prompt: String,
-        images: [Herder.Image] = [], files: [PromptFile] = [], drafts: PromptDrafts = .shared
+        images: [Herder.Image] = [], files: [PromptFile] = [], choices: PromptDrafts.Content.Choices? = nil,
+        drafts: PromptDrafts = .shared
     ) -> Task<Result<SessionKey, any Error>, Never> {
-        let pending = StartingSession(draft: draft, prompt: prompt)
+        let held = drafts.hold(PromptDrafts.Content(text: prompt, images: images, files: files, choices: choices),
+                               from: draft, for: draft.hostId)
+        let pending = StartingSession(draft: draft, prompt: prompt, held: held)
         starting.append(pending)
         return Task {
             defer { starting.removeAll { $0.id == pending.id } }
@@ -1008,10 +1012,12 @@ public final class Fleet {
                     on: draft.hostId, repo: draft.createArguments.repo,
                     projectId: try await cloneIfMissing(draft.createArguments.projectId, on: draft.hostId),
                     chat: draft.isChat, accountId: accountId, model: model, mode: mode, prompt: prompt,
-                    images: images, files: files, created: { starting.removeAll { $0.id == pending.id } }))
+                    images: images, files: files, created: {
+                        drafts.placed(held)
+                        starting.removeAll { $0.id == pending.id }
+                    }))
             } catch {
-                drafts.restore(PromptDrafts.Content(text: prompt, images: images, files: files, draft: draft),
-                               for: draft.key)
+                drafts.putBack(held)
                 let machine = machines.first { $0.hostId == draft.hostId }
                 let name = machine?.name ?? draft.hostId
                 if let need = HostNeed.of(error, on: machine) {
@@ -1659,6 +1665,8 @@ struct StartingSession: Identifiable, Equatable {
     let id = UUID()
     let draft: Draft
     let prompt: String
+    /// The request `PromptDrafts` holds it by.
+    let held: String
 }
 
 struct Toast: Identifiable, Equatable {

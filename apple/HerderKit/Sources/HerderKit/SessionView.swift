@@ -1193,7 +1193,8 @@ struct DraftSessionView: View {
     /// Moves the draft to another project, picked from its heading.
     let moved: (Draft) -> Void
     /// Where the prompt goes as it is typed, for the draft's card in the list beside it.
-    var typed: Binding<String>?
+    var typed: Binding<TypedPrompt>?
+    var drafts: PromptDrafts = .shared
     @State private var hostId: HostId = ""
     /// The provider and model it starts on; picking another provider's model switches to it.
     @State private var choice = ModelCatalog.Choice(provider: "", model: "")
@@ -1219,6 +1220,8 @@ struct DraftSessionView: View {
     @State private var best = true
     /// On the best machine, the request once the hub took it, as its `placements` last said.
     @State private var placement: Placement?
+    /// The hub's id for a request it has not listed yet, as when it is away.
+    @State private var awaited: PlacementId?
     /// A request for the best machine is on its way to the hub, or waits there.
     @State private var placing = false
     /// That request until the hub answers it, followed while this view is open.
@@ -1352,37 +1355,43 @@ struct DraftSessionView: View {
         // The need was the machine's the start failed on.
         .onChange(of: hostId) { need = nil }
         .onAppear {
+            // Back from the project picker, which a phone pushes over it: it shows as it was.
+            guard hostId.isEmpty else { return }
             hostId = draft.hostId
             choice = fleet.draftChoice(on: hostId, projectId: draft.projectId)
             mode = fleet.machines.first { $0.hostId == draft.hostId }?.projects
                 .first { $0.projectId == draft.projectId }?.defaultPermissionMode ?? ModePreference.mode(for: draft)
-            if let kept = PromptDrafts.shared.load(draft.key) {
+            if let kept = drafts.load(draft.key) {
                 text = kept.text
                 images = kept.herderImages
                 files = kept.promptFiles
+                if let choices = kept.choices { take(choices) }
             }
             pickUp()
         }
         // The hub's placements carry the request on, to the session once placed.
-        // They can come after the draft opened, as on a launch: an empty one picks its request up,
-        // though not one sent meanwhile from another of your devices.
+        // They can come after the draft opened, as on a launch.
         .onChange(of: hub?.placements ?? []) {
-            if starting == nil, draftContent.isEmpty { pickUp(sentHere: true) }
+            if starting == nil { pickUp() }
             follow()
         }
         // What was sent came back to the draft: the hub refused it, or has it no more.
-        .onChange(of: PromptDrafts.shared.returned[draft.key]) { returned() }
+        .onChange(of: drafts.returned[draft.key]) { returned() }
         // Kept a moment after the last keystroke, and at once on leaving; not while the
         // session is starting, so a sent prompt is not kept again.
         .task(id: draftContent) {
             guard starting == nil else { return }
             // At once while a sent prompt may come back: it is put before what is kept here.
-            if !PromptDrafts.shared.holdsAny(from: draft.key) {
+            if !drafts.holdsAny(from: draft.key) {
                 guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
             }
-            PromptDrafts.shared.save(draftContent, for: draft.key)
+            drafts.save(draftContent, for: draft.key)
         }
-        .onChange(of: text, initial: true) { typed?.wrappedValue = text }
+        .onChange(of: text, initial: true) { typed?.wrappedValue = TypedPrompt(key: draft.key, text: text) }
+        #if os(macOS)
+        // Quitting does not wait for the moment after the last keystroke, nor closes the view.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in keep() }
+        #endif
         // A machine's accounts can come after the draft opens: a hub's logins do once the
         // machine has fetched them from its hub, so a machine just set up has none at first.
         // A draft with no provider yet, or one the machine has no account of now, takes the
@@ -1397,9 +1406,7 @@ struct DraftSessionView: View {
         .task(id: request) {
             if let request { await follow(request) }
         }
-        .onDisappear {
-            if starting == nil { PromptDrafts.shared.save(draftContent, for: draft.key) }
-        }
+        .onDisappear { keep() }
         // A phone shows the draft full screen; the picker pushes there rather than open over it.
         .sheet(isPresented: Binding(get: { picking && !compact }, set: { picking = $0 })) {
             ProjectPicker(fleet: fleet, newProject: false, picked: move(to:))
@@ -1452,9 +1459,9 @@ struct DraftSessionView: View {
 
     /// Moves to the picked project, taking the prompt along; the draft left behind is forgotten.
     private func move(to picked: Draft) {
-        guard picked.key != draft.key else { return }
-        PromptDrafts.shared.move(PromptDrafts.Content(text: text, images: images, files: files, draft: picked),
-                                 from: draft.key, to: picked.key)
+        guard picked.place != draft.place else { return }
+        drafts.move(PromptDrafts.Content(text: text, images: images, files: files, draft: picked, choices: choices),
+                    from: draft.key, to: picked.key)
         // Emptied, so leaving this draft does not keep the prompt here again.
         text = ""
         images = []
@@ -1463,11 +1470,38 @@ struct DraftSessionView: View {
     }
 
     private var draftContent: PromptDrafts.Content {
-        PromptDrafts.Content(text: text, images: images, files: files, draft: target)
+        PromptDrafts.Content(text: text, images: images, files: files, draft: target, choices: choices)
+    }
+
+    /// Keeps what is written; not while the session is starting, so a sent prompt is not kept
+    /// again.
+    private func keep() {
+        if starting == nil { drafts.save(draftContent, for: draft.key) }
     }
 
     /// The draft on the machine picked, for its card in the lists.
-    private var target: Draft { Draft(hostId: hostId, projectId: draft.projectId, repo: draft.repo) }
+    private var target: Draft {
+        var target = draft
+        target.hostId = hostId
+        return target
+    }
+
+    private var choices: PromptDrafts.Content.Choices {
+        .init(best: best, provider: choice.provider, model: choice.model, accountId: accountId,
+              mode: ModePreference.name(mode))
+    }
+
+    /// Picks what was picked when the draft was kept. A provider the machine has no account of
+    /// now gives way to its default, though not before its accounts are known.
+    private func take(_ choices: PromptDrafts.Content.Choices) {
+        best = choices.best
+        choice = ModelCatalog.Choice(provider: choices.provider, model: choices.model)
+        if !fleet.providers(on: hostId).isEmpty {
+            choice = fleet.draftChoice(choice, movedTo: hostId, projectId: draft.projectId)
+        }
+        accountId = choices.accountId
+        mode = ModePreference.mode(named: choices.mode)
+    }
 
     /// Every account on the machine, of each provider; picking another provider's account
     /// switches to that provider's default model.
@@ -1503,7 +1537,7 @@ struct DraftSessionView: View {
             }
             best = false
             hostId = id
-            if draft.projectId != nil || draft.isChat { MachinePreference.remember(id, for: draft.key) }
+            if draft.projectId != nil || draft.isChat { MachinePreference.remember(id, for: draft.place) }
             choice = fleet.draftChoice(choice, movedTo: id, projectId: draft.projectId)
         }
     }
@@ -1522,10 +1556,11 @@ struct DraftSessionView: View {
             return
         }
         ModePreference.remember(mode, for: draft)
-        if draft.projectId != nil || draft.isChat { MachinePreference.remember(hostId, for: draft.key) }
-        PromptDrafts.shared.save(PromptDrafts.Content(text: "", images: []), for: draft.key)
+        if draft.projectId != nil || draft.isChat { MachinePreference.remember(hostId, for: draft.place) }
+        // Held for the start before the draft goes, so it is on disk throughout.
         sent = fleet.start(target, accountId: account.accountId, model: choice.model, mode: mode, prompt: prompt,
-                           images: images, files: files)
+                           images: images, files: files, choices: choices, drafts: drafts)
+        drafts.save(PromptDrafts.Content(text: "", images: []), for: draft.key)
         withAnimation(.smooth(duration: 0.4)) {
             starting = prompt
             error = nil
@@ -1567,11 +1602,12 @@ struct DraftSessionView: View {
                                  model: choice.model.isEmpty ? nil : choice.model,
                                  permissionMode: mode, needs: [], prompt: prompt.isEmpty ? nil : prompt,
                                  images: images, files: files)
-        PromptDrafts.shared.save(PromptDrafts.Content(text: "", images: []), for: draft.key)
-        request = fleet.place(spec, from: target, on: hub.hostId)
+        request = fleet.place(spec, from: target, on: hub.hostId, choices: choices, drafts: drafts)
+        drafts.save(PromptDrafts.Content(text: "", images: []), for: draft.key)
         withAnimation(.smooth(duration: 0.4)) {
             placing = true
             placement = nil
+            awaited = nil
             starting = prompt
             error = nil
             need = nil
@@ -1596,22 +1632,15 @@ struct DraftSessionView: View {
         }
     }
 
-    /// Picks up a request of yours still waiting for the project, or still on its way to the hub.
-    /// With `sentHere`, only one this device sent.
-    private func pickUp(sentHere: Bool = false) {
-        let drafts = PromptDrafts.shared
-        if let sending = fleet.placing(from: draft.key) {
-            request = sending.answer
-            starting = drafts.held(sending.id)?.text ?? ""
-        } else if let pending = BestMachine.pending(for: draft.projectId, in: fleet.machines,
-                                                    held: { drafts.request(of: $0) != nil }),
-                  !sentHere || drafts.request(of: pending.placementId) != nil {
-            placement = pending
-            // Nothing for one sent from another of your devices.
-            starting = drafts.request(of: pending.placementId).flatMap { drafts.held($0.id) }?.text ?? ""
-        } else {
-            return
-        }
+    /// Picks up the request for the best machine this draft was sent with, or follows from another
+    /// of your devices, while its session is not there. One written in since shows that instead.
+    private func pickUp() {
+        guard draftContent.isEmpty, let mine = fleet.awaited(in: drafts).first(where: { $0.draft.key == draft.key })
+        else { return }
+        request = fleet.placing(from: draft.key, drafts: drafts)?.answer
+        placement = mine.placement
+        awaited = drafts.requests[mine.id]?.placement ?? BestMachine.followed(by: draft)
+        starting = mine.prompt
         best = true
         placing = true
     }
@@ -1620,19 +1649,21 @@ struct DraftSessionView: View {
     /// another one still held; the draft has it for later.
     private func returned() {
         if request != nil { return }
-        if let placement, PromptDrafts.shared.request(of: placement.placementId) != nil { return }
+        if let placement, drafts.request(of: placement.placementId) != nil { return }
         takeBack()
     }
 
     /// Shows the draft as it is kept, with what was sent put back in it, to send again.
     private func takeBack() {
-        let kept = PromptDrafts.shared.load(draft.key)
+        let kept = drafts.load(draft.key)
         withAnimation(.smooth(duration: 0.4)) {
             text = kept?.text ?? ""
             images = kept?.herderImages ?? []
             files = kept?.promptFiles ?? []
+            if let choices = kept?.choices { take(choices) }
             starting = nil
             placement = nil
+            awaited = nil
             placing = false
         }
     }
@@ -1640,11 +1671,15 @@ struct DraftSessionView: View {
     /// Takes in where the request stands from the hub's `placements`; once placed, opens the
     /// session.
     private func follow() {
+        if placement == nil, let awaited {
+            placement = hub?.placements.first { $0.placementId == awaited }
+        }
         guard let request = placement else { return }
         let latest = BestMachine.latest(request, in: fleet.machines)
         if latest != request { placement = latest }
         if let key = BestMachine.session(of: latest, in: fleet.machines) {
             placement = nil
+            awaited = nil
             placing = false
             created(key)
         }
@@ -1671,7 +1706,7 @@ struct DraftSessionView: View {
         case .success(let key):
             created(key)
         case .failure(let failure):
-            let kept = PromptDrafts.shared.load(draft.key)
+            let kept = drafts.load(draft.key)
             withAnimation(.smooth(duration: 0.4)) {
                 starting = nil
                 text = kept?.text ?? ""
@@ -1685,8 +1720,8 @@ struct DraftSessionView: View {
 }
 
 /// The machine last picked for a new session in a project, or last started one in it on,
-/// remembered per project on this device, and for chats by `Draft.chatKey`, so one project's machine does not carry over to
-/// another; its new sessions start there while it has the project.
+/// remembered on this device by `Draft.place`, per project and once for all chats, so one project's
+/// machine does not carry over to another; its new sessions start there while it has the project.
 enum MachinePreference {
     private static func key(_ projectId: String) -> String { "machine." + projectId }
 
@@ -1702,10 +1737,14 @@ enum MachinePreference {
 /// The permission mode new sessions of a project start in, remembered on this device; full
 /// access until changed.
 enum ModePreference {
-    private static func key(_ draft: Draft) -> String { "mode." + draft.key }
+    private static func key(_ draft: Draft) -> String { "mode." + draft.place }
 
     static func mode(for draft: Draft) -> PermissionMode {
-        switch UserDefaults.standard.string(forKey: key(draft)) {
+        mode(named: UserDefaults.standard.string(forKey: key(draft)))
+    }
+
+    static func mode(named name: String?) -> PermissionMode {
+        switch name {
         case "read_only": .readOnly
         case "ask": .ask
         case "auto_edit": .autoEdit
@@ -1714,13 +1753,16 @@ enum ModePreference {
     }
 
     static func remember(_ mode: PermissionMode, for draft: Draft) {
-        let value = switch mode {
+        UserDefaults.standard.set(name(mode), forKey: key(draft))
+    }
+
+    static func name(_ mode: PermissionMode) -> String {
+        switch mode {
         case .readOnly: "read_only"
         case .ask: "ask"
         case .autoEdit: "auto_edit"
         case .fullAccess: "full_access"
         }
-        UserDefaults.standard.set(value, forKey: key(draft))
     }
 }
 

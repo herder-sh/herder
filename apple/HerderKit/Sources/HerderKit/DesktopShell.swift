@@ -18,6 +18,7 @@ struct DesktopShell: View {
     let opened: (SessionKey) -> Void
     /// Carries out a command, as the menu bar does.
     let perform: (AppCommand) -> Void
+    var drafts: PromptDrafts = .shared
     @AppStorage("sidebarCollapsed") private var sidebarCollapsed = true
     @AppStorage(ProjectOrder.sortKey) private var projectSort = ProjectSort.manual
     @AppStorage(ProjectOrder.manualKey) private var projectOrder = ""
@@ -26,7 +27,7 @@ struct DesktopShell: View {
     /// Puts the keyboard in the sidebar's search once it shows, as the rail's search asks.
     @State private var searching = false
     /// The open draft's prompt as typed, for its card.
-    @State private var typed = ""
+    @State private var typed = TypedPrompt()
 
     var body: some View {
         HStack(spacing: 0) {
@@ -128,7 +129,7 @@ struct DesktopShell: View {
         switch item {
         case .project(let id):
             let project = lists.projects.first { $0.id == id }
-            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
+            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, drafts: drafts, opened: opened,
                            start: ("New session", { perform(.newSession) })) {
                 Pane(fleet: fleet, title: project?.name ?? "Project",
                      status: project.map { ProjectSessions.status(live: $0.live, archived: $0.archived) } ?? "",
@@ -154,7 +155,7 @@ struct DesktopShell: View {
             }
             .pollsTasks(fleet)
         case .chats:
-            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
+            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, drafts: drafts, opened: opened,
                            start: ("New chat", { perform(.newSession) })) {
                 Pane(fleet: fleet, title: "Chats",
                      status: ProjectSessions.status(live: lists.chats, archived: lists.archivedChats, noun: .chat),
@@ -166,14 +167,13 @@ struct DesktopShell: View {
                     }
                 } actions: {
                     BoardSortMenu(BoardSort.sessions, key: BoardSort.sessionsKey, inHeader: true)
-                    let started = Draft.chat(fleet: fleet)
-                    PaneButton(title: "New chat", symbol: "plus", prominent: true) { draft = started }
-                        .disabled(started == nil)
+                    PaneButton(title: "New chat", symbol: "plus", prominent: true) { draft = Draft.chat(fleet: fleet) }
+                        .disabled(Draft.chat(fleet: fleet) == nil)
                 }
             }
         case .bots(let id):
             let groups = lists.bots(id)
-            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
+            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, drafts: drafts, opened: opened,
                            start: nil) {
                 Pane(fleet: fleet, title: id == nil ? "Bots" : groups.first.map(fleet.botName) ?? "Bots",
                      status: BotSessions.status(groups), switcher: switcher) {
@@ -190,7 +190,7 @@ struct DesktopShell: View {
                 }
             }
         case .board:
-            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, opened: opened,
+            ListAndSession(fleet: fleet, session: $session, draft: $draft, typed: $typed, drafts: drafts, opened: opened,
                            start: ("New session", { perform(.newSession) })) {
                 Pane(fleet: fleet, title: "Sessions", status: boardStatus(lists), switcher: switcher) {
                     drafting { BoardView(fleet: fleet, selection: $session, query: query) }
@@ -227,33 +227,14 @@ struct DesktopShell: View {
         }
     }
 
-    /// A list under the cards of the sessions being written, so they show among the rest until
-    /// started or dropped: those sent and starting, the open draft, then those left unsent;
-    /// each that `shows`, by default every one but a chat.
+    /// A list under the rows of the sessions being written (`DraftRows`), so they show among the
+    /// rest until started or dropped: each that `shows`, by default every one but a chat.
     private func drafting<List: View>(
-        _ shows: (Draft) -> Bool = { !$0.isChat }, @ViewBuilder _ list: () -> List
+        _ shows: @escaping (Draft) -> Bool = { !$0.isChat }, @ViewBuilder _ list: () -> List
     ) -> some View {
-        let unsent = PromptDrafts.shared.unsent.compactMap { kept in kept.draft.map { (draft: $0, text: kept.text) } }
-            .filter { $0.draft.key != draft?.key && shows($0.draft) }
-        let cards = (draft.map { [(draft: $0, text: typed)] } ?? []) + unsent
-        let starting = fleet.starting.filter { shows($0.draft) }
-        return VStack(spacing: 0) {
-            ForEach(starting) { start in
-                StartingCard(start: start, fleet: fleet)
-                    .frame(maxWidth: 760)
-                    .padding(.horizontal, Theme.paneMargin)
-            }
-            ForEach(cards, id: \.draft.key) { card in
-                DraftCard(draft: card.draft, fleet: fleet, text: card.text, open: card.draft.key == draft?.key) {
-                    draft = card.draft
-                } drop: {
-                    PromptDrafts.shared.drop(card.draft)
-                    if draft?.key == card.draft.key { draft = nil }
-                }
-                .frame(maxWidth: 760)
-                .padding(.horizontal, Theme.paneMargin)
-            }
-            list().padding(.top, cards.isEmpty && starting.isEmpty ? 0 : Space.p4)
+        VStack(spacing: 0) {
+            DraftRows(fleet: fleet, draft: $draft, typed: typed, drafts: drafts, shows: shows)
+            list()
         }
     }
 
@@ -277,7 +258,8 @@ private struct ListAndSession<List: View>: View {
     let fleet: Fleet
     @Binding var session: SessionKey?
     @Binding var draft: Draft?
-    @Binding var typed: String
+    @Binding var typed: TypedPrompt
+    let drafts: PromptDrafts
     let opened: (SessionKey) -> Void
     /// What starts one from the empty detail, as ⌘N does: "New chat" in Chats; `nil` where
     /// none starts here, as in Bots, whose sessions start from Slack or Telegram.
@@ -338,7 +320,8 @@ private struct ListAndSession<List: View>: View {
 
     @ViewBuilder private var detail: some View {
         if let draft {
-            DraftSessionView(fleet: fleet, draft: draft, created: opened, moved: { self.draft = $0 }, typed: $typed)
+            DraftSessionView(fleet: fleet, draft: draft, created: opened, moved: { self.draft = $0 }, typed: $typed,
+                             drafts: drafts)
                 .id(draft.id)
         } else if let session {
             SessionView(fleet: fleet, key: session) { self.session = $0 }
@@ -795,9 +778,10 @@ struct ProjectSessions: View {
     let query: String
     /// Where a tapped session opens beside the list; `nil` pushes it.
     var selection: Binding<SessionKey?>?
-    /// The sessions sent from a draft here that are still starting, on iPhone, which shows no
-    /// draft cards beside its lists.
-    var starting: [StartingSession] = []
+    /// On iPhone, the draft open and which of the drafts are the list's: their rows (`DraftRows`)
+    /// lead it. The Mac and iPad show them above the list.
+    var drafting: (draft: Binding<Draft?>, shows: (Draft) -> Bool)?
+    var drafts: PromptDrafts = .shared
     /// Whether it lists Chats, whose empty state says so.
     var chats = false
     @AppStorage(BoardSort.sessionsKey) private var sort = BoardSort.standard
@@ -811,13 +795,16 @@ struct ProjectSessions: View {
         let rows = sections.flatMap(\.trees) + (showsArchived ? archived : [])
         let machines = Self.spansMachines(live + self.archived)
         let agent = chats && PersonalAgentRow.shows(fleet, query: query)
+        let undrafted = drafting.map { DraftRows.isEmpty(in: fleet, drafts: drafts, shows: $0.shows) } ?? true
         List {
             // The person's agent, a chat, pinned above the chats.
             if agent {
                 PersonalAgentRow(fleet: fleet, selection: selection).taskListRow()
             }
-            ForEach(starting) { StartingCard(start: $0, fleet: fleet).taskListRow() }
-            if open.isEmpty && archived.isEmpty && starting.isEmpty && !agent {
+            if let drafting {
+                DraftRows(fleet: fleet, draft: drafting.draft, drafts: drafts, listed: true, shows: drafting.shows)
+            }
+            if open.isEmpty && archived.isEmpty && undrafted && !agent {
                 Group {
                     if query.isEmpty {
                         if chats {

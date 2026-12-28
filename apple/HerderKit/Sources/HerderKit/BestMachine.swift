@@ -27,20 +27,27 @@ enum BestMachine {
         hub.herderVersion.map { ProviderVersions.version($0, isNewerThan: lastWithoutAttachments) } ?? false
     }
 
-    /// Your own request for a session in `projectId`, still waiting or starting, as your hub
-    /// lists it: the draft shows it again when it opens. One `held` says this device sent comes
-    /// before one from another of your devices.
-    static func pending(
-        for projectId: String?, in machines: [Machine], held: (PlacementId) -> Bool = { _ in false }
-    ) -> Placement? {
-        guard let projectId, let hub = hub(in: machines) else { return nil }
-        let yours = hub.placements.filter { placement in
-            guard placement.projectId == projectId, placement.personId == hub.personId else { return false }
+    /// Your own requests still waiting or starting, as your hub lists them.
+    static func pending(in machines: [Machine]) -> [Placement] {
+        guard let hub = hub(in: machines) else { return [] }
+        return hub.placements.filter { placement in
             if case .placed = placement.state { return false }
-            return true
+            return placement.personId == hub.personId
         }
-        return yours.first { held($0.placementId) } ?? yours.first
     }
+
+    /// The draft that follows `placement`, a request sent from another of your devices.
+    static func draft(following placement: Placement, on hostId: HostId) -> Draft {
+        Draft(hostId: hostId, projectId: placement.projectId, token: following + placement.placementId)
+    }
+
+    /// The request from another of your devices that `draft` follows.
+    static func followed(by draft: Draft) -> PlacementId? {
+        guard let token = draft.token, token.hasPrefix(following) else { return nil }
+        return PlacementId(token.dropFirst(following.count))
+    }
+
+    private static let following = "placement:"
 
     /// `placement` as the hub's `placements` last said, else as it was.
     static func latest(_ placement: Placement, in machines: [Machine]) -> Placement {
@@ -74,14 +81,45 @@ enum BestMachine {
     }
 }
 
+/// A request of yours for a session on the best machine, for its row in the lists: its draft
+/// follows it and can cancel it.
+struct AwaitedSession: Identifiable, Equatable {
+    let id: String
+    let draft: Draft
+    /// Empty for one sent from another of your devices.
+    let prompt: String
+    /// Once a connected hub lists it.
+    let placement: Placement?
+}
+
 extension Fleet {
+    /// Your requests for the best machine whose sessions are not there yet: those sent from
+    /// here, then those from your other devices.
+    func awaited(in drafts: PromptDrafts = .shared) -> [AwaitedSession] {
+        let pending = BestMachine.pending(in: machines)
+        let here = drafts.sent.compactMap { held -> AwaitedSession? in
+            guard let request = held.request, let draft = held.draft,
+                  !starting.contains(where: { $0.held == request.id }) else { return nil }
+            return AwaitedSession(id: request.id, draft: draft, prompt: held.text,
+                                  placement: pending.first { $0.placementId == request.placement })
+        }
+        let elsewhere = pending.filter { drafts.request(of: $0.placementId) == nil }.map { placement in
+            let hostId = Draft.inProject(placement.projectId, fleet: self)?.hostId ?? ""
+            return AwaitedSession(id: placement.placementId, draft: BestMachine.draft(following: placement, on: hostId),
+                                  prompt: "", placement: placement)
+        }
+        return here + elsewhere
+    }
+
     /// Asks `hub` for a session on the best machine from a draft, in the background, so the
     /// draft is free to close meanwhile. What was sent is held in `drafts` until the session is
     /// placed (`settlePlacements`); a refusal puts it back in the draft, and is toasted.
     func place(
-        _ spec: PlacementSpec, from draft: Draft, on hub: HostId, drafts: PromptDrafts = .shared
+        _ spec: PlacementSpec, from draft: Draft, on hub: HostId, choices: PromptDrafts.Content.Choices? = nil,
+        drafts: PromptDrafts = .shared
     ) -> Task<Result<Placement, any Error>, Never> {
-        let id = drafts.hold(PromptDrafts.Content(text: spec.prompt ?? "", images: spec.images, files: spec.files),
+        let id = drafts.hold(PromptDrafts.Content(text: spec.prompt ?? "", images: spec.images, files: spec.files,
+                                                  choices: choices),
                              from: draft, for: hub)
         let request = Task<Result<Placement, any Error>, Never> {
             defer { placing[id] = nil }
@@ -128,8 +166,8 @@ extension Fleet {
     }
 
     /// Takes in what became of the requests held in `drafts`: one placed is done with, and one
-    /// its hub no longer has goes back in its draft, as does one the app quit on before the hub
-    /// answered. Those may have started, so the toast says to look first.
+    /// its hub no longer has goes back in its draft, as does one the app quit on before the hub, or
+    /// the machine it was to start on, answered. Those may have started, so the toast says to look first.
     func settlePlacements(in drafts: PromptDrafts = .shared) {
         for request in drafts.requests.values where !isMoving(request) {
             guard let placement = request.placement, let hub = machines.first(where: { $0.hostId == request.hub }) else {
@@ -158,9 +196,10 @@ extension Fleet {
         giveBack(request, in: drafts)
     }
 
-    /// Whether `request` is on its way to the hub, or its cancel is.
+    /// Whether `request` is on its way to the hub or its machine, or its cancel is.
     private func isMoving(_ request: PromptDrafts.Content.Request) -> Bool {
-        placing[request.id] != nil || request.placement.map(cancellingPlacements.contains) == true
+        placing[request.id] != nil || starting.contains { $0.held == request.id }
+            || request.placement.map(cancellingPlacements.contains) == true
     }
 
     private func giveBack(_ request: PromptDrafts.Content.Request, in drafts: PromptDrafts) {
