@@ -769,6 +769,24 @@ state's words; what is Apple's own:
 - Screenshots: `agent-line-*.png` (HerderKit's tests, every state in light and dark), and
   `mac-`, `ios-` and `ipad-agent-chat.png` and `-agent-line.png` (`apple/ScreenshotTests`).
 
+#### 4.8.2 Talking to the personal agent on the Mac (`AgentVoice`, `AgentVoiceMac`, `AgentCapsule`)
+
+The words and rules are in `docs/specs/personal-agent.md` ("Voice on the Mac" of Decided in P39.20).
+
+- **`AgentVoice`** has nothing of the platform's: what a key press, its release, Undo and Escape do, what
+  is sent and what is kept. It listens with `Dictation`, following its settings (`Speech.chosen`), and
+  opens the microphone before the speech model has loaded.
+- **`AgentVoiceMac`** runs from launch, with or without a window: the system-wide key (`Shortcut.talkToAgent`,
+  ⌃⇧⌘ Space), Escape (also with the key's modifiers held) as a system-wide key only while herder listens, and the capsule's window, 440 pt
+  wide under the menu bar of the screen in use. The window never takes the keyboard from the app in
+  front.
+- **The menu bar mark** is the agent's letter in a disc, a template image, and amber when the agent
+  needs the person.
+- **Settings → Shortcuts** has the key with the others, and says when macOS refuses it. Under General,
+  "Your agent" has **Show in the menu bar** and **Open herder at login**.
+- Screenshots: `agent-voice-*.png` (HerderKit's tests, every state in light and dark). The key, the
+  microphone and the login item cannot be tried in CI.
+
 ### 4.9 Activity (`Activity`, `ActivityChip`, `ActivityPanel`)
 
 One place for everything long-running this device started: CLI installs and updates, account
@@ -1188,7 +1206,7 @@ phone), `mac-new-session.png`, `ios-new-session.png`, `mac-machine-settings.png`
   A tooltip ends with the key in brackets, "Dictate, on this device (⇧⌘D)", and drops it when
   the key is cleared.
 - **Defaults** are the keys the app had: ⌘N new session, ⌥⌘N new chat, ⌃⌥⌘D Speak to chat,
-  ⌘J the personal agent’s chat,
+  ⌃⇧⌘ Space talk to the personal agent (system-wide, Mac only; §4.8.2), ⌘J its chat,
   ⌘R reconnect, ⌘/ the cheat sheet, ⇧⌘\ sidebar, ⌘\ session list, ⌥⌘I events, ⌘1–⌘6 the
   sections, ⌘[ back, ⇧⌘D dictate, ⌘↩ send, ⌘F find, ⌘G and ⇧⌘G next and previous match, ⌘\`
   terminal; in the artifact viewer ⌘[ and ⌘] step, ⌘9 fit width, ⌘- ⌘0 ⌘= zoom, ⌘S save.
