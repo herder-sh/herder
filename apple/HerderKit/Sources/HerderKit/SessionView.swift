@@ -9,7 +9,7 @@ struct SessionView: View {
     let key: SessionKey
     var drafts: PromptDrafts = .shared
     /// Opens another session (a child); `nil` pushes it.
-    var open: (@MainActor (SessionId) -> Void)?
+    var open: ((SessionKey) -> Void)?
 
     var body: some View {
         // A session a hub replicates is listed from its host or from the hub as they
@@ -35,7 +35,7 @@ private struct SessionPane: View {
     let opened: SessionKey
     let drafts: PromptDrafts
     /// Opens another session (a child); `nil` pushes it.
-    var open: (@MainActor (SessionId) -> Void)?
+    var open: ((SessionKey) -> Void)?
     @State private var pushedFork: SessionKey?
     /// Whether the session's host has been out of reach for `Fleet.awayDelay`.
     @State private var awayLong = false
@@ -1900,7 +1900,7 @@ enum InspectorPresentation: Equatable {
 private struct ChildRequests: View {
     let fleet: Fleet
     let key: SessionKey
-    let open: (@MainActor (SessionId) -> Void)?
+    let open: ((SessionKey) -> Void)?
 
     var body: some View {
         let requests = fleet.lists.requests(under: key)
