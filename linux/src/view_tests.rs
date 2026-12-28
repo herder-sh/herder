@@ -2911,7 +2911,14 @@ fn a_bots_person_sheet_changes_their_switches_and_herder_user() {
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
-    assert!(sent.borrow().is_empty());
+    // The page asks for the bots' statuses every few seconds, which changes nothing.
+    assert!(
+        !sent
+            .borrow()
+            .iter()
+            .any(|command| matches!(command, CommandBody::PutBot { .. })),
+        "removed before it was confirmed"
+    );
     let mut buttons: Vec<gtk::Button> = Vec::new();
     crate::window::find_all_for_test(ask.upcast_ref(), &mut buttons);
     buttons
@@ -6271,6 +6278,8 @@ fn the_agents_chat_is_headed_by_its_name_and_all_machines() {
     window.apply(&key, &update);
     window.open(&key);
     settle(Duration::from_millis(200));
+    // A tiling desktop may have made the window narrow, where the header says its state instead.
+    window.session_view().set_compact(false);
     let (texts, agent) = window.session_view().header_for_test();
     assert_eq!(
         texts[..3],
