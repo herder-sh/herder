@@ -267,7 +267,7 @@ impl ToolHandler for TaskTools {
                 ToolCall::Answer(input) => success(manager.answer(caller, input).await),
                 ToolCall::Escalate(input) => success(manager.escalate(caller, input).await),
                 ToolCall::Publish(input) => success(manager.publish(caller, input).await),
-                ToolCall::Overview(OverviewInput {}) => success(manager.overview(caller).await),
+                ToolCall::Overview(input) => success(manager.overview(caller, input).await),
                 ToolCall::Command(input) => success(manager.command(caller, input).await),
                 ToolCall::Secrets(SecretsInput {}) => success(manager.list_secrets().await),
                 ToolCall::StoreSecret(input) => success(manager.store_secret(caller, input).await),
@@ -405,11 +405,38 @@ pub(super) fn rank(mode: PermissionMode) -> u8 {
     }
 }
 
+/// Whether `overview` lists a session with `status` when not asked for archived ones; clears
+/// the `summary` of an idle one.
+fn keep_in_overview(status: SessionStatus, summary: &mut Option<String>) -> bool {
+    if status == SessionStatus::Idle {
+        *summary = None;
+    }
+    status != SessionStatus::Archived
+}
+
 impl SessionManager {
     /// `overview`: the daemon as its apps see it.
-    async fn overview(&self, caller: SessionId) -> Result<OverviewOutput, ToolError> {
-        let overview = self.control()?.overview().await.map_err(tool_error)?;
-        let (machines, machines_unavailable) = self.hub_machines(&caller).await;
+    ///
+    /// Archived sessions pile up by the hundred, and a result too large for the agent's CLI is
+    /// cut or saved to a file, which a read-only agent has no shell to search. So they, and
+    /// idle sessions' summaries, are listed only when asked for.
+    async fn overview(
+        &self,
+        caller: SessionId,
+        input: OverviewInput,
+    ) -> Result<OverviewOutput, ToolError> {
+        let mut overview = self.control()?.overview().await.map_err(tool_error)?;
+        let (mut machines, machines_unavailable) = self.hub_machines(&caller).await;
+        if !input.archived {
+            overview
+                .sessions
+                .retain_mut(|session| keep_in_overview(session.status, &mut session.summary));
+            for machine in &mut machines {
+                machine
+                    .sessions
+                    .retain_mut(|session| keep_in_overview(session.status, &mut session.summary));
+            }
+        }
         Ok(OverviewOutput {
             you: caller,
             sessions: overview.sessions,
