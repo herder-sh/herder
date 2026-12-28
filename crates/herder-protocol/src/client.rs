@@ -952,8 +952,9 @@ pub enum CommandBody {
         /// An assertion over a fresh `passkey_challenge`.
         assertion: Box<PasskeyAssertion>,
         /// The certificate fingerprint of the device the caller inspected, as `waiting_login`
-        /// named it: refused with `conflict` when another device waits with the code. Absent,
-        /// whichever device waits is approved; a daemon too old to know the field ignores it.
+        /// named it. A daemon that checks it refuses with `conflict` when another device waits
+        /// with the code. Absent, or sent to a daemon that doesn't check it (an older one),
+        /// whichever device waits is approved, so a caller can't count on it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         device: Option<String>,
     },

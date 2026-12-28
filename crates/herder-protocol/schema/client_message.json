@@ -2622,7 +2622,7 @@
               "type": "string"
             },
             "device": {
-              "description": "The certificate fingerprint of the device the caller inspected, as `waiting_login`\nnamed it: refused with `conflict` when another device waits with the code. Absent,\nwhichever device waits is approved; a daemon too old to know the field ignores it.",
+              "description": "The certificate fingerprint of the device the caller inspected, as `waiting_login`\nnamed it. A daemon that checks it refuses with `conflict` when another device waits\nwith the code. Absent, or sent to a daemon that doesn't check it (an older one),\nwhichever device waits is approved, so a caller can't count on it.",
               "type": [
                 "string",
                 "null"
