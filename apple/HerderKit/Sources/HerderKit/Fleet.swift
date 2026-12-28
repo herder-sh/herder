@@ -665,13 +665,13 @@ public final class Fleet {
                kept.showsMore(than: boxes[standIn]?.model) { continue }
             retained.remove(key)
             boxes[key] = nil
-            // Listed again, it no longer knows its first prompt was refused: that stays on disk,
-            // for the next launch to put back in its draft.
-            if allCopies(of: key).allSatisfy({ boxes[$0] == nil }) { refusedStarts[key] = nil }
             // A copy another stands for keeps its mark: the session is done on either.
             if heads[key] == nil { done.remove(key) }
             listsChanged()
         }
+        // Listed again, a session no longer knows its first prompt was refused: that stays on
+        // disk, for the next launch to put back in its draft.
+        refusedStarts = refusedStarts.filter { start in allCopies(of: start.key).contains { boxes[$0] != nil } }
     }
 
     /// Folds a session's updates, cached state first, until it is no longer listed.
@@ -1129,13 +1129,14 @@ public final class Fleet {
         }
     }
 
-    /// Lets go of what `drafts` holds as `held` for `key`'s start, once its machine has the prompt:
-    /// one refused stays on disk, as its session shows it only while the app runs.
+    /// Lets go of what `drafts` holds as `held` for `key`'s start, just submitted, once its machine
+    /// has the prompt: one refused stays on disk, as its session shows it only while the app runs.
+    /// The answer to the send tells, as the session may have gone, or come back anew, meanwhile.
     func started(_ key: SessionKey, from held: String, in drafts: PromptDrafts) {
+        guard refusals[key] != nil else { return drafts.placed(held) }
         drafts.shelve(held)
-        guard session(key) != nil else { return }
+        guard session(key)?.outbox.contains(where: { $0.state != .delivered }) == true else { return }
         refusedStarts[key] = { drafts.placed(held) }
-        releaseStart(key)
     }
 
     /// Lets go of a refused first prompt once nothing sent to its session is refused or on its way.

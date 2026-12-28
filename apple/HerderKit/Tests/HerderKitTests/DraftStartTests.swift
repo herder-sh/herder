@@ -67,6 +67,30 @@ struct DraftStartTests {
         #expect(PromptDrafts(directory: drafts.directory).unsent.map(\.draft) == [draft])
     }
 
+    /// What the machine answered tells, not the session, which may go while the prompt is on its way.
+    @Test func aFirstPromptIsJudgedByItsAnswerWhenItsSessionIsGone() async throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            throw CancellationError()
+        }
+        let gone = machine("studio", name: "studio", sessions: [])
+        let key = SessionKey(hostId: "studio", sessionId: "01A")
+        func onDisk() -> [String] { PromptDrafts(directory: drafts.directory).sent.map(\.text) }
+        fleet.update([gone])
+        let taken = drafts.hold(.init(text: "Taken.", images: []), from: Draft(hostId: "studio"), for: "studio")
+        fleet.started(key, from: taken, in: drafts)
+        #expect(onDisk().isEmpty)
+
+        let refused = drafts.hold(.init(text: "Refused.", images: []), from: Draft(hostId: "studio"), for: "studio")
+        // No profile knows this machine, so the client refuses to send to it. The session comes
+        // back before `started`, without what was sent.
+        await fleet.send(.sendPrompt(sessionId: "01A", text: "Refused.", images: [], files: []), about: key)
+        var script = Script("01A", host: "studio")
+        fleet.applyForTesting(SessionUpdate(events: [script.event(created())], streaming: []), to: key)
+        fleet.started(key, from: refused, in: drafts)
+        fleet.applyForTesting(SessionUpdate(events: [], streaming: []), to: key)
+        #expect(onDisk() == ["Refused."])
+    }
+
     @Test(.enabled(if: FakeDaemon.path != nil, "needs HERDER_FAKE_DAEMON"))
     func aSentDraftStartsInTheBackground() async throws {
         let daemon = try FakeDaemon()
