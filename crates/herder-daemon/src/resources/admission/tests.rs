@@ -455,7 +455,7 @@ fn a_personal_agents_turn_starts_whatever_the_host_says() {
     }));
     let hold = admission.hold();
 
-    let agent = admission.admit_now(&turn());
+    let agent = admitted(admission.admit_now(&turn()));
     assert_eq!(admission.resources().running_turns, 2);
     assert_eq!(hold.turns(), 2, "an update waits for it too");
     assert!(line.try_recv().is_err(), "it lets nobody else through");
@@ -466,4 +466,31 @@ fn a_personal_agents_turn_starts_whatever_the_host_says() {
     assert!(line.try_recv().is_err(), "it takes up a slot while it runs");
     drop(agent);
     assert!(line.try_recv().is_ok());
+}
+
+#[test]
+fn a_closed_hold_lets_no_agent_start_and_waits_for_one_that_runs() {
+    let (admission, _) = admission(1);
+    let hold = admission.hold();
+    let agent = admitted(admission.admit_now(&turn()));
+    assert!(!hold.close(true), "its turn still runs");
+    drop(agent);
+    assert!(hold.close(true));
+    let mut held = waiting(admission.admit_now(&turn()));
+    admission.recheck();
+    assert!(held.try_recv().is_err());
+}
+
+#[test]
+fn a_call_that_outlives_its_turn_takes_no_slot_from_the_next() {
+    let (admission, _) = admission(1);
+    let agent = turn();
+    let first = admitted(admission.request(&agent));
+    let call = admission.park(&agent).unwrap();
+    drop(first);
+    let second = admitted(admission.request(&agent));
+    drop(call);
+    assert_eq!(admission.resources().running_turns, 1);
+    drop(second);
+    assert_eq!(admission.resources().running_turns, 0);
 }

@@ -13,7 +13,7 @@
 //!
 //! A turn the host cannot admit waits in one FIFO queue across all sessions. Waiting turns
 //! are admitted in order when a running turn ends and every [`RECHECK_INTERVAL`]; a turn
-//! never overtakes an earlier one. A running turn holds a [`Permit`]; dropping it frees the
+//! never overtakes an earlier one, but for a personal agent's. A running turn holds a [`Permit`]; dropping it frees the
 //! turn's slot.
 //!
 //! A turn blocked in a tool call that waits for its children ([`Admission::park`]) uses no
@@ -25,7 +25,8 @@
 //!
 //! A personal agent's turn never waits ([`Admission::admit_now`]): its person is on the other
 //! end, and its read-only CLI builds nothing, so it costs the host next to nothing. It starts
-//! whatever the constraints, the line or a hold say, and counts as running like any other.
+//! whatever the constraints, the line or a hold say, and counts as running like any other. Only
+//! once a hold is closed ([`Hold::close`]), as the daemon is about to stop, does it wait too.
 //!
 //! `spawn` asks [`Admission::host_constraint`] and is refused as `host_busy` while memory,
 //! load or pressure binds; a child spawned while only the turn limit binds waits for a slot
@@ -186,14 +187,26 @@ struct State {
     budget: Budget,
     /// Turns holding a permit and not parked: the turns counted against the limit.
     running: u32,
-    /// Each session holding a permit, with how many of its tool calls park it now.
-    holders: HashMap<SessionId, u32>,
+    /// Each session holding a permit.
+    holders: HashMap<SessionId, Holder>,
+    /// How many permits were given so far, to tell them apart.
+    permits: u64,
     /// Turns waiting for a permit, oldest first; a closed one was given up.
     waiting: VecDeque<(SessionId, oneshot::Sender<Permit>)>,
     /// What clients were sent last.
     published: Option<HostResources>,
-    /// Holds alive: while any is, no turn is admitted.
+    /// Holds alive: while any is, no turn is admitted but a personal agent's.
     holds: u32,
+    /// Whether a hold was closed: no turn at all is admitted any more.
+    closed: bool,
+}
+
+/// A session's permit, as the host counts it.
+struct Holder {
+    /// Which permit it is: a later turn of the session has another.
+    permit: u64,
+    /// How many of the turn's tool calls park it now.
+    parked: u32,
 }
 
 /// Whether a turn may start now.
@@ -209,14 +222,21 @@ pub struct Permit {
     /// `None` once the slot was never taken or is already freed.
     shared: Option<Arc<Shared>>,
     session: SessionId,
+    id: u64,
 }
 
 impl Drop for Permit {
     fn drop(&mut self) {
         if let Some(shared) = self.shared.take() {
             let mut state = shared.lock();
-            // A parked turn's slot is free already.
-            if state.holders.remove(&self.session) == Some(0) {
+            if state
+                .holders
+                .get(&self.session)
+                .is_some_and(|holder| holder.permit == self.id)
+                && let Some(holder) = state.holders.remove(&self.session)
+                // A parked turn's slot is free already.
+                && holder.parked == 0
+            {
                 state.running = state.running.saturating_sub(1);
             }
             shared.admit(&mut state);
@@ -230,22 +250,26 @@ impl Drop for Permit {
 pub struct Parked {
     shared: Arc<Shared>,
     session: SessionId,
+    permit: u64,
 }
 
 impl Drop for Parked {
     fn drop(&mut self) {
         let mut state = self.shared.lock();
-        // Nothing to take back once the turn ended meanwhile.
-        if let Some(parked) = state.holders.get_mut(&self.session) {
-            *parked = parked.saturating_sub(1);
-            if *parked == 0 {
+        // Nothing to take back once the turn ended meanwhile, though the session's next runs.
+        if let Some(holder) = state.holders.get_mut(&self.session)
+            && holder.permit == self.permit
+        {
+            holder.parked = holder.parked.saturating_sub(1);
+            if holder.parked == 0 {
                 state.running += 1;
             }
         }
     }
 }
 
-/// Keeps new turns from starting while it lives; dropping it admits the turns that waited.
+/// Keeps new turns from starting while it lives, but for a personal agent's; dropping it admits
+/// the turns that waited.
 pub struct Hold {
     shared: Arc<Shared>,
 }
@@ -270,6 +294,14 @@ impl Hold {
             ended.await;
         }
     }
+
+    /// Lets no turn start any more, a personal agent's neither, as the daemon is about to stop;
+    /// with `idle`, only if none runs now. Whether it did.
+    pub fn close(&self, idle: bool) -> bool {
+        let mut state = self.shared.lock();
+        state.closed |= !idle || state.holders.is_empty();
+        state.closed
+    }
 }
 
 impl Drop for Hold {
@@ -293,9 +325,11 @@ impl Admission {
                     budget,
                     running: 0,
                     holders: HashMap::new(),
+                    permits: 0,
                     waiting: VecDeque::new(),
                     published: None,
                     holds: 0,
+                    closed: false,
                 }),
             }),
         }
@@ -333,28 +367,22 @@ impl Admission {
                 .constraint(state.running, reading.as_ref())
                 .is_none()
         {
-            state.running += 1;
-            state.holders.insert(session.clone(), 0);
-            return Ticket::Admitted(Permit {
-                shared: Some(Arc::clone(shared)),
-                session: session.clone(),
-            });
+            return Ticket::Admitted(shared.grant(&mut state, session));
         }
         let (permit, waiting) = oneshot::channel();
         state.waiting.push_back((session.clone(), permit));
         Ticket::Waiting(waiting)
     }
 
-    /// Admits `session`'s next turn now, whatever room the host has and whoever waits: for a
-    /// personal agent's turns only.
-    pub fn admit_now(&self, session: &SessionId) -> Permit {
+    /// Admits `session`'s next turn now, whatever room the host has and whoever waits, unless
+    /// the daemon is about to stop: for a personal agent's turns only.
+    pub fn admit_now(&self, session: &SessionId) -> Ticket {
         let mut state = self.shared.lock();
-        state.running += 1;
-        state.holders.insert(session.clone(), 0);
-        Permit {
-            shared: Some(Arc::clone(&self.shared)),
-            session: session.clone(),
+        if state.closed {
+            drop(state);
+            return self.request(session);
         }
+        Ticket::Admitted(self.shared.grant(&mut state, session))
     }
 
     /// Lends `session`'s slot to other turns while its turn waits for its children, until the
@@ -362,19 +390,21 @@ impl Admission {
     pub fn park(&self, session: &SessionId) -> Option<Parked> {
         let shared = &self.shared;
         let mut state = shared.lock();
-        let parked = state.holders.get_mut(session)?;
-        *parked += 1;
-        if *parked == 1 {
+        let holder = state.holders.get_mut(session)?;
+        holder.parked += 1;
+        let (permit, parked) = (holder.permit, holder.parked);
+        if parked == 1 {
             state.running = state.running.saturating_sub(1);
             shared.admit(&mut state);
         }
         Some(Parked {
             shared: Arc::clone(shared),
             session: session.clone(),
+            permit,
         })
     }
 
-    /// Starts no new turn until the hold drops; turns asking meanwhile wait in line.
+    /// Starts no new turn but a personal agent's until the hold drops; turns asking meanwhile wait in line.
     pub fn hold(&self) -> Hold {
         self.shared.lock().holds += 1;
         Hold {
@@ -450,6 +480,23 @@ impl Admission {
 }
 
 impl Shared {
+    /// Gives `session` a slot.
+    fn grant(self: &Arc<Self>, state: &mut State, session: &SessionId) -> Permit {
+        state.running += 1;
+        state.permits += 1;
+        let holder = Holder {
+            permit: state.permits,
+            parked: 0,
+        };
+        let id = holder.permit;
+        state.holders.insert(session.clone(), holder);
+        Permit {
+            shared: Some(Arc::clone(self)),
+            session: session.clone(),
+            id,
+        }
+    }
+
     /// Hands permits to waiting turns, oldest first, while the host has room and nothing holds
     /// them.
     fn admit(self: &Arc<Self>, state: &mut State) {
@@ -471,12 +518,7 @@ impl Shared {
             let Some((session, waiting)) = state.waiting.pop_front() else {
                 return;
             };
-            state.running += 1;
-            state.holders.insert(session.clone(), 0);
-            let permit = Permit {
-                shared: Some(Arc::clone(self)),
-                session: session.clone(),
-            };
+            let permit = self.grant(state, &session);
             if let Err(mut permit) = waiting.send(permit) {
                 // The turn was given up meanwhile; its slot was never used. Freed here rather
                 // than by the drop, which would take the lock this holds.

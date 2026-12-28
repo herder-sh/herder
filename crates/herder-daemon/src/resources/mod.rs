@@ -68,7 +68,7 @@ use tracing::{info, warn};
 
 use crate::fanout::Fanout;
 
-pub use admission::{Admission, Budget, Parked, Permit, ProcHost, ReadHost, Reading, Ticket};
+pub use admission::{Admission, Budget, Hold, Parked, Permit, ProcHost, ReadHost, Reading, Ticket};
 pub use cgroup::Sample;
 pub use docker::Docker;
 

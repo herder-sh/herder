@@ -1001,7 +1001,7 @@ onto the new binary; owners only, and never an agent. It answers `Applied` once 
 started, or is refused with `unsupported` when the daemon does not run as the service herder
 installed or cannot write its binary, and with `conflict` while an update runs. Its stages
 arrive in `Machine::update`: `WaitingForIdle { running_turns }` (with `when: Idle`, until no
-turn runs; no new turn starts meanwhile), `Downloading { from, to }`, `Restarting { from, to }`
+turn runs; no new turn starts meanwhile but a personal agent's), `Downloading { from, to }`, `Restarting { from, to }`
 just before the restart, `UpToDate { version }`, or `Failed { reason }`, which changed nothing.
 `UpdateDaemon { when: Now }` sent while one waits for its turns starts it at once. After the
 restart the client reconnects as after any, and `Machine::herder_version` shows the version it

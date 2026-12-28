@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
 use crate::fanout::Fanout;
-use crate::resources::Admission;
+use crate::resources::{Admission, Hold};
 
 /// Set once the binary was updated; [`crate::run`] reports it when it returns.
 static UPDATED: AtomicBool = AtomicBool::new(false);
@@ -131,7 +131,9 @@ impl Updater {
     }
 
     /// Runs the update up to its last stage: `restarting` once the new binary is in place.
-    /// New turns wait until the daemon restarts, or start again when it does not.
+    /// New turns wait until the daemon restarts, or start again when it does not. A personal
+    /// agent's still start until the new binary is in place; an update that waits for idle then
+    /// waits for them too.
     async fn run(
         &self,
         update: SelfUpdate,
@@ -140,17 +142,14 @@ impl Updater {
         fanout: &Arc<Fanout>,
     ) -> UpdateStage {
         let hold = self.admission.as_ref().map(|admission| admission.hold());
-        if let (UpdateWhen::Idle, Some(hold)) = (when, &hold) {
-            let waiting = hold.idle(|running_turns| {
-                fanout.daemon_update(UpdateStage::WaitingForIdle { running_turns });
-            });
-            tokio::select! {
-                () = waiting => {}
-                () = now.notified() => info!("an owner asked to update now"),
-            }
+        let mut wait = when == UpdateWhen::Idle;
+        if let Some(hold) = &hold
+            && wait
+        {
+            wait = idle(hold, now, fanout).await;
         }
-        let fanout = Arc::clone(fanout);
-        let installed = tokio::task::spawn_blocking(move || install(&update, &fanout)).await;
+        let told = Arc::clone(fanout);
+        let installed = tokio::task::spawn_blocking(move || install(&update, &told)).await;
         let stage = match installed {
             Ok(Ok(Some((from, to)))) => UpdateStage::Restarting {
                 from: from.to_string(),
@@ -167,10 +166,30 @@ impl Updater {
             },
         };
         if matches!(stage, UpdateStage::Restarting { .. }) {
+            if let Some(hold) = &hold {
+                while !hold.close(wait) {
+                    wait = idle(hold, now, fanout).await;
+                }
+            }
             // Held until the daemon stops, so no turn starts that the restart would end.
             std::mem::forget(hold);
         }
         stage
+    }
+}
+
+/// Waits until no turn runs, telling `fanout` how many do, or until an owner asks `now` to go on
+/// all the same: false then.
+async fn idle(hold: &Hold, now: &Notify, fanout: &Fanout) -> bool {
+    let waiting = hold.idle(|running_turns| {
+        fanout.daemon_update(UpdateStage::WaitingForIdle { running_turns });
+    });
+    tokio::select! {
+        () = waiting => true,
+        () = now.notified() => {
+            info!("an owner asked to update now");
+            false
+        }
     }
 }
 

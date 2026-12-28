@@ -771,7 +771,7 @@ No contract changes: the apps have `list_ledger`, `send_prompt` and `answer_ques
   of every session 17 times in 112 hours, 165 s in the median and 21 minutes at most, which was
   also the longest wait of a person's message. Its CLI is read-only and there is one per person,
   so its turns cost the machine next to nothing. They count as running, so other sessions wait
-  as before, and an update still waits for them to end. Its helpers wait like any session.
+  as before, and an update still waits for them to end, also for one that starts while it downloads. Its helpers wait like any session.
 - *Rejected:* a place at the head of the line, which still waits for a turn to end, hours at
   worst; and slots kept free for agents, which take room from everyone while no agent runs.
 

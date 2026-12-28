@@ -15,6 +15,11 @@ const NEW_BINARY: &[u8] = b"herder 99.0.0";
 /// Serves a release dir laid out like GitHub Releases, `/latest` redirecting to `LATEST`'s
 /// tag, with `checksum` as the tarball's `.sha256`, or its real one.
 fn release_server(checksum: Option<&str>) -> String {
+    gated_server(checksum, None)
+}
+
+/// [`release_server`], which serves the tarball only once `gate` hears something.
+fn gated_server(checksum: Option<&str>, gate: Option<std::sync::mpsc::Receiver<()>>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let target = release::this_target().unwrap();
@@ -46,6 +51,11 @@ fn release_server(checksum: Option<&str>) -> String {
                 line.clear();
             }
             let path = request.split(' ').nth(1).unwrap_or("/");
+            if let Some(gate) = &gate
+                && path.ends_with(".tar.gz")
+            {
+                gate.recv().unwrap();
+            }
             let mut response = match files.get(path) {
                 _ if path == "/latest" => format!(
                     "HTTP/1.1 302 Found\r\nLocation: {tag}\r\nContent-Length: 0\r\n\
@@ -249,6 +259,35 @@ async fn idle_waits_for_the_running_turn_and_holds_new_ones() {
     );
     assert_eq!(daemon.binary(), NEW_BINARY);
     assert!(held.try_recv().is_err(), "the held turn never starts here");
+}
+
+#[tokio::test]
+async fn idle_waits_for_an_agents_turn_that_started_during_the_download() {
+    let (served, gate) = std::sync::mpsc::channel();
+    let daemon = Daemon::new(gated_server(None, Some(gate)));
+    daemon.start(UpdateWhen::Idle).unwrap();
+    assert!(matches!(
+        daemon.next().await,
+        UpdateStage::Downloading { .. }
+    ));
+    let Ticket::Admitted(agent) = daemon.admission.admit_now(&turn()) else {
+        panic!("an agent starts while the update downloads");
+    };
+    served.send(()).unwrap();
+    assert_eq!(
+        daemon.next().await,
+        UpdateStage::WaitingForIdle { running_turns: 1 }
+    );
+    assert!(!daemon.shutdown.is_cancelled());
+    drop(agent);
+    assert!(matches!(
+        daemon.next().await,
+        UpdateStage::Restarting { .. }
+    ));
+    assert!(
+        matches!(daemon.admission.admit_now(&turn()), Ticket::Waiting(_)),
+        "no agent starts that the restart would end"
+    );
 }
 
 #[tokio::test]

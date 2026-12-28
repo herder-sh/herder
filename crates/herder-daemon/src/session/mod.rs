@@ -148,7 +148,7 @@
 //! [`Admission`] before it starts, whichever session it is in. A turn the host has no room for
 //! keeps its prompt queued, journals `waiting_for_capacity`, and starts once its permit
 //! arrives, in the order the turns asked; a session with prompts left after a turn asks
-//! again, behind every turn already waiting. A turn's end frees its permit, and a turn blocked
+//! again, behind every turn already waiting. A personal agent's turn waits for no room. A turn's end frees its permit, and a turn blocked
 //! in `wait_for` lends it to other turns until the call returns ([`tasks`]). `spawn` is refused
 //! as `host_busy` while memory, load or pressure binds. Waiting prompts are kept across a
 //! restart like every queued prompt: the session stays `waiting_for_capacity` and asks again
