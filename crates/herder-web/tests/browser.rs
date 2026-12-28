@@ -1972,6 +1972,50 @@ async fn a_broken_link_says_what_is_wrong_and_where_to_get_a_good_one() {
 }
 
 #[wasm_bindgen_test]
+async fn a_link_to_machines_a_browser_cant_reach_says_so_and_offers_no_sign_in() {
+    // No machine needed: the page reads the link's addresses before it reaches anything.
+    let profile = format!("herder-web-out-of-reach-{}", js_sys::Date::now());
+    let (root, handle) = mount(&profile, passkeys(""));
+    let fp = "aa".repeat(32);
+    let link = |hub: &str| {
+        format!(
+            "herder://fleet?person=Robin&passkey=cHJvYmU&host={hub}&fp={fp}&name=vault&id=hub-1\
+             &wgkey=k&wgpeer=p&wgip=10.99.0.2&wghub=10.99.0.1%3A7447&wgend=vault.invalid%3A51820\
+             &host=hub%3A%2F%2F&fp={fp}&name=devbox&id=mac-1"
+        )
+    };
+    let paste = find(&root, "textarea#paste").await;
+    // The hub only on the LAN, and a machine reached only through it.
+    type_into(&paste, &link("10.0.0.2%3A7447"));
+    let said = find_text(
+        &root,
+        "[data-help=out-of-reach]",
+        "Your hub, vault, has no address a browser can reach.",
+    )
+    .await;
+    let help = said
+        .query_selector("a")
+        .unwrap()
+        .expect("a link to set one up");
+    assert!(
+        help.get_attribute("href")
+            .unwrap()
+            .ends_with("docs/public-access.md")
+    );
+    assert!(
+        root.query_selector("button[data-action=passkey]")
+            .unwrap()
+            .is_none()
+    );
+    // With a wss:// address, the hub is one to sign in to.
+    type_into(&paste, &link("wss%3A%2F%2Fvault.invalid"));
+    find(&root, "button[data-action=passkey]").await;
+    gone(&root, "[data-help=out-of-reach]").await;
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
 async fn a_hub_that_refuses_browsers_or_is_off_says_both_and_what_to_do() {
     let (Some(daemon), Some(refusing)) = (daemon(), option_env!("HERDER_BROWSER_REFUSING")) else {
         wasm_bindgen_test::console_log!("no daemon given: run examples/browser_daemon first");

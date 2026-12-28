@@ -213,6 +213,11 @@ button.link {
   color: var(--destructive);
 }
 
+.error a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
 .status {
   display: flex;
   align-items: center;
