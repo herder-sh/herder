@@ -150,7 +150,7 @@ final class TranscriptScrollTests {
         load()
         let scroll = try await open()
         #expect(scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
-        #expect(scroll.top > 10_000)
+        #expect(scroll.top > 2000)
         await reply(turn: "n1", words: 200)
         #expect(scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
     }
@@ -159,7 +159,7 @@ final class TranscriptScrollTests {
         show()
         load()
         let scroll = try await open()
-        #expect(scroll.top > 10_000)
+        #expect(scroll.top > 2000)
         #expect(scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
     }
 
@@ -222,9 +222,10 @@ final class TranscriptScrollTests {
     @Test func scrollingUpMovesAsFarAsScrolled() async throws {
         load()
         let scroll = try await open()
-        let top = scroll.top
+        // By the distance from the end, which the rows laid out above do not change.
+        let fromEnd = scroll.fromEnd
         await Self.wheel(scroll, 3000)
-        #expect(abs(scroll.top - (top - 3000)) < 1)
+        #expect(abs(scroll.fromEnd - fromEnd - 3000) < 1, "\(scroll.position)\n\(transcriptLog())")
     }
 
     /// The owner's session went blank on the Mac: rows resizing as they appear (a page's card
@@ -275,13 +276,13 @@ final class TranscriptScrollTests {
         let scroll = try await open()
         #expect(scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
         for flick in 0..<8 {
-            let before = scroll.top
+            let before = scroll.fromEnd
             let moved = await Self.flick(scroll, up: true) { await expectDrawn(scroll, "mid-flick \(flick) up, \($0)") }
             #expect(drawn(scroll), "blank after flick \(flick) at \(scroll.top) of \(scroll.height)")
             // Rows above measured as they land shift the offset a point or so; the jump the owner
             // saw went thousands of points, into the middle of the transcript.
-            #expect(abs((before - scroll.top) - moved) < 20 || scroll.top < 1,
-                    "flick \(flick) of \(moved) moved \(before - scroll.top), to \(scroll.top) of \(scroll.height)")
+            #expect(abs((scroll.fromEnd - before) - moved) < 20 || scroll.top < 1,
+                    "flick \(flick) of \(moved) moved \(scroll.fromEnd - before), to \(scroll.top) of \(scroll.height)")
         }
         while scroll.fromEnd > 1 {
             let before = scroll.top
@@ -330,7 +331,7 @@ final class TranscriptScrollTests {
         fleet.observe(script.key, before: .idle, wasLoaded: true)
         #expect(!fleet.loadingEarlier(script.key))
         await Self.settle(scroll)
-        #expect(scroll.top > 5000, "back at the start: \(scroll.position)")
+        #expect(scroll.top > 1000, "back at the start: \(scroll.position)")
         #expect(textSpot(scroll, read) == spot, "\(scroll.position)\n\(transcriptLog())")
     }
 

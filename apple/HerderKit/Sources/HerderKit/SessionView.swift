@@ -66,6 +66,8 @@ private struct SessionPane: View {
     @State private var followsEnd = true
     /// Where the reader is up the transcript, by the rows they read; see `TranscriptPlace`.
     @State private var place = TranscriptPlace()
+    /// The blocks laid out; see `TranscriptWindow`.
+    @State private var window = TranscriptWindow()
     @State private var find = TranscriptFind()
     /// Queue and draft content scroll within a bounded area instead of hiding the transcript.
     @State private var controlsHeight: CGFloat = 0
@@ -110,12 +112,12 @@ private struct SessionPane: View {
             Color.clear.overlay {
             ScrollViewReader { proxy in
             ScrollView {
-                // Lazy, with each block under its own id: a long session draws only the rows in
-                // view, and rows added or grown above the reader do not move what they read.
+                // Only the blocks of `window`, each under its own id: a long session lays out the
+                // rows around the reader.
                 // Its jumps (the rail, Find, the arrow to the end) go unanimated: an animated one lands by
                 // estimated heights, and with a row resizing as it lands, on rows the stack never
                 // draws, blank until the reader scrolls.
-                LazyVStack(alignment: .leading, spacing: Space.p16) {
+                VStack(alignment: .leading, spacing: Space.p16) {
                     if fleet.loadingEarlier(key) {
                         HStack(spacing: Space.p8) {
                             ProgressView().controlSize(.small).tint(Theme.secondary)
@@ -135,7 +137,7 @@ private struct SessionPane: View {
                         EmptyState(symbol: "text.bubble", title: "No messages yet",
                                    message: "Send a message below to start.")
                     }
-                    ForEach(blocks) { block in
+                    ForEach(blocks[window.range(in: blocks)]) { block in
                         TranscriptBlockView(block: block, fleet: fleet, key: key, open: open)
                             .environment(\.findHighlight, find.highlight(block.id))
                             // In the content's space, which scrolling does not change: only
@@ -154,6 +156,7 @@ private struct SessionPane: View {
                     Color.clear.frame(height: 1).id(TranscriptEnd.id)
                 }
                 .scrollTargetLayout()
+                .frame(maxWidth: .infinity, alignment: .leading)
                 // In the session's column, so a user's message ends on the composer's right edge.
                 // By padding from the measured width, not `SessionColumnLayout`: a layout that
                 // sizes the lazy stack itself left the end of a long session blank on the Mac.
@@ -165,14 +168,15 @@ private struct SessionPane: View {
             .scrollDismissesKeyboard(.interactively)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { transcriptWidth = $0 }
             .accessibilityIdentifier("transcript")
-            .modifier(FollowsEnd(key: opened, blocks: blocks, top: top, place: place, proxy: proxy, follows: $followsEnd))
+            .modifier(FollowsEnd(key: opened, blocks: blocks, top: top, place: place, proxy: proxy, follows: $followsEnd,
+                                 window: $window))
             .id(opened)
-            .environment(\.transcriptScroll) { id, anchor in jump(to: id, anchor: anchor, proxy) }
+            .environment(\.transcriptScroll) { id, anchor in jump(to: id, anchor: anchor, blocks, proxy) }
             .onChange(of: find.current) {
                 guard let id = find.current else { return }
                 // A match in a turn's folded work opens it.
                 if let block = blocks.first(where: { $0.id == id }) { expanded.formUnion(find.opens(block)) }
-                jump(to: id, anchor: .center, proxy)
+                jump(to: id, anchor: .center, blocks, proxy)
             }
             .overlay(alignment: .topTrailing) {
                 if find.shown {
@@ -183,7 +187,7 @@ private struct SessionPane: View {
                 // Hover is how the rail reads; a phone has none, and no margin to spare. Not
                 // built there either: the view builds it on every round a turn streams.
                 if !compact, case let checkpoints = Checkpoints(blocks), checkpoints.items.count > 1 {
-                    CheckpointRail(checkpoints: checkpoints, top: top) { id in jump(to: id, anchor: .top, proxy) }
+                    CheckpointRail(checkpoints: checkpoints, top: top) { id in jump(to: id, anchor: .top, blocks, proxy) }
                 }
             }
             }
@@ -240,6 +244,7 @@ private struct SessionPane: View {
         }
         .onChange(of: opened) { old, _ in
             followsEnd = true
+            window = TranscriptWindow()
             place.reset()
             showsTerminal = false
             find = TranscriptFind()
@@ -284,10 +289,18 @@ private struct SessionPane: View {
     /// Scrolls the transcript to the block `id`. The reader no longer follows the end, unless
     /// the block is at it: the rows the jump lays out, resizing the content as it lands, would
     /// take them back there.
-    private func jump(to id: String, anchor: UnitPoint, _ proxy: ScrollViewProxy) {
+    private func jump(to id: String, anchor: UnitPoint, _ blocks: [TranscriptBlock], _ proxy: ScrollViewProxy) {
         followsEnd = false
         place.letGo()
-        proxy.scrollTo(id, anchor: anchor)
+        if window.show(id, in: blocks) {
+            // Once its rows are there to go to.
+            onMainRunLoop(after: 0) {
+                place.letGo()
+                proxy.scrollTo(id, anchor: anchor)
+            }
+        } else {
+            proxy.scrollTo(id, anchor: anchor)
+        }
     }
 
     // MARK: Header
@@ -681,6 +694,7 @@ private struct FollowsEnd: ViewModifier {
     let place: TranscriptPlace
     let proxy: ScrollViewProxy
     @Binding var follows: Bool
+    @Binding var window: TranscriptWindow
     @Environment(\.observeTranscriptScroll) private var observeTranscriptScroll
     /// The reader is scrolling: nothing moves the view under their hand.
     @State private var scrolling = false
@@ -719,7 +733,15 @@ private struct FollowsEnd: ViewModifier {
     /// later. A session opened 692 pt short of its end and stayed there.
     private func toEnd() {
         movedAt = .now
-        proxy.scrollTo(TranscriptEnd.id, anchor: .bottom)
+        if window.reachesEnd(in: latest.blocks) {
+            proxy.scrollTo(TranscriptEnd.id, anchor: .bottom)
+        } else {
+            // Once the session's last rows are there.
+            window.followEnd()
+            onMainRunLoop(after: 0) {
+                if follows && !scrolling { proxy.scrollTo(TranscriptEnd.id, anchor: .bottom) }
+            }
+        }
         // Short by any amount: a jump to the end row also lands a point short, and the exact
         // move the geometry asks for then can be lost to the next layout.
         // Not once the reader's hand or wheel has moved it: the geometry kept is from before
@@ -816,17 +838,40 @@ private struct FollowsEnd: ViewModifier {
         let readerMoves = scrolling || moving.now || handJustMoved || wheeled
         guard !follows, !readerMoves || place.cameAbove else {
             place.hold(state.visible)
+            if !follows { extendWindow(state, readerMoves: true) }
             return
         }
         switch place.place(in: state.visible) {
         case .kept:
             place.hold(state.visible)
+            extendWindow(state, readerMoves: readerMoves)
         case .moved(let drift):
             log.kept(drift: drift, key: key)
             position.scrollTo(y: state.offsetY + drift)
         case .outOfLayout(let id):
             log.kept(drift: nil, key: key)
             proxy.scrollTo(id, anchor: .top)
+        }
+    }
+
+    /// Up the transcript, lays out more rows before the reader comes to the last of them: three
+    /// screens ahead while the view is still. While it moves, rows above only within a screen,
+    /// as keeping the reader's place then stops a flick.
+    ///
+    /// Only where the reader's place is kept, and once for a geometry: asked again before the
+    /// rows it added had moved the view down, it added more, and one scroll up went all the way
+    /// to the start.
+    private func extendWindow(_ state: TranscriptScrollState, readerMoves: Bool) {
+        guard latest.extended != state else { return }
+        let blocks = latest.blocks
+        let screen = state.container.height
+        let range = window.range(in: blocks)
+        if range.lowerBound > 0, state.offsetY < (readerMoves ? 1 : 3) * screen {
+            latest.extended = state
+            window.extendUp(in: blocks)
+        } else if range.upperBound < blocks.count, state.endOffset - state.offsetY < 3 * screen {
+            latest.extended = state
+            window.extendDown(in: blocks)
         }
     }
 
@@ -843,11 +888,14 @@ private struct FollowsEnd: ViewModifier {
         if !byReader && scrolling {
             // A wheel's phase can end before its upward tick moves the view. Keep the
             // end anchor off until the tick lands instead of anchoring at the old offset.
-            if !wheeledUp, let state { follows = state.atEnd(within: TranscriptScrollState.endSlack) }
+            if !wheeledUp, let state {
+                follows = window.reachesEnd(in: blocks) && state.atEnd(within: TranscriptScrollState.endSlack)
+            }
             // Let go over rows never drawn: nothing else would tell of it again.
             if latest.blank { mendBlank() }
         }
         scrolling = byReader
+        if phase == .idle { checkPlaceSoon() }
     }
 
     func body(content: Content) -> some View {
@@ -906,6 +954,8 @@ private struct FollowsEnd: ViewModifier {
                 if follows && !next.follows, !wheeled, !wheeledUpSinceMoved, let movedAt, ContinuousClock.now - movedAt < .milliseconds(500) {
                     next = TranscriptScrollState.Follow(follows: true, move: .toEnd)
                 }
+                // The last row laid out is not the session's: at it, the reader is not at the end.
+                if !follows && !window.reachesEnd(in: blocks) { next.follows = false }
                 follows = next.follows
                 switch next.move {
                 case .none: break
@@ -921,6 +971,7 @@ private struct FollowsEnd: ViewModifier {
                 }
             }
             .onChange(of: follows) { _, follows in
+                if follows { window.followEnd() } else { window.hold(in: blocks) }
                 log.atEnd(follows, blocks: blocks.count, key: key)
             }
             .onAppear {
@@ -929,6 +980,7 @@ private struct FollowsEnd: ViewModifier {
                 movedAt = .now
                 #endif
                 log.appeared(key, blocks: blocks.count)
+                latest.blocks = blocks
                 place.rowsMoved = { checkPlaceSoon() }
                 observeTranscriptScroll?({ active in
                     scrollPhaseChanged(active ? .interacting : .idle, state: latest.state)
@@ -937,9 +989,12 @@ private struct FollowsEnd: ViewModifier {
                 })
             }
             .onChange(of: blocks.count) { old, new in
+                latest.blocks = blocks
+                // A turn that ended folded the first block laid out into its row.
+                if !follows { window.hold(in: blocks) }
                 log.blocks(from: old, to: new, key: key)
             }
-            .onChange(of: blocks.first?.id) { old, _ in
+            .onChange(of: blocks[window.range(in: blocks)].first?.id) { old, _ in
                 if old != nil { place.cameAbove = true }
             }
             // A message the reader sends shows where they look for it, at the end, even when
@@ -988,6 +1043,10 @@ private struct FollowsEnd: ViewModifier {
     var blank = false
     /// The block last at the top of the view: where the reader was, should it go blank.
     var seen: String?
+    /// The session's blocks as last drawn, for what runs after a layout.
+    var blocks: [TranscriptBlock] = []
+    /// The geometry more blocks were last laid out for.
+    var extended: TranscriptScrollState?
 }
 
 /// The transcript's last row: its bottom margin, under the last block by the stack's spacing.
