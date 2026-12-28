@@ -19,8 +19,13 @@ enum Step {
     Ready,
     /// Signing in; what it is doing.
     Working(&'static str),
-    /// A login code, waiting for another device of the person to approve it.
-    Code { code: String, expires: Timestamp },
+    /// A login code, waiting for another device of the person to approve it; with `app`, the
+    /// `herder://login` link that opens its approval in the herder app on this computer.
+    Code {
+        code: String,
+        expires: Timestamp,
+        app: Option<String>,
+    },
     /// It failed, and why.
     Failed(String),
     /// Herder on this computer didn't reach the link's machines either: P40.30's words for a
@@ -157,7 +162,6 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
             run(
                 "Asking for a code…",
                 Box::pin(async move {
-                    let shown = move |code, expires| step.set(Step::Code { code, expires });
                     let target = match &out_of_reach {
                         None => target,
                         Some(_) => {
@@ -167,6 +171,12 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
                             step.set(Step::Working("Asking for a code…"));
                             bridge::through(vec![target]).remove(0)
                         }
+                    };
+                    // Through herder on this computer, its app can approve with one tap.
+                    let bridged = target.clone();
+                    let shown = move |code: String, expires| {
+                        let app = bridge::app_link(&bridged, &code);
+                        step.set(Step::Code { code, expires, app });
                     };
                     sign_in::with_code(&ctx, target, link_expires, shown)
                         .await
@@ -530,7 +540,7 @@ fn StepView(step: RwSignal<Step>) -> impl IntoView {
             }
             .into_any(),
         ),
-        Step::Code { code, expires } => {
+        Step::Code { code, expires, app } => {
             let minutes = expires.duration_since(Timestamp::now()).as_secs().max(0) / 60 + 1;
             Some(
                 view! {
@@ -538,6 +548,13 @@ fn StepView(step: RwSignal<Step>) -> impl IntoView {
                         <p>"Approve this code in herder on a device you're signed in on:"</p>
                         <p class="code">{code}</p>
                         <p class="secondary-text">{format!("It expires in {minutes} min.")}</p>
+                        {app.map(|link| view! {
+                            <div class="actions">
+                                <a class="button primary" href=link data-action="approve-in-app">
+                                    "Approve in the herder app"
+                                </a>
+                            </div>
+                        })}
                     </div>
                 }
                 .into_any(),

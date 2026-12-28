@@ -92,6 +92,60 @@ struct ApprovalTests {
         #expect(Self.login(.untold).untold?.contains("too old") == true)
     }
 
+    @Test func aLoginThroughHerderOnThisComputerSaysSoOnlyWhenItsDaemonVouches() async throws {
+        let told = HerderKit.ApprovalRequest.Login.known(
+            client: "herder-web", address: "192.168.1.20", route: .direct, startedAt: "2026-10-29T12:00:00Z",
+            device: String(repeating: "cd", count: 32), peer: "192.168.1.20:51234")
+        let stream = CommandResult.bridgeStream(origin: "https://herder.sh", openedAt: "2026-10-29T12:00:00Z")
+        let notFound = HerderError.Rejected(info: ErrorInfo(code: .notFound, message: "no such stream"))
+        var asked: [(HostId, CommandBody)] = []
+        let check = { (login: HerderKit.ApprovalRequest.Login?, gateway: GatewayState, answer: Result<CommandResult, HerderError>) in
+            await HerderKit.ApprovalRequest.ThisComputer.check(login, fingerprint: Self.fingerprint.uppercased(), gateway: gateway) {
+                asked.append(($0, $1))
+                return try answer.get()
+            }
+        }
+        let own = GatewayState.through(hostId: "this-mac")
+        #expect(await check(told, own, .success(stream))?.origin == "https://herder.sh")
+        // The machine's fingerprint and its word for the socket, asked of this computer's daemon.
+        guard case .inspectBridge(let target, let peer)? = asked.last?.1 else {
+            Issue.record("asked nothing")
+            return
+        }
+        #expect(asked.last?.0 == "this-mac" && target == Self.fingerprint && peer == "192.168.1.20:51234")
+        // No such stream now: a login made elsewhere, or one whose stream closed.
+        #expect(await check(told, own, .failure(notFound)) == nil)
+        asked.removeAll()
+        // A machine that doesn't tell the socket, as an older hub, and no daemon here answering:
+        // nothing is asked.
+        let untold = HerderKit.ApprovalRequest.Login.known(client: "x", address: nil, route: .direct,
+                                                           startedAt: "2026-10-29T12:00:00Z")
+        #expect(await check(untold, own, .success(stream)) == nil)
+        #expect(await check(.untold, own, .success(stream)) == nil)
+        #expect(await check(told, .direct, .success(stream)) == nil)
+        #expect(await check(told, .down(hostId: "this-mac", error: "refused"), .success(stream)) == nil)
+        #expect(asked.isEmpty)
+
+        // The sheet's facts: the page it says it is, not this computer's own address.
+        var request = Self.login(told)
+        request.thisComputer = .init(origin: "https://herder.sh")
+        let now = try #require(Timestamp.date("2026-10-29T12:03:10Z"))
+        #expect(request.facts(now: now).map(\.name) == ["From", "Calls itself", "Started"])
+        #expect(request.facts(now: now).first?.value == "A page that says it is https://herder.sh")
+        // Approving names the device the machine said waits.
+        #expect(request.login?.device == String(repeating: "cd", count: 32))
+        #expect(HerderKit.ApprovalRequest.Login.untold.device == nil)
+    }
+
+    @Test func aLoginReadsTheDeviceAndItsSocket() async throws {
+        let read = try await HerderKit.ApprovalRequest.Login.read {
+            .waitingLogin(client: "herder-web", address: nil, route: .direct, startedAt: "2026-10-29T12:00:00Z",
+                          device: "cd", peer: "192.168.1.20:51234")
+        }
+        #expect(read == .known(client: "herder-web", address: nil, route: .direct, startedAt: "2026-10-29T12:00:00Z",
+                               device: "cd", peer: "192.168.1.20:51234"))
+    }
+
     @Test func aBrowserSaysWhenItAsked() throws {
         let now = try #require(Timestamp.date("2026-10-29T12:00:20Z"))
         var request = ApprovalRequest(kind: .browser, name: "hub.example.test", code: "MNPA-QRRW", fingerprint: "", hosts: [],

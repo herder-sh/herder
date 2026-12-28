@@ -165,9 +165,12 @@ pub fn ApprovalCard(ctx: Ctx, request: Request, done: Callback<()>) -> impl Into
                     let me = sign_in::known_me(&ctx).await;
                     sign_in::claim(&ctx, target, uri.code.clone(), String::new(), me).await
                 }
-                Request::Login { host, code, .. } => {
-                    fleet_people::approve_login(&ctx, host, code).await
-                }
+                Request::Login {
+                    host,
+                    code,
+                    waiting,
+                    ..
+                } => fleet_people::approve_login(&ctx, host, code, waiting.device()).await,
                 Request::Browser(browser) => fleet_people::approve_browser(&ctx, browser).await,
             };
             stand.try_set(match approved {

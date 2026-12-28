@@ -224,6 +224,7 @@ struct ApprovalSheet: View {
     private var title: String {
         switch request.kind {
         case .machine: "Make \(request.name) yours?"
+        case .login where request.thisComputer != nil: "A sign-in through herder on this computer"
         case .login: "Sign in a terminal on \(request.name) as you?"
         case .browser: "Sign in a browser on \(request.name) as you?"
         }
@@ -233,6 +234,7 @@ struct ApprovalSheet: View {
         let started = " Approve only a login you started just now."
         return switch request.kind {
         case .machine: "Check that the terminal shows the same code."
+        case .login where request.thisComputer != nil: "Check that the browser shows \(request.spokenCode)." + started
         case .login: "Check that the terminal shows the same code." + started
         case .browser: "Check that the browser shows the same code." + started
         }
@@ -243,6 +245,8 @@ struct ApprovalSheet: View {
         case .machine:
             teammates.isEmpty ? "You become its owner. Nobody else gets access unless you add them."
                 : "You become its owner. \(Directory.list(teammates)) get\(teammates.count == 1 ? "s" : "") access only if you add them."
+        case .login where request.thisComputer != nil:
+            "The browser gets its own sign-in to \(request.name) under your name, listed with your devices. Your passkey stays on this device."
         case .login:
             "The terminal gets its own sign-in under your name, listed with your devices. Your passkey stays on this device."
         case .browser:
@@ -253,6 +257,7 @@ struct ApprovalSheet: View {
     private var doneTitle: String {
         switch request.kind {
         case .machine: "\(request.name) is yours"
+        case .login where request.thisComputer != nil: "The browser on this computer is signed in to \(request.name)"
         case .login: "The terminal on \(request.name) is signed in"
         case .browser: "The browser is signed in to \(request.name)"
         }
