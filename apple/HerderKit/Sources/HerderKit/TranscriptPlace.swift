@@ -36,6 +36,9 @@ import Foundation
         held = rows.isEmpty ? nil : Held(rows: rows, viewTop: visible.minY)
     }
 
+    /// The last row in view when the place was held.
+    var lastRead: String? { held?.rows.last?.id }
+
     private struct Held {
         let rows: [(id: String, top: CGFloat)]
         let viewTop: CGFloat
