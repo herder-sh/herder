@@ -2574,6 +2574,36 @@ async fn a_hub_a_browser_cant_reach_is_signed_in_to_through_herder_on_this_compu
 }
 
 #[wasm_bindgen_test]
+async fn a_code_asked_through_herder_on_this_computer_offers_its_app_to_approve_it() {
+    let (Some(daemon), Some(hub)) = (daemon(), option_env!("HERDER_BROWSER_HUB_ADDRESS")) else {
+        wasm_bindgen_test::console_log!("no daemon given: run examples/browser_daemon first");
+        return;
+    };
+    let profile = format!("herder-web-bridge-code-{}", js_sys::Date::now());
+    let (root, handle, _client) = mount_holding_loopback(&profile, passkeys(daemon.passkey));
+    let credential = daemon.passkey.split('.').next().unwrap();
+    let link = format!(
+        "herder://fleet?person=alice&passkey={credential}&host={}&fp={}&name=browser-hub",
+        String::from(js_sys::encode_uri_component(hub)),
+        daemon.hub_fingerprint
+    );
+    type_into(&find(&root, "textarea#paste").await, &link);
+    click(&root, "button[data-action=code]").await;
+    let code = find(&root, ".login-code .code")
+        .await
+        .text_content()
+        .unwrap();
+    let app = find(&root, ".login-code a[data-action=approve-in-app]").await;
+    let uri: herder_client_core::LoginUri = app.get_attribute("href").unwrap().parse().unwrap();
+    // The hub by its own address and fingerprint, never the bridge's, with the code shown.
+    assert_eq!(uri.hosts, [hub.to_owned()]);
+    assert_eq!(uri.fingerprint, daemon.hub_fingerprint);
+    assert_eq!(uri.code, code);
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
 async fn a_hub_herder_on_this_computer_cant_reach_either_is_said_to_be_out_of_reach() {
     let Some(daemon) = daemon() else {
         wasm_bindgen_test::console_log!("no daemon given: run examples/browser_daemon first");

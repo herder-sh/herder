@@ -8,7 +8,7 @@
 //! is granted. Safari blocks the bridge as mixed content, which the web app learns from the
 //! `WebSocket` constructor throwing.
 
-use herder_client_core::FleetMachine;
+use herder_client_core::{FleetMachine, LoginUri};
 use herder_protocol::{BRIDGE_PORT, bridge_path};
 
 use crate::sign_in_words::UNREACHABLE;
@@ -65,6 +65,31 @@ pub fn through(targets: Vec<FleetMachine>) -> Vec<FleetMachine> {
             machine
         })
         .collect()
+}
+
+/// The `herder://login` link that opens the herder app on this computer at the approval of
+/// `code`, the login of `target`; `None` unless `target` signs in through the bridge first. The
+/// app checks with its own daemon that the login came through this computer's bridge before it
+/// says so, so the link vouches for nothing itself. It names the machine by its own addresses,
+/// never the bridge's.
+pub fn app_link(target: &FleetMachine, code: &str) -> Option<String> {
+    if !target.hosts.first().is_some_and(|host| is_bridge(host)) {
+        return None;
+    }
+    let hosts: Vec<String> = target
+        .hosts
+        .iter()
+        .filter(|host| !is_bridge(host))
+        .cloned()
+        .collect();
+    (!hosts.is_empty()).then(|| {
+        LoginUri {
+            hosts,
+            fingerprint: target.fingerprint.to_ascii_lowercase(),
+            code: code.to_owned(),
+        }
+        .to_string()
+    })
 }
 
 /// Whether a sign-in through the bridge that failed with `err` reached nothing: herder on this
@@ -211,6 +236,23 @@ mod tests {
     use super::*;
 
     const HUB: &str = "AB12000000000000000000000000000000000000000000000000000000000000";
+
+    #[test]
+    fn only_a_login_through_the_bridge_is_offered_to_the_herder_app() {
+        let hub = FleetMachine::at(vec!["10.0.0.2:7447".into()], HUB.into());
+        let bridged = through(vec![hub.clone()]).remove(0);
+        let link = app_link(&bridged, "K7Q-4PD").unwrap();
+        let uri: LoginUri = link.parse().unwrap();
+        assert_eq!(uri.hosts, ["10.0.0.2:7447"]);
+        assert_eq!(uri.fingerprint, HUB.to_ascii_lowercase());
+        assert_eq!(uri.code, "K7Q-4PD");
+        assert!(link.starts_with("herder://login?"), "{link}");
+        // Not through the bridge: the page offers nothing, and types its code as before.
+        assert_eq!(app_link(&hub, "K7Q-4PD"), None);
+        // Nothing to name the machine by but the bridge.
+        let alone = FleetMachine::at(vec![url(HUB).unwrap()], HUB.into());
+        assert_eq!(app_link(&alone, "K7Q-4PD"), None);
+    }
 
     #[test]
     fn the_bridge_names_its_machine_by_fingerprint_on_its_port() {
