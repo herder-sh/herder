@@ -698,7 +698,7 @@ final class CodeCopyTextView: NSTextView, NSPopoverDelegate {
               let passage = comment?(selectedRange()) else { return }
         hideCommentButton()
         editor?.close()
-        // A transcript row is recycled by LazyVStack when the composer grows. Anchor the
+        // A transcript row can leave the window's blocks while the editor is open. Anchor the
         // editor to the window and dismiss it before adding the chip changes the viewport.
         let popover = NSPopover()
         popover.behavior = .transient
