@@ -32,7 +32,7 @@ for round in $(seq 60); do
     xcrun simctl spawn "$device" log show --start "$started" --style compact \
       --predicate 'subsystem == "sh.herder.Herder" AND category == "transcript"' > "$out/case.log" 2>&1 || true
     if grep -q "REPRO froze" "$out/case.log"; then r=FROZE; elif [ $status = 0 ]; then r=passed; else r="failed($status)"; fi
-    echo "RESULT round=$round off=$off $r $((SECONDS - t))s"
+    echo "RESULT round=$round off=$off $r $((SECONDS - t))s blanks=$({ grep -oE "drawn after=[0-9]+ms" "$out/case.log" || true; } | tr -dc "0-9\n" | awk '$1>=200{n++;s+=$1} END{print n+0 "/" s+0 "ms"}')"
     if [ "$r" != passed ]; then
       cp "$out/case.log" "$out/case-$round-$off.log"
       grep -v "phase=\|REPRO count\|REPRO seq" "$out/case.log" | tail -3 | cut -c1-330 || true
