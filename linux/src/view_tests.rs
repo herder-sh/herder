@@ -1285,7 +1285,9 @@ pub fn joining_with_pass() -> (MainWindow, Logins) {
         settle(Duration::from_millis(10));
         has(&window.window_texts(), "Add machine")
     });
+    let closed = closes(&window.dialog());
     window.respond("sign-in");
+    assert!(!closed.get(), "closed before it showed the code");
     until("the code", || {
         settle(Duration::from_millis(10));
         window
@@ -1376,6 +1378,7 @@ fn a_device_away_imports_a_wireguard_config_and_signs_in_through_it() {
 #[gtk::test]
 fn a_fleet_link_signs_in_to_its_hub_through_the_pass_it_carries() {
     let (window, logins) = joining_with_pass();
+    let closed = closes(&window.dialog());
     // The hub first, with its pass, so log_in reaches it away from home.
     let first = logins.borrow()[0].clone();
     assert_eq!(first, link_with_pass().machines[0]);
@@ -1388,6 +1391,9 @@ fn a_fleet_link_signs_in_to_its_hub_through_the_pass_it_carries() {
         "{:?}",
         window.window_texts()
     );
+    assert!(!closed.get());
+    window.respond("close");
+    until("the dialog closed", || closed.get());
 }
 
 /// A test's window starts with no machine an earlier test's sign-in left, as tests share a
@@ -1440,7 +1446,23 @@ fn hub_overview_shows_a_machine_this_device_is_not_signed_in_to() {
         at("Not signed in") < at("kiosk") && at("kiosk") < at("Hubs"),
         "{texts:?}"
     );
-    assert!(has(&texts, "Sign in"), "{texts:?}");
+    // Its Sign in asks first, then stays to show the code.
+    let buttons: Vec<gtk::Button> = all_in(&window);
+    buttons
+        .iter()
+        .find(|button| button.label().as_deref() == Some("Sign in"))
+        .expect("Sign in")
+        .emit_clicked();
+    settle(Duration::from_millis(50));
+    let closed = closes(&window.dialog());
+    window.respond("sign-in");
+    until("the code", || {
+        window
+            .window_texts()
+            .iter()
+            .any(|text| text.contains("K7Q-4PD"))
+    });
+    assert!(!closed.get(), "closed before it showed the code");
 }
 
 #[gtk::test]

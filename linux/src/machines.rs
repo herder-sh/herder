@@ -163,10 +163,10 @@ impl Machines {
             .build();
         dialog.add_responses(&[("close", "Close"), ("sign-in", "Sign in")]);
         dialog.set_response_appearance("sign-in", adw::ResponseAppearance::Suggested);
+        // It stays to show the code.
+        crate::answer_dialog::stays_open(&dialog);
         let page = self.clone();
         dialog.connect_response(Some("sign-in"), move |dialog, _| {
-            // The dialog stays to show the code: a response closes it unless stopped.
-            dialog.set_can_close(false);
             dialog.set_response_enabled("sign-in", false);
             show(&message, "Connecting…", false);
             let tries = Tries {
@@ -177,11 +177,6 @@ impl Machines {
                 through_hub: false,
             };
             page.sign_in(&ops, dialog, &message, vec![machine.clone()], tries);
-        });
-        let closing = dialog.clone();
-        dialog.connect_response(Some("close"), move |_, _| {
-            closing.set_can_close(true);
-            closing.force_close();
         });
         dialog.present(Some(parent));
     }
@@ -463,6 +458,8 @@ impl Machines {
         dialog.add_responses(&[("close", "Close"), ("sign-in", "Sign in")]);
         dialog.set_response_appearance("sign-in", adw::ResponseAppearance::Suggested);
         dialog.set_response_enabled("sign-in", targets(opened, "", "").is_ok());
+        // It stays to show the code.
+        crate::answer_dialog::stays_open(&dialog);
         let enable = {
             let dialog = dialog.clone();
             let (link, address, fingerprint) = (link.clone(), address.clone(), fingerprint.clone());
@@ -495,7 +492,6 @@ impl Machines {
                 Ok(machines) => machines,
                 Err(err) => {
                     show(&message, &err, true);
-                    dialog.set_can_close(true);
                     return;
                 }
             };
@@ -517,33 +513,22 @@ impl Machines {
         });
         {
             let start = Rc::clone(&start);
-            dialog.connect_response(Some("sign-in"), move |dialog, _| {
-                // The dialog stays to show the code: a response closes it unless stopped.
-                dialog.set_can_close(false);
-                start(dialog);
-            });
+            dialog.connect_response(Some("sign-in"), move |dialog, _| start(dialog));
         }
         // Away from home, the router's WireGuard config, brought here: once imported, the
         // machines that could not be reached are tried again through it.
         dialog.connect_response(Some("wireguard"), move |dialog, _| {
-            dialog.set_can_close(false);
             let ops = Rc::clone(&import_ops);
             let (start, retrying) = (Rc::clone(&start), dialog.clone());
             crate::remote_page::import_wireguard(&window, ops, move || {
-                retrying.set_can_close(false);
                 start(&retrying);
             });
-        });
-        let closing = dialog.clone();
-        dialog.connect_response(Some("close"), move |_, _| {
-            closing.set_can_close(true);
-            closing.force_close();
         });
         dialog.present(Some(parent));
     }
 
-    /// Signs in to each of `machines` in turn, past one that fails, then lets the dialog
-    /// close: Done once all are on this device, else what is left in one line, and Try Again,
+    /// Signs in to each of `machines` in turn, past one that fails, then says how it
+    /// went: Done once all are on this device, else what is left in one line, and Try Again,
     /// which tries those.
     fn sign_in(
         &self,
@@ -565,7 +550,6 @@ impl Machines {
             }
         }
         if machines.is_empty() {
-            dialog.set_can_close(true);
             // What is left shows on Hub, with Sign in, once the dialog closes.
             let failed: Vec<FleetMachine> = tries.failed.iter().map(|(m, _)| m.clone()).collect();
             Left::here().keep(&failed, &[]);

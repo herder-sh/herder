@@ -3175,19 +3175,19 @@ impl MainWindow {
             .emit_clicked();
     }
 
-    /// Answers the dialog the window shows with `response`, as its button does.
+    /// Clicks the button for `response` of the dialog the window shows.
     pub fn respond(&self, response: &str) {
         let mut dialogs = Vec::new();
         find_all(self.window.upcast_ref(), &mut dialogs);
         let dialog: &adw::AlertDialog = dialogs.last().expect("a dialog");
-        let (signal, detail) = glib::subclass::SignalId::parse_name(
-            &format!("response::{response}"),
-            adw::AlertDialog::static_type(),
-            false,
-        )
-        .expect("the response signal");
-        dialog.emit_with_details::<()>(signal, detail.expect("a detail"), &[&response]);
-        dialog.close();
+        let label = dialog.response_label(response);
+        let mut buttons: Vec<gtk::Button> = Vec::new();
+        find_all(dialog.upcast_ref(), &mut buttons);
+        buttons
+            .iter()
+            .find(|button| button.label().as_ref() == Some(&label))
+            .expect("the response's button")
+            .emit_clicked();
     }
 }
 
