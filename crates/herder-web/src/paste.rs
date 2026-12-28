@@ -114,8 +114,8 @@ pub fn expires(link: &FleetLink) -> Option<Timestamp> {
 }
 
 /// Whether a browser can open `address`, one a link names a machine at: a `wss://` one (a
-/// tunnel's, with a web-PKI certificate), or at loopback a plain `ws://` one, as `trunk serve`
-/// has. A `host:port`, a WireGuard route, the Durable Object relay (its upgrade needs a
+/// tunnel's, with a web-PKI certificate; `https://` names the same), or at loopback a plain
+/// `ws://` (or `http://`) one, as `trunk serve` has. A `host:port`, a WireGuard route, the Durable Object relay (its upgrade needs a
 /// header, which a browser can't send) and a route through a hub (`hub://`) are not;
 /// [`reachable`] follows the last.
 fn browser_opens(address: &str) -> bool {
@@ -124,7 +124,7 @@ fn browser_opens(address: &str) -> bool {
     };
     match url.scheme() {
         "wss" | "https" => true,
-        "ws" => loopback(&url),
+        "ws" | "http" => loopback(&url),
         _ => false,
     }
 }
@@ -145,7 +145,9 @@ fn loopback(url: &url::Url) -> bool {
 /// the browser may be signed in to that hub already.
 fn reachable(machines: &[FleetMachine], held: &[String]) -> bool {
     let direct = |machine: &FleetMachine| {
-        held.contains(&machine.fingerprint) || machine.hosts.iter().any(|host| browser_opens(host))
+        held.iter()
+            .any(|held| held.eq_ignore_ascii_case(&machine.fingerprint))
+            || machine.hosts.iter().any(|host| browser_opens(host))
     };
     let through_hub = |host: &String| {
         let Some(hub) = host.strip_prefix("hub://") else {
@@ -254,7 +256,9 @@ impl Pasted {
     /// address a browser can reach and none is among `held`, the fingerprints of the machines
     /// it is signed in to already (see [`reachable`]): signing in would only fail as if they
     /// were off, so the form says this and offers no sign-in. `None` when one can be reached;
-    /// a pasted address is checked as it is read.
+    /// a pasted address is checked as it is read. Claiming, a login code and an invite dial
+    /// only the link's own addresses, so for those links a held machine or a `hub://` route
+    /// lets through what may still fail, as before.
     pub fn out_of_reach(&self, held: &[String]) -> Option<String> {
         let named = |hosts: &[String], fingerprint: &str, name: &Option<String>| FleetMachine {
             name: name.clone(),
@@ -361,6 +365,8 @@ mod tests {
     use super::*;
 
     const FP: &str = "aa00000000000000000000000000000000000000000000000000000000000000";
+    /// The fingerprint of the Mac behind the hub in [`fleet`].
+    const MAC_FP: &str = "bb00000000000000000000000000000000000000000000000000000000000000";
 
     #[test]
     fn a_wss_address_is_kept_and_an_https_one_becomes_wss() {
@@ -532,7 +538,9 @@ mod tests {
                 urlencode(relay)
             ));
         }
-        link.push_str(&format!("&host=hub%3A%2F%2F&fp={FP}&name=devbox&id=mac-1"));
+        link.push_str(&format!(
+            "&host=hub%3A%2F%2F&fp={MAC_FP}&name=devbox&id=mac-1"
+        ));
         read(&link).unwrap()
     }
 
@@ -573,7 +581,17 @@ mod tests {
         );
         // So does a hub this browser is signed in to already, by whatever address it kept.
         assert_eq!(
-            fleet(&["10.0.0.2:7447"], None).out_of_reach(&[FP.to_owned()]),
+            fleet(&["10.0.0.2:7447"], None).out_of_reach(&[FP.to_ascii_uppercase()]),
+            None
+        );
+        // Holding only the Mac behind it is enough too: signing in skips it.
+        assert_eq!(
+            fleet(&["10.0.0.2:7447"], None).out_of_reach(&[MAC_FP.to_owned()]),
+            None
+        );
+        // A loopback address as http://, which reads as ws://.
+        assert_eq!(
+            fleet(&["http://localhost:7448"], None).out_of_reach(&[]),
             None
         );
     }
