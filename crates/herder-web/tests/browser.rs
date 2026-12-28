@@ -2462,11 +2462,22 @@ async fn a_link_to_machines_a_browser_cant_reach_offers_herder_on_this_computer(
     let paste = find(&root, "textarea#paste").await;
     // The hub only on the LAN, and a machine reached only through it.
     type_into(&paste, &link("10.0.0.2%3A7447"));
+    // Signing in tries herder on this computer first, so nothing is said yet.
+    find(&root, "button[data-action=passkey]").await;
+    assert!(
+        root.query_selector("[data-help=out-of-reach]")
+            .unwrap()
+            .is_none()
+    );
+    // Claiming doesn't: it says so at once, and offers nothing to press.
+    type_into(
+        &paste,
+        &format!("herder://own?host=10.0.0.2%3A7447&fp={fp}&code=ABC-DEF&name=devbox"),
+    );
     let said = find_text(
         &root,
         "[data-help=out-of-reach]",
-        "Your hub, vault, has no address a browser can reach. Sign in to reach it through \
-         herder on this computer",
+        "devbox has no address a browser can reach. Give it a wss:// address",
     )
     .await;
     let help = said
@@ -2478,19 +2489,6 @@ async fn a_link_to_machines_a_browser_cant_reach_offers_herder_on_this_computer(
             .unwrap()
             .ends_with("docs/public-access.md")
     );
-    // Signing in tries herder on this computer.
-    find(&root, "button[data-action=passkey]").await;
-    // Claiming doesn't: it says so, and offers nothing to press.
-    type_into(
-        &paste,
-        &format!("herder://own?host=10.0.0.2%3A7447&fp={fp}&code=ABC-DEF&name=devbox"),
-    );
-    find_text(
-        &root,
-        "[data-help=out-of-reach]",
-        "devbox has no address a browser can reach. Give it a wss:// address",
-    )
-    .await;
     assert!(
         root.query_selector("button[data-action=claim-now]")
             .unwrap()
@@ -2521,12 +2519,6 @@ async fn a_hub_a_browser_cant_reach_is_signed_in_to_through_herder_on_this_compu
         daemon.hub_fingerprint
     );
     type_into(&find(&root, "textarea#paste").await, &link);
-    find_text(
-        &root,
-        "[data-help=out-of-reach]",
-        "through herder on this computer",
-    )
-    .await;
     click(&root, "button[data-action=passkey]").await;
     // The daemon on this computer carries the page to its hub.
     find(
@@ -2546,6 +2538,33 @@ async fn a_hub_a_browser_cant_reach_is_signed_in_to_through_herder_on_this_compu
         "{:?}",
         reached.addresses
     );
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn a_hub_herder_on_this_computer_cant_reach_either_is_said_to_be_out_of_reach() {
+    let Some(daemon) = daemon() else {
+        wasm_bindgen_test::console_log!("no daemon given: run examples/browser_daemon first");
+        return;
+    };
+    let profile = format!("herder-web-bridge-out-{}", js_sys::Date::now());
+    let (root, handle) = mount(&profile, passkeys(daemon.passkey));
+    let credential = daemon.passkey.split('.').next().unwrap();
+    // A hub the daemon on this computer doesn't link to: its bridge carries nothing there.
+    let link = format!(
+        "herder://fleet?person=alice&passkey={credential}&host=10.0.0.2%3A7447&fp={}&name=vault",
+        "ab".repeat(32)
+    );
+    type_into(&find(&root, "textarea#paste").await, &link);
+    click(&root, "button[data-action=passkey]").await;
+    find_text(
+        &root,
+        "[data-help=out-of-reach]",
+        "vault has no address a browser can reach. Give it a wss:// address (remote access), \
+         or sign in from the herder app.",
+    )
+    .await;
     drop(handle);
     root.remove();
 }
