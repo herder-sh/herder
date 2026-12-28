@@ -18,8 +18,8 @@ use std::time::Duration;
 
 use herder_protocol::{
     AgentPost, AgentPrompt, AgentPromptOutcome, AgentPromptResult, AgentStop, Answer, CommandBody,
-    HostMessage, HubMessage, PersonId, Role, SessionId, SessionStatus, TaskReply, TaskReplyOutcome,
-    TaskReplyResult, UserId,
+    ErrorCode, ErrorInfo, HostMessage, HubMessage, PersonId, Role, SessionId, SessionStatus,
+    TaskReply, TaskReplyOutcome, TaskReplyResult, UserId,
 };
 use tokio::sync::{broadcast, oneshot};
 
@@ -330,7 +330,7 @@ impl SessionManager {
             session.status,
             SessionStatus::Running | SessionStatus::WaitingForCapacity | SessionStatus::NeedsYou
         ) {
-            return refuse("Your personal agent is not working on anything.".to_owned());
+            return refuse(NOT_WORKING.to_owned());
         }
         let command = CommandBody::Interrupt {
             session_id: session.session_id,
@@ -340,16 +340,46 @@ impl SessionManager {
                 queued: false,
                 answered: false,
             },
-            Err(error) => refuse(format!(
-                "Your personal agent did not stop: {}",
-                error.message
-            )),
+            Err(error) => refuse(not_stopped(&error)),
         }
     }
+}
+
+/// Answers a Stop while the person's agent runs no turn.
+const NOT_WORKING: &str = "Your personal agent is not working on anything.";
+
+/// Why the person's agent did not stop. A conflict says its turn ended meanwhile, which its
+/// listed status can be a moment late to show.
+fn not_stopped(error: &ErrorInfo) -> String {
+    if error.code == ErrorCode::Conflict {
+        return NOT_WORKING.to_owned();
+    }
+    format!("Your personal agent did not stop: {}", error.message)
 }
 
 /// The prompt a person's `text`, their reply to their task `entry_id`, goes to their agent
 /// as: it names the task, so the agent knows which one it is about.
 fn reply_prompt(entry_id: &herder_protocol::LedgerEntryId, text: &str) -> String {
     format!("(About my task {entry_id}) {text}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stop_as_the_turn_ends_says_nothing_is_running() {
+        let error = |code, message: &str| ErrorInfo {
+            code,
+            message: message.to_owned(),
+        };
+        assert_eq!(
+            not_stopped(&error(ErrorCode::Conflict, "no turn is running")),
+            NOT_WORKING
+        );
+        assert_eq!(
+            not_stopped(&error(ErrorCode::NotFound, "no such session")),
+            "Your personal agent did not stop: no such session"
+        );
+    }
 }
