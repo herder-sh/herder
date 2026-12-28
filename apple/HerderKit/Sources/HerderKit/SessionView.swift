@@ -953,10 +953,7 @@ private struct FollowsEnd: ViewModifier {
                 let landed = position
                 var asked = TranscriptScrollState.Move.none
                 // Nothing here moves the view: this runs within the layout. See `move`.
-                defer {
-                    if asked != .none { movedAt = .now }
-                    afterLayout.run(moves: asked != .none) { [asked] in move(asked, landed: landed) }
-                }
+                defer { afterLayout.run { [asked] in move(asked, landed: landed) } }
                 checkPlaceSoon()
                 guard !scrolling else { return }
                 #if os(macOS)
@@ -973,11 +970,7 @@ private struct FollowsEnd: ViewModifier {
                 // wheel moved it: its first tick moves the view before its phase says so, and
                 // was undone whenever the view had just gone to the end, as it does while a
                 // session streams.
-                // Nor is one that comes while a move waits for its layout: the stack measured a
-                // row again, 16 points smaller, and a session that streamed was let go of.
-                let movedItself = afterLayout.moves
-                    || movedAt.map { ContinuousClock.now - $0 < .milliseconds(500) } ?? false
-                if follows && !next.follows, !wheeled, !wheeledUpSinceMoved, movedItself {
+                if follows && !next.follows, !wheeled, !wheeledUpSinceMoved, let movedAt, ContinuousClock.now - movedAt < .milliseconds(500) {
                     next = TranscriptScrollState.Follow(follows: true, move: .toEnd)
                 }
                 // The last row laid out is not the session's: at it, the reader is not at the end.
@@ -1058,18 +1051,14 @@ private struct FollowsEnd: ViewModifier {
 /// which the app draws and answers.
 @MainActor final class AfterLayout {
     private var next: (@MainActor () -> Void)?
-    /// Whether what waits moves the transcript.
-    private(set) var moves = false
 
-    func run(moves: Bool, _ body: @escaping @MainActor () -> Void) {
+    func run(_ body: @escaping @MainActor () -> Void) {
         let waiting = next != nil
         next = body
-        self.moves = moves
         guard !waiting else { return }
         onMainRunLoop(after: 0) {
             let body = self.next
             self.next = nil
-            self.moves = false
             body?()
         }
     }
