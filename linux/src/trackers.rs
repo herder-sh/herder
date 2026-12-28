@@ -1006,8 +1006,7 @@ impl TrackerPage {
                     }
                 }
             });
-            // Cancelled, it sends nothing more.
-            closing.connect_closed(move |_| connecting.abort());
+            crate::answer_dialog::stop_on_close(&closing, connecting);
         });
         dialog.present(Some(anchor));
     }

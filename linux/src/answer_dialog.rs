@@ -47,3 +47,14 @@ pub fn stays_open(dialog: &adw::AlertDialog) -> Rc<dyn Fn()> {
     });
     close
 }
+
+/// Stops `task`, which carries out an answer of `dialog`, when the dialog closes. It is dropped
+/// too, with the command it waits on, which would else be sent once its machine is back.
+pub fn stop_on_close(dialog: &adw::AlertDialog, task: glib::JoinHandle<()>) {
+    let task = Cell::new(Some(task));
+    dialog.connect_closed(move |_| {
+        if let Some(task) = task.take() {
+            task.abort();
+        }
+    });
+}
