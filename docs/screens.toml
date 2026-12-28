@@ -84,7 +84,7 @@ web = { todo = "P39.25" }
 
 [[screen]]
 id = "agent-voice"
-name = "What the person says to the personal agent as they say it, and what became of it: the Mac's capsule"
+name = "What the person says to the personal agent as they say it, and what became of it: the Mac's capsule, the iPhone's card"
 apple = "AgentCapsule"
 linux = { na = "talking to the agent is the Mac's and iPhone's, whose dictation the Linux app does not have; its line and chat are typed to" }
 web = { na = "talking to the agent is the Mac's and iPhone's; a page has no key that works in other apps, and its line and chat are typed to" }

@@ -18,6 +18,8 @@ enum AppCommand: Hashable, Sendable {
     case agentChat
     /// Opens it, and leaves it open when it is.
     case openAgentChat
+    /// Listens for the person's agent.
+    case talkToAgent
     /// Reconnects every machine.
     case reconnect
     case go(Section)
@@ -105,6 +107,11 @@ final class AppCommands {
     /// Opens a window that shows the fleet; the menu bar, there without any window, gives it.
     @ObservationIgnored var openWindow: (() -> Void)?
 
+    /// The app left the screen with Talk to your agent still waiting: it would listen unasked later.
+    func forgetTalk() {
+        if pending == .talkToAgent { pending = nil }
+    }
+
     /// Whether a session's or a draft's composer is on show, which Speak to Chat dictates into.
     var composing: Bool { !shown.isEmpty }
 
@@ -184,6 +191,8 @@ enum CommandRoute: Equatable {
     case reconnect
     /// Opens the agent's chat; closes it when it is open and `toggles`.
     case agentChat(toggles: Bool)
+    /// Listens for the agent (`AgentVoice`), which says itself what is missing.
+    case talk
     /// Not yet: no machine to chat on is connected, but one is connecting.
     case wait
     /// It cannot be done; the toast says why.
@@ -216,6 +225,10 @@ enum CommandRoute: Equatable {
             }
         case .agentChat, .openAgentChat:
             self = AgentLine.shows(fleet) ? .agentChat(toggles: command == .agentChat) : .problem("Your agent needs a hub with the Personal agent on")
+        case .talkToAgent:
+            // Opened cold, herder may not know yet whether there is an agent.
+            let connects = fleet.machines.contains { $0.connection == .connecting }
+            self = !AgentLine.shows(fleet) && fleet.agentHub == nil && connects ? .wait : .talk
         case .reconnect:
             self = .reconnect
         // Integrations is listed only for a machine's owner; anyone else it would show nothing.
