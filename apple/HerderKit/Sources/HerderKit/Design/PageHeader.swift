@@ -45,8 +45,8 @@ struct PageHeader<Actions: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Measures the width the header is given. Its own, while its labels run over, is
-            // wider, and kept a narrow one from ever dropping them.
+            // Measures the width the header is given, or its content's while that runs over: the
+            // labels' and gaps' then, too little for `compact` to keep the labels.
             Color.clear.frame(height: 0)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             HStack(alignment: .titleLine, spacing: 8) {
@@ -59,7 +59,9 @@ struct PageHeader<Actions: View>: View {
                         HStack(alignment: .firstTextBaseline, spacing: 10) { titleView; statusView(status) }.fixedSize()
                         VStack(alignment: .leading, spacing: 2) { titleView; statusLine }
                     }
-                    .frame(minWidth: compact ? 0 : Self.titleRoom, alignment: .leading)
+                    // No least width of `titleRoom`: it would widen a header whose labels run
+                    // over to just the width at which `compact` keeps them.
+                    .frame(minWidth: 0, alignment: .leading)
                 }
                 Spacer(minLength: 8)
                 // The actions take their room before the title, so a label never wraps. One copy
