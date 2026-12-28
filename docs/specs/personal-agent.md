@@ -628,9 +628,10 @@ never holds a text field.
 - The web subscribes to the agent's session whatever page shows, for its requests and last
   message, which a session's listing does not carry.
 
-**The chat.** A click on the line, on the mark, or ⌘J (Ctrl+J on Linux; J on the web, where a key
-is a single one and browsers keep Ctrl's) opens the agent's session, and closes it again, as does
-Escape. With the agent's session already open in full, they do nothing.
+**The chat.** A click on the line, on the mark, or ⌘J opens the agent's session, and closes it
+again, as does Escape. With the agent's session already open in full, they do nothing. On Linux
+the key is Ctrl+J, also while a composer has the keyboard. On the web, where a key is a single one
+and browsers keep Ctrl's, it is J, outside a text field; Escape closes the chat from inside one.
 
 - Wide, it rises from the line at the left, 356 × 580 points and never taller than the window,
   over the session list rather than the open session. Narrow, it is a sheet of nearly the full
