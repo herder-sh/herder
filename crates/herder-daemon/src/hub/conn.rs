@@ -931,8 +931,11 @@ async fn receive(
                 shared.agents.replied(host, result);
                 continue;
             }
-            // Kept and passed on to clients in P44.2 (#1631).
-            Ok(HostMessage::HostStats(_)) | Ok(HostMessage::Unknown) => continue,
+            Ok(HostMessage::HostStats(stats)) => {
+                shared.fleet.stats_reported(host, stats);
+                continue;
+            }
+            Ok(HostMessage::Unknown) => continue,
             Err(err) => return fail(ws, bad(&err)).await,
         };
         send(ws, reply).await?;

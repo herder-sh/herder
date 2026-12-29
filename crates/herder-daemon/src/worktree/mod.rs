@@ -95,6 +95,11 @@ impl Worktrees {
         Self { root }
     }
 
+    /// The folder the worktrees go under; it may not exist yet.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// Adds a worktree of `repo` for the session `slug`, on a new branch: `branch`, or
     /// `herder/<slug>` when absent. A `repo` [`in_place`] is the session's folder itself, and
     /// refuses a `branch`.
