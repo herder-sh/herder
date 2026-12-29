@@ -191,6 +191,41 @@ final class PromptDrafts {
         return both
     }
 
+    /// The composers open on a draft, each taking words for its end and what they replace there
+    /// (`putting`): what they show is newer than what is kept.
+    @ObservationIgnored private var open: [(id: UUID, key: String, add: (String, String) -> Void)] = []
+
+    /// A composer of the draft kept by `key` came on show (`add` given) or went (`nil`).
+    func composer(_ id: UUID, of key: String, add: ((String, String) -> Void)?) {
+        open.removeAll { $0.id == id }
+        if let add { open.append((id, key, add)) }
+    }
+
+    /// Puts `words` at the end of the draft kept by `key`; `instead` of what was put there before
+    /// them, unless the person changed that.
+    func append(_ words: String, to key: String, instead: String = "") {
+        if let composer = open.last(where: { $0.key == key }) { composer.add(words, instead) }
+        // Kept in any case: herder may quit before the composer keeps what it shows.
+        var content = load(key) ?? Content(text: "", images: [])
+        content.text = Self.putting(words, to: content.text, instead: instead)
+        save(content, for: key)
+    }
+
+    /// Takes `words` off the end of the draft kept by `key`, unless the person changed them.
+    func remove(_ words: String, from key: String) {
+        if !words.isEmpty { append("", to: key, instead: words) }
+    }
+
+    /// `draft` with `words` at its end, in place of `instead` when it ends with that.
+    static func putting(_ words: String, to draft: String, instead: String) -> String {
+        let ends = draft.hasSuffix(instead)
+        var before = ends ? String(draft.dropLast(instead.count)) : draft
+        if !words.isEmpty { return Dictation.appending(words, to: before) }
+        // The space that came with what is gone.
+        while ends, before.last?.isWhitespace == true { before.removeLast() }
+        return before
+    }
+
     /// Keeps `content`, sent from `draft` to the hub or machine `hub`, apart from the draft, until
     /// its session is there (`placed`) or it is put back (`putBack`): the app can quit meanwhile,
     /// and a hub forgets a request as it restarts. Returns the id it is held by.

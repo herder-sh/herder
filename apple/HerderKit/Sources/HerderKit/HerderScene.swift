@@ -13,6 +13,9 @@ public struct HerderScene: Scene {
     /// reconnected on its own.
     @MainActor static let opened = Profile.openDefault()
 
+    /// The window that shows the fleet, by its id.
+    static let window = "fleet"
+
     let profile = HerderScene.opened
     /// The demo, while it is open in place of the profile's fleet.
     @State private var demo: Fleet?
@@ -26,16 +29,24 @@ public struct HerderScene: Scene {
         RequestNotifier.shared.start()
         #if os(macOS)
         AppCommands.shared.followHotkey()
+        // The person talks to their agent from any app, with no window of herder's open.
+        if case .opened(let fleet) = profile {
+            fleet.keepFollowing()
+            AgentVoiceMac.shared.start(fleet)
+        }
         #endif
         #if os(iOS)
         // The watch app asks this app for everything it shows, even while this one is in the
         // background, so the bridge answers from launch.
-        if case .opened(let fleet) = profile { WatchBridge.shared.start(fleet) }
+        if case .opened(let fleet) = profile {
+            WatchBridge.shared.start(fleet)
+            AgentVoice.shared.fleet = fleet
+        }
         #endif
     }
 
     public var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: Self.window) {
             switch profile {
             case .opened(let fleet):
                 Group {
@@ -103,11 +114,15 @@ public struct HerderScene: Scene {
         .onChange(of: scenePhase) { _, phase in
             guard case .opened(let fleet) = profile else { return }
             switch phase {
-            case .active: fleet.wake()
+            case .active:
+                fleet.wake()
+                #if os(iOS)
+                AgentVoice.shared.returns()
+                #endif
             #if os(iOS)
             // iOS freezes a backgrounded app and may kill its sockets; a Mac app keeps running
             // hidden or minimised, so it keeps reconnecting and keeps every list current.
-            case .background: fleet.suspend()
+            case .background: AgentVoice.shared.background { fleet.suspend() }
             #endif
             default: break
             }

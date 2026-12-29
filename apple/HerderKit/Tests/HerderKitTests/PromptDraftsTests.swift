@@ -74,6 +74,58 @@ struct PromptDraftsTests {
         #expect(again.load(PromptDrafts.agentKey)?.text == "How is the rollout\n\nand the fix?")
     }
 
+    /// Words said to the agent that could not be sent go after its unsent message, with what is
+    /// attached to it: no new session's draft, and none of those is touched.
+    @Test func wordsForTheAgentJoinItsUnsentMessageAlone() {
+        let image = Herder.Image(mediaType: "image/png", data: Data([1, 2, 3]))
+        let file = PromptFile(name: "report.xlsx", data: Data([4, 5]))
+        let choices = PromptDrafts.Content.Choices(best: false, provider: "codex", model: "gpt", accountId: "work", mode: "ask")
+        let chat = Draft(hostId: "mac")
+        drafts.save(.init(text: "What is a monad?", images: [], draft: chat, choices: choices), for: chat.key)
+        let listed = drafts.unsent
+        drafts.save(.init(text: "Look at this", images: [image], files: [file]), for: PromptDrafts.agentKey)
+        drafts.append("and merge it.", to: PromptDrafts.agentKey)
+        // Also with nothing typed to it before.
+        let none = PromptDrafts(directory: temporaryProfile())
+        none.append("Merge it.", to: PromptDrafts.agentKey)
+        #expect(none.unsent.isEmpty && none.sent.isEmpty)
+        #expect(none.load(PromptDrafts.agentKey)?.text == "Merge it.")
+
+        for drafts in [drafts, PromptDrafts(directory: directory)] {
+            let kept = drafts.load(PromptDrafts.agentKey)
+            #expect(kept?.text == "Look at this and merge it.")
+            #expect(kept?.herderImages == [image])
+            #expect(kept?.promptFiles == [file])
+            #expect(kept?.draft == nil)
+            #expect(drafts.unsent == listed)
+            #expect(drafts.sent.isEmpty)
+        }
+
+        // Arrived after all, they leave it as it was.
+        drafts.remove("and merge it.", from: PromptDrafts.agentKey)
+        none.remove("Merge it.", from: PromptDrafts.agentKey)
+        #expect(drafts.load(PromptDrafts.agentKey)?.text == "Look at this")
+        #expect(drafts.load(PromptDrafts.agentKey)?.herderImages == [image])
+        #expect(drafts.unsent == listed)
+        #expect(none.load(PromptDrafts.agentKey) == nil)
+    }
+
+    /// The agent's open composer shows more than what was kept a moment ago: the words go after
+    /// that, and nothing typed is lost when it keeps what it shows, as on leaving or quitting.
+    @Test func wordsForTheAgentKeepWhatItsOpenComposerShows() {
+        let id = UUID()
+        var shown = "Look at"
+        drafts.save(.init(text: shown, images: []), for: PromptDrafts.agentKey)
+        drafts.composer(id, of: PromptDrafts.agentKey) { shown = PromptDrafts.putting($0, to: shown, instead: $1) }
+        shown += " the release"
+        drafts.append("and merge it.", to: PromptDrafts.agentKey)
+        #expect(shown == "Look at the release and merge it.")
+        drafts.save(.init(text: shown, images: []), for: PromptDrafts.agentKey)
+        drafts.composer(id, of: PromptDrafts.agentKey, add: nil)
+        #expect(PromptDrafts(directory: directory).load(PromptDrafts.agentKey)?.text == "Look at the release and merge it.")
+        #expect(drafts.unsent.isEmpty)
+    }
+
     @Test func aPromptMovesWithItsDraftToAnotherProject() {
         drafts.save(.init(text: "fix the login", images: []), for: "a")
         drafts.move(.init(text: "fix the login", images: []), from: "a", to: "b")

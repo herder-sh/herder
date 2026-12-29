@@ -55,7 +55,7 @@ struct AgentLine: Equatable {
         }
         // By the mark, not the state: a quiet turn that runs leaves an unseen answer unseen.
         if fleet.done.keys.contains(where: { $0 == agent.key || fleet.listed($0) == agent.key }), let said = session?.lastMessage {
-            return AgentLine(text: firstLine(said), tone: .news)
+            return AgentLine(text: plain(said), tone: .news)
         }
         if agent.state == .waiting { return AgentLine(text: agent.state.label) }
         if session?.agentState(fleet.queue(of: agent.key), activity: false) == .running {
@@ -72,9 +72,15 @@ struct AgentLine: Equatable {
         case .question(let question, let choices, let multiSelect):
             let simple = choices.count == 2 && choices.allSatisfy { $0.count <= longestChoice }
                 && !multiSelect && request.more == 0 && request.step == nil
-            return AgentLine(text: question, tone: .attention, badge: .needsYou,
+            return AgentLine(text: plain(question), tone: .attention, badge: .needsYou,
                              act: simple ? .choices(choices) : .answer, request: request)
         }
+    }
+
+    /// The first line of `text` without its Markdown marks.
+    static func plain(_ text: String) -> String {
+        let line = firstLine(text).replacing(/^(#{1,6}\s+|>\s*|[-*+]\s+)/, with: "")
+        return String(MarkdownText.markdown(line).characters)
     }
 
     /// The line while no agent runs: why, as the hub says it.
@@ -98,7 +104,7 @@ struct AgentLine: Equatable {
 
     /// The sessions on `ledger`'s unfinished tasks, each once.
     static func followed(_ ledger: [LedgerEntry]) -> Int {
-        let unfinished = ledger.filter { [.open, .active, .blocked].contains($0.spec.status) }
+        let unfinished = ledger.filter { [.open, .active, .checking, .blocked].contains($0.spec.status) }
         return Set(unfinished.flatMap { $0.spec.sessions.map { SessionKey(hostId: $0.hostId, sessionId: $0.sessionId) } }).count
     }
 }
@@ -270,6 +276,7 @@ struct AgentLineBar: View {
                     .accessibilityLabel("\(fleet.agentName), your agent, \(line.text)")
                     .accessibilityIdentifier("agent-line")
                     AgentLineAnswers(fleet: fleet, line: line, open: open)
+                    AgentTalkButton(fleet: fleet)
                 }
                 .padding(.horizontal, Space.p12)
                 .frame(height: touch ? 44 : 36)
@@ -325,6 +332,8 @@ struct AgentPanel: View {
     let fleet: Fleet
     let access: AgentAccess
     var drafts: PromptDrafts = .shared
+    /// Whether it is the iPhone's sheet, over everything else.
+    var inSheet = false
     /// The page behind, followed apart from this view's body: a session's name changes with
     /// everything that session streams.
     @State private var page: String?
@@ -353,6 +362,13 @@ struct AgentPanel: View {
         }
         .background(.ground)
         .onChange(observing: access.page, initial: true) { _, shown in page = shown }
+        #if os(iOS)
+        // Over the composer, which the words go to when they cannot be sent. Where the chat floats
+        // over the page, the page's own card shows.
+        .overlay(alignment: .bottom) {
+            if inSheet { AgentVoiceCard(fleet: fleet) {}.padding(.bottom, Space.p12) }
+        }
+        #endif
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("agent-chat")
     }
@@ -376,6 +392,9 @@ struct AgentPanel: View {
                     .help("Open in full")
                     .accessibilityLabel("Open in full")
             }
+            #if os(iOS)
+            AgentTalkButton(fleet: fleet)
+            #endif
             HeaderButton(symbol: "xmark") { access.open = false }
                 .keyboardShortcut(.cancelAction)
                 .help("Close", shortcut: .agentChat)
@@ -399,6 +418,8 @@ private struct AgentAway: View {
     let fleet: Fleet
     let drafts: PromptDrafts
     @State private var kept = PromptDrafts.Content(text: "", images: [])
+    /// Which composer of the draft this is; see `PromptDrafts.composer`.
+    @State private var id = UUID()
 
     var body: some View {
         let name = fleet.agentName
@@ -409,8 +430,11 @@ private struct AgentAway: View {
             }
             Text("What you write is kept until \(name) runs.").font(Theme.body).foregroundStyle(Theme.secondary)
             Spacer()
-            TextField("Message \(name)", text: $kept.text, axis: .vertical)
+            TextField("Message \(name)", text: $kept.text,
+                      prompt: Text("Message \(name)").foregroundStyle(Theme.tertiary), axis: .vertical)
                 .textFieldStyle(.plain)
+                // The reason above it is centred; what is written is not.
+                .multilineTextAlignment(.leading)
                 .font(Theme.body)
                 .foregroundStyle(Theme.text)
                 .lineLimit(3...10)
@@ -421,7 +445,11 @@ private struct AgentAway: View {
         .multilineTextAlignment(.center)
         .padding(Space.p12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { if let content = drafts.load(PromptDrafts.agentKey) { kept = content } }
+        .onAppear {
+            if let content = drafts.load(PromptDrafts.agentKey) { kept = content }
+            drafts.composer(id, of: PromptDrafts.agentKey) { kept.text = PromptDrafts.putting($0, to: kept.text, instead: $1) }
+        }
+        .onDisappear { drafts.composer(id, of: PromptDrafts.agentKey, add: nil) }
         // At once: the agent's own composer reads it as soon as one runs.
         .onChange(of: kept.text) { drafts.save(kept, for: PromptDrafts.agentKey) }
     }
@@ -435,20 +463,25 @@ struct AgentPill: View {
 
     var body: some View {
         if let line = AgentLine.now(fleet) {
-            Button(action: open) {
-                HStack(spacing: Space.p8) {
-                    AgentStateMark(name: fleet.agentName, size: 28, state: line.badge)
-                    Text(line.text).font(Theme.label).foregroundStyle(line.tone.color)
-                        .lineLimit(1).truncationMode(.tail)
-                    Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                Button(action: open) {
+                    HStack(spacing: Space.p8) {
+                        AgentStateMark(name: fleet.agentName, size: 28, state: line.badge)
+                        Text(line.text).font(Theme.label).foregroundStyle(line.tone.color)
+                            .lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, Space.p12)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(.rect)
                 }
-                .padding(.horizontal, Space.p12)
-                .frame(maxHeight: .infinity)
-                .contentShape(.rect)
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(fleet.agentName), your agent, \(line.text)")
+                .accessibilityIdentifier("agent-line")
+                #if os(iOS)
+                AgentTalkButton(fleet: fleet).padding(.trailing, Space.p8)
+                #endif
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(fleet.agentName), your agent, \(line.text)")
-            .accessibilityIdentifier("agent-line")
         }
     }
 }

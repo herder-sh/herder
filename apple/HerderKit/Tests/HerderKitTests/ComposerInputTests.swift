@@ -191,6 +191,24 @@ struct DictationTests {
         #expect(Dictation.appending("Привет", to: "draft\n") == "draft\nПривет")
     }
 
+    /// Asked to, it records while the model still loads; a composer's waits for it.
+    @Test func theMicrophoneCanOpenBeforeTheModelLoads() async throws {
+        for opensFirst in [true, false] {
+            var opened = false, openedBefore = false
+            var heard = ""
+            let dictation = Dictation(prepare: { openedBefore = opened }, capture: { audio in
+                opened = true
+                audio.yield(Array(repeating: 0.1, count: 8_000))
+                audio.finish()
+                return {}
+            }, decode: { _, _ in "hello" }, authorize: { .granted })
+            await dictation.start(opensFirst: opensFirst) { heard = $0 }?.value
+            #expect(openedBefore == opensFirst)
+            #expect(heard == "hello")
+            #expect(dictation.failure == nil)
+        }
+    }
+
     @Test func silenceDoesNotChangeTheDraft() async throws {
         let dictation = Dictation(prepare: {}, capture: { audio in
             audio.yield(Array(repeating: 0, count: 8_000))

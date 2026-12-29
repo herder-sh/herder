@@ -87,7 +87,7 @@ the project header's gear).
 | | Mac window / iPad regular | narrow regular (< 820 pt content) | iPhone / compact |
 |---|---|---|---|
 | frame | `DesktopShell` | `DesktopShell` | `FleetView.tabs` |
-| navigation | sidebar: rail (76 pt) or full (228 pt) | same | tab bar: Board · Chats · Projects · Hub |
+| navigation | sidebar: rail (76 pt) or full (228 pt) | same | tab bar: Sessions · Tasks · Chats · Projects · Hub |
 | section switch | sidebar rows; the pane title's menu (`Switcher`) | same | tabs |
 | list | 380 pt pane beside the session (`ListAndSession`) | full width until a session opens | full screen, `NavigationStack` |
 | session | fills the rest | replaces the list, with **Back** | pushed; tab bar hidden |
@@ -141,8 +141,9 @@ Rules:
   the pane's actions on the right as header controls (§8.4), then a search field where the pane
   lists sessions. As room runs short the actions drop to icons, then the title is cut.
 - **The tab bar** on compact width has the same sections as the sidebar: Board (badged with the
-  request count), Chats (with Bots as its second switch), Projects, Hub (badged amber with what
-  needs you). Skills, Providers and a hub's page show inside Hub. Each tab is its own `NavigationStack` (`boardPath`,
+  request count), Tasks, Chats (with Bots as its second switch), Projects, Hub (badged amber with
+  what needs you). Skills, Integrations, Providers and a hub's page show inside Hub. Never a sixth
+  tab: iOS then puts the fifth away too, under More. Each tab is its own `NavigationStack` (`boardPath`,
   `projectsPath`), so switching tabs keeps each tab's place.
 - **A project reopens its last session** (`ProjectMemory`). Each project remembers, per
   device and by its id, the session last open *inside it*: selected in its pane on the Mac and
@@ -221,7 +222,7 @@ on its row.
 
 Hub shows how your herder is put together, in the words herder.sh uses: your **devices**
 (the apps) reach your **machines**, and the **hub** keeps what should outlive any one machine.
-It is the sidebar's **Hub** row under Workspace and the iPhone's fourth tab, badged amber
+It is the sidebar's **Hub** row under Workspace and the iPhone's fifth tab, badged amber
 with how many things need you (`HubCount`). Every element is something you act on or need to
 understand your setup; what only diagnoses a machine is on that machine's page (§8.7).
 
@@ -770,6 +771,34 @@ state's words; what is Apple's own:
 - Screenshots: `agent-line-*.png` (HerderKit's tests, every state in light and dark), and
   `mac-`, `ios-` and `ipad-agent-chat.png` and `-agent-line.png` (`apple/ScreenshotTests`).
 
+#### 4.8.2 Talking to the personal agent on the Mac (`AgentVoice`, `AgentVoiceMac`, `AgentCapsule`)
+
+The words and rules are in `docs/specs/personal-agent.md` ("Voice on the Mac" of Decided in P39.20).
+
+- **`AgentVoice`** has nothing of the platform's: what a key press, its release, Undo and Escape do, what
+  is sent and what is kept. It listens with `Dictation`, following its settings (`Speech.chosen`), and
+  opens the microphone before the speech model has loaded.
+- **`AgentVoiceMac`** runs from launch, with or without a window: the system-wide key (`Shortcut.talkToAgent`,
+  ⌃⇧⌘ Space), Escape (also with the key's modifiers held) as a system-wide key only while herder listens, and the capsule's window, 440 pt
+  wide under the menu bar of the screen in use. The window never takes the keyboard from the app in
+  front.
+- **The menu bar mark** is the agent's letter in a disc, a template image, and amber when the agent
+  needs the person.
+- **Settings → Shortcuts** has the key with the others, and says when macOS refuses it. Under General,
+  "Your agent" has **Show in the menu bar** and **Open herder at login**.
+- Screenshots: `agent-voice-*.png` (HerderKit's tests, every state in light and dark). The key, the
+  microphone and the login item cannot be tried in CI.
+
+#### 4.8.3 Talking to the personal agent on the iPhone (`AgentVoiceCard`, `TalkToAgentIntent`)
+
+- The microphone (`AgentTalkButton`) ends the line and the chat's header; the iPad's line has it too.
+- **Talk to your agent** is an App Intent for the Action button, the Shortcuts app and Siri. It opens
+  herder listening, so a locked iPhone asks for Face ID or the passcode first.
+- `AgentVoiceCard` is the capsule over the page, above the tabs, or in the chat's sheet, with
+  **Cancel** and **Send** in place of the Mac's keys.
+- Leaving the app keeps what is being said in the chat's draft and sends at once what was sent.
+- Screenshots: `agent-voice-iphone-*.png` (HerderKit's tests).
+
 ### 4.9 Activity (`Activity`, `ActivityChip`, `ActivityPanel`)
 
 One place for everything long-running this device started: CLI installs and updates, account
@@ -867,8 +896,7 @@ and an iPhone (`welcome-<step>-<mac|iphone>.png`).
 ### 4.11 Integrations (`Integrations.swift`)
 
 For anyone who owns a machine (`Fleet.showsIntegrations`), demo or not: an **Integrations** row
-after Hub (Mac sidebar, rail and switcher), and a tab of its own on iPhone (`CompactTab.integrations`),
-with a link in Hub's Workspace too. Integrations is not only bots: connected services and web
+after Hub (Mac sidebar, rail and switcher), and on iPhone a link in Hub's Workspace. Integrations is not only bots: connected services and web
 artifacts. One calm page, two sections, no filters:
 
 - **Installed**: the fleet's Slack and Telegram bots (`InstalledBot`, from `FleetBots`), a row
@@ -1189,7 +1217,7 @@ phone), `mac-new-session.png`, `ios-new-session.png`, `mac-machine-settings.png`
   A tooltip ends with the key in brackets, "Dictate, on this device (⇧⌘D)", and drops it when
   the key is cleared.
 - **Defaults** are the keys the app had: ⌘N new session, ⌥⌘N new chat, ⌃⌥⌘D Speak to chat,
-  ⌘J the personal agent’s chat,
+  ⌃⇧⌘ Space talk to the personal agent (system-wide, Mac only; §4.8.2), ⌘J its chat,
   ⌘R reconnect, ⌘/ the cheat sheet, ⇧⌘\ sidebar, ⌘\ session list, ⌥⌘I events, ⌘1–⌘6 the
   sections, ⌘[ back, ⇧⌘D dictate, ⌘↩ send, ⌘F find, ⌘G and ⇧⌘G next and previous match, ⌘\`
   terminal; in the artifact viewer ⌘[ and ⌘] step, ⌘9 fit width, ⌘- ⌘0 ⌘= zoom, ⌘S save.
