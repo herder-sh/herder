@@ -178,6 +178,29 @@ final class TranscriptScrollTests {
         }
     }
 
+    /// The owner's transcript went blank as they typed (#1595): the view got a line shorter, the
+    /// lazy stack it was built on guessed its rows taller, and the view went to the end of that
+    /// guess, below the last row. Not every wrong guess ended blank, so the height is checked too:
+    /// the same rows in the same width are as tall as before. The window is about as narrow as the
+    /// app's own transcript: one 900 points wide did not go blank.
+    @Test func aShorterViewKeepsItsRowsOnScreen() async throws {
+        func shorten(by lines: Int) { window.setContentSize(NSSize(width: 566, height: 584 - 16 * lines)) }
+        shorten(by: 0)
+        load()
+        let scroll = try await open()
+        let height = scroll.height
+        let tall = scroll.contentView.bounds.height
+        for lines in 1...11 {
+            shorten(by: lines)
+            // The blank lasted for seconds: rows that take a moment to come are not it.
+            await Self.spin(0.6)
+            #expect(scroll.contentView.bounds.height < tall, "\(lines) lines shorter: the transcript is not")
+            #expect(scroll.height == height, "\(lines) lines shorter: \(scroll.position)\n\(transcriptLog())")
+            #expect(drawn(scroll) && !Self.texts(in: scroll).isEmpty,
+                    "blank \(lines) lines shorter: \(scroll.position)\n\(transcriptLog())")
+        }
+    }
+
     @Test func aLongSessionOpensAtItsEndAndFollowsWhatComes() async throws {
         load()
         let scroll = try await open()
