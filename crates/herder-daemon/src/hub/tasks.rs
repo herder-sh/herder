@@ -1554,6 +1554,7 @@ fn standing(
         None => None,
     };
     if let (Some(run), Some(kept)) = (&mut latest, &mut spec)
+        && run.state == RunState::Done
         && !run.message.as_deref().is_some_and(|m| m.ends_with(CLOSED))
         && let (Some(host), Some(session), Some(pr_url)) =
             (&run.host_id, &run.session_id, &kept.pr_url)
