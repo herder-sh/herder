@@ -81,8 +81,8 @@ import KeyboardShortcuts
         voice.release()
     }
 
-    func rests(_ state: AgentVoice.State) async -> Bool { await eventually(within: 20) { voice.state == state } }
-    func came(to state: AgentVoice.State) async -> Bool { await eventually(within: 20) { states.contains(state) } }
+    func rests(_ state: AgentVoice.State) async -> Bool { await eventually { voice.state == state } }
+    func came(to state: AgentVoice.State) async -> Bool { await eventually { states.contains(state) } }
 }
 
 /// In `DictationTests`, whose tests run one at a time: one dictation at a time runs in the app.
@@ -94,14 +94,14 @@ extension DictationTests {
             let talk = Talk("How is the release going?", fleet: try AgentSample.fleet(), undo: .milliseconds(400))
             await talk.hold()
             #expect(await talk.came(to: .sent(answered: false)))
-            #expect(await eventually(within: 20) { !talk.sent.isEmpty })
+            #expect(await eventually { !talk.sent.isEmpty })
             #expect(await talk.rests(.idle))
             try await Task.sleep(for: .milliseconds(500))
             #expect(talk.prompts == ["How is the release going?"])
             #expect(talk.sent.count == 1)
             #expect(talk.kept == nil)
 
-            let waits = Talk("Not yet.", fleet: try AgentSample.fleet(), undo: .seconds(60))
+            let waits = Talk("Not yet.", fleet: try AgentSample.fleet(), undo: .seconds(600))
             await waits.hold()
             #expect(await waits.rests(.sent(answered: false)))
             #expect(waits.voice.canUndo)
@@ -110,7 +110,7 @@ extension DictationTests {
 
         /// Undo before that sends nothing, then or later, and keeps nothing.
         @Test func undoSendsNothing() async throws {
-            let talk = Talk("Delete the old branch.", fleet: try AgentSample.fleet(), undo: .seconds(60))
+            let talk = Talk("Delete the old branch.", fleet: try AgentSample.fleet(), undo: .seconds(600))
             await talk.hold()
             #expect(await talk.rests(.sent(answered: false)))
             talk.voice.undo()
@@ -132,13 +132,13 @@ extension DictationTests {
             talk.voice.release()
             #expect(talk.voice.state == .listening)
             #expect(talk.voice.tapped)
-            #expect(await eventually(within: 20) { talk.opened == 1 })
+            #expect(await eventually { talk.opened == 1 })
             talk.voice.press()
             #expect(talk.voice.state == .finishing)
             // Its own release, and presses while it finishes, change nothing.
             talk.voice.release()
             talk.voice.press()
-            #expect(await eventually(within: 20) { talk.prompts == ["Hello."] })
+            #expect(await eventually { talk.prompts == ["Hello."] })
             #expect(talk.opened == 1)
         }
 
@@ -146,7 +146,7 @@ extension DictationTests {
         @Test func escapeSendsNothing() async throws {
             let talk = Talk("Never mind.", fleet: try AgentSample.fleet())
             talk.voice.press()
-            #expect(await eventually(within: 20) { talk.opened == 1 })
+            #expect(await eventually { talk.opened == 1 })
             talk.voice.cancel()
             #expect(talk.voice.state == .cancelled)
             talk.voice.release()
@@ -170,23 +170,23 @@ extension DictationTests {
             let (loaded, load) = AsyncStream<Void>.makeStream()
             let talk = Talk("The first words.", fleet: try AgentSample.fleet(), prepare: { for await _ in loaded { break } })
             talk.voice.press()
-            #expect(await eventually(within: 20) { talk.opened == 1 })
+            #expect(await eventually { talk.opened == 1 })
             try await Task.sleep(for: AgentVoice.tap + .milliseconds(100))
             talk.voice.release()
             #expect(talk.voice.state == .finishing)
             load.yield(())
-            #expect(await eventually(within: 20) { talk.prompts == ["The first words."] })
+            #expect(await eventually { talk.prompts == ["The first words."] })
         }
 
         /// The key again within the two seconds sends the first words at once and listens anew.
         @Test func theKeyAgainSendsWhatWaits() async throws {
-            let talk = Talk("First.", fleet: try AgentSample.fleet(), undo: .seconds(60))
+            let talk = Talk("First.", fleet: try AgentSample.fleet(), undo: .seconds(600))
             await talk.hold()
             #expect(await talk.rests(.sent(answered: false)))
             talk.hears("Second.")
             talk.voice.press()
             #expect(talk.voice.state == .listening)
-            #expect(await eventually(within: 20) { talk.prompts == ["First."] })
+            #expect(await eventually { talk.prompts == ["First."] })
             talk.voice.cancel()
         }
 
@@ -217,7 +217,7 @@ extension DictationTests {
                 return "Typed by voice"
             }, authorize: { .granted })
             let job = try #require(composer.start { heard = $0 })
-            #expect(await eventually(within: 20) { opened })
+            #expect(await eventually { opened })
             composer.stop()
             #expect(composer.transcribing)
             let talk = Talk("Hello.", fleet: try AgentSample.fleet())
@@ -253,7 +253,7 @@ extension DictationTests {
             // The next one is sent as ever, by the person.
             let next = Talk("Now I mean it", fleet: try AgentSample.fleet())
             await next.hold()
-            #expect(await eventually(within: 20) { next.prompts == ["Now I mean it"] })
+            #expect(await eventually { next.prompts == ["Now I mean it"] })
         }
 
         /// What is said answers the agent's question: a choice by its name, else in words.
@@ -264,7 +264,7 @@ extension DictationTests {
                 talk.voice.pageBehind = "Skills"
                 await talk.hold()
                 #expect(talk.voice.question?.text == "Publish the release notes now?")
-                #expect(await eventually(within: 20) { !talk.sent.isEmpty })
+                #expect(await eventually { !talk.sent.isEmpty })
                 guard case .answerQuestion(let session, let question, let said, _, _)? = talk.sent.first else {
                     Issue.record("sent \(talk.sent)")
                     continue
@@ -284,7 +284,7 @@ extension DictationTests {
                     let talk = Talk(words, fleet: fleet)
                     await talk.hold()
                     #expect(talk.voice.question == nil)
-                    #expect(await eventually(within: 20) { !talk.sent.isEmpty })
+                    #expect(await eventually { !talk.sent.isEmpty })
                     #expect(talk.prompts == [words])
                     #expect(talk.sent.count == 1)
                 }
@@ -297,14 +297,14 @@ extension DictationTests {
             let two = Talk("Publish", fleet: try AgentSample.fleet(AgentSample.waits([
                 AgentSample.question(), AgentSample.question("And the post?", id: "r")])))
             await two.hold()
-            #expect(await eventually(within: 20) { two.prompts == ["Publish"] })
+            #expect(await eventually { two.prompts == ["Publish"] })
             let late = Talk("Publish", fleet: try AgentSample.fleet(AgentSample.waits([AgentSample.question()])))
             late.refusal = { command in
                 guard case .answerQuestion = command else { return nil }
                 return HerderError.Rejected(info: ErrorInfo(code: .conflict, message: "answered already"))
             }
             await late.hold()
-            #expect(await eventually(within: 20) { late.prompts == ["Publish"] })
+            #expect(await eventually { late.prompts == ["Publish"] })
             #expect(late.sent.count == 1)
         }
 
@@ -332,7 +332,7 @@ extension DictationTests {
             #expect(await away.rests(.problem(.away)))
             #expect(away.kept == "Start the release.")
 
-            let quits = Talk("One last thing.", fleet: try AgentSample.fleet(), undo: .seconds(60))
+            let quits = Talk("One last thing.", fleet: try AgentSample.fleet(), undo: .seconds(600))
             await quits.hold()
             #expect(await quits.rests(.sent(answered: false)))
             quits.voice.keepAll()
@@ -343,10 +343,10 @@ extension DictationTests {
             // A second of speech, which the preview writes down before the recognition fails.
             failing.louder()
             failing.voice.press()
-            #expect(await eventually(within: 20) { !failing.voice.dictation.partial.isEmpty })
+            #expect(await eventually { !failing.voice.dictation.partial.isEmpty })
             failing.fails(HerderError.Local(detail: "the model stopped"))
             failing.voice.finish()
-            #expect(await eventually(within: 20) { failing.states.contains { if case .problem(.recognition) = $0 { true } else { false } } })
+            #expect(await eventually { failing.states.contains { if case .problem(.recognition) = $0 { true } else { false } } })
             #expect(failing.kept == "As far as heard")
         }
 
@@ -371,7 +371,7 @@ extension DictationTests {
             fleet.personalAgent = PersonalAgent(enabled: true, name: "Juniper", named: true, defaultName: "Collie", prompt: "")
             let talk = Talk("Is it merged?", fleet: fleet)
             await talk.hold()
-            #expect(await eventually(within: 20) { talk.sent.count == 1 })
+            #expect(await eventually { talk.sent.count == 1 })
             var script = Script(AgentSample.agent.sessionId, host: AgentSample.agent.hostId)
             let old = [AgentScript.created] + AgentScript.turn("t1", [AgentScript.asks("t1", "Hello")], [AgentScript.says("t1", "An older answer.")])
             fleet.applyForTesting(SessionUpdate(events: old.map { script.event($0) }, streaming: []), to: AgentSample.agent)
@@ -417,16 +417,16 @@ extension DictationTests {
             let talk = Talk("What is this?", fleet: try AgentSample.fleet())
             talk.voice.pageBehind = "Skills"
             await talk.hold()
-            #expect(await eventually(within: 20) { talk.sent.count == 1 })
+            #expect(await eventually { talk.sent.count == 1 })
             talk.voice.inFront = { true }
             await talk.hold()
-            #expect(await eventually(within: 20) { talk.sent.count == 2 })
+            #expect(await eventually { talk.sent.count == 2 })
             talk.voice.press()
             #expect(talk.voice.page == "Skills")
             talk.voice.dropPage()
             try await Task.sleep(for: AgentVoice.tap + .milliseconds(100))
             talk.voice.release()
-            #expect(await eventually(within: 20) { talk.sent.count == 3 })
+            #expect(await eventually { talk.sent.count == 3 })
             #expect(talk.prompts == ["What is this?", "What is this?\n\n(On screen in herder: Skills)", "What is this?"])
         }
 
@@ -437,9 +437,9 @@ extension DictationTests {
             var asked = 0
             talk.voice.asksLogin = { asked += 1; return true }
             talk.voice.toggle()
-            #expect(await eventually(within: 20) { talk.opened == 1 })
+            #expect(await eventually { talk.opened == 1 })
             talk.voice.toggle()
-            #expect(await eventually(within: 20) { talk.sent.count == 1 })
+            #expect(await eventually { talk.sent.count == 1 })
             #expect(asked == 0)
             #expect(await talk.rests(.idle))
             await talk.hold()
@@ -479,7 +479,7 @@ extension DictationTests {
             window.contentView = host
             defer { window.close() }
             let commands = AppCommands.shared
-            try #require(await eventually(within: 20) {
+            try #require(await eventually {
                 host.layoutSubtreeIfNeeded()
                 return commands.composing
             })
