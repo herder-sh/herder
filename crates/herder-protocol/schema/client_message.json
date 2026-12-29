@@ -3622,6 +3622,34 @@
           ]
         },
         {
+          "description": "On a hub, answer one of the person's `pending_asks`: the hub forwards `answer` to the\nsession's host for the client's person, as it forwards an agent's `session_answer`.\nAnswered with `applied`. Refused with `not_found` for no such session or ask,\n`unavailable` while the session's machine is not connected or does not answer,\n`forbidden` for an ask already answered or one the person may not answer, and\n`unsupported` on a daemon that is not a hub. Allowing a secret's request is refused too: its value goes through the\nsession's own secret sheet, never the hub.",
+          "type": "object",
+          "properties": {
+            "answer": {
+              "description": "The answer, as a host's `session_answer` carries it.",
+              "$ref": "#/$defs/SessionAnswerBody"
+            },
+            "host_id": {
+              "description": "The machine the session runs on.",
+              "$ref": "#/$defs/HostId"
+            },
+            "session_id": {
+              "description": "The session that asks.",
+              "$ref": "#/$defs/SessionId"
+            },
+            "type": {
+              "type": "string",
+              "const": "answer_ask"
+            }
+          },
+          "required": [
+            "type",
+            "host_id",
+            "session_id",
+            "answer"
+          ]
+        },
+        {
           "description": "On a hub, list the provider logins its CLIProxyAPI holds, without their tokens;\nowners only. Answered with `provider_logins`. It changes nothing, so a resend is\nanswered afresh. Refused with `unsupported` on a daemon that is not a hub, or a hub\nthat runs no CLIProxyAPI.",
           "type": "object",
           "properties": {
@@ -8063,6 +8091,57 @@
     "SecretValue": {
       "description": "A secret's value. Its `Debug` never shows it, so logging a message that carries one leaks\nnothing; read it with [`Self::expose`].",
       "type": "string"
+    },
+    "SessionAnswerBody": {
+      "description": "What a [`SessionAnswer`] answers.",
+      "oneOf": [
+        {
+          "description": "A question.",
+          "type": "object",
+          "properties": {
+            "answer": {
+              "description": "The answer.",
+              "$ref": "#/$defs/Answer"
+            },
+            "question_id": {
+              "description": "The question.",
+              "$ref": "#/$defs/QuestionId"
+            },
+            "type": {
+              "type": "string",
+              "const": "question"
+            }
+          },
+          "required": [
+            "type",
+            "question_id",
+            "answer"
+          ]
+        },
+        {
+          "description": "An approval request.",
+          "type": "object",
+          "properties": {
+            "approval_id": {
+              "description": "The request.",
+              "$ref": "#/$defs/ApprovalId"
+            },
+            "decision": {
+              "description": "The decision.",
+              "$ref": "#/$defs/ApprovalDecision"
+            },
+            "type": {
+              "type": "string",
+              "const": "approval"
+            }
+          },
+          "required": [
+            "type",
+            "approval_id",
+            "decision"
+          ]
+        }
+      ]
     },
     "SessionId": {
       "description": "Identifies a session; a ULID string, opaque to receivers.",
