@@ -8,7 +8,8 @@ import Testing
 
 /// Draws how the apps say a machine is reached and where a sent message is (§5.9): a session
 /// on a machine all is well with, where nothing extra shows; the same session with its machine
-/// offline and a message waiting, at the Mac's width and an iPhone's; every delivery line under
+/// offline and a message waiting, at the Mac's width and an iPhone's; one that waited for a free
+/// slot when its machine dropped, at both widths; every delivery line under
 /// a slow link; and the connection card, connected on the Mac and offline at an iPhone's width.
 /// Attaches each; with `HERDER_SCREENSHOT_DIR` set, also writes them there.
 @MainActor @Suite(.serialized) struct ConnectionScreenshotTests {
@@ -27,6 +28,19 @@ import Testing
         ])
         try await shoot(SessionView(fleet: fleet, key: Self.key), size: CGSize(width: width, height: 640),
                         named: "connection-offline-\(device).png")
+    }
+
+    /// A session that waited for a free slot when its machine dropped: out of reach, it says only
+    /// that, in the header, above the composer and on the message waiting to send; not the wait
+    /// for capacity, nor for the agent to take what was sent, which the machine can't say now.
+    @Test(arguments: [("mac", 900.0), ("iphone", 390.0)])
+    func drawsAMachineOutOfReachAsTheOnlyState(device: String, width: Double) async throws {
+        let fleet = try await sampleFleet(.disconnected(error: "no answer in 10s"), waiting: true, outbox: [
+            Outgoing(text: "Run the e2e suite in Firefox.", state: .delivered, sentAt: .now.addingTimeInterval(-60)),
+            Outgoing(text: "And in Chrome.", state: .sending, sentAt: .now.addingTimeInterval(-4)),
+        ])
+        try await shoot(SessionView(fleet: fleet, key: Self.key), size: CGSize(width: width, height: 640),
+                        named: "connection-out-of-reach-\(device).png", after: Fleet.awayDelay + .seconds(1))
     }
 
     @Test func drawsEachDeliveryLine() async throws {
@@ -59,7 +73,7 @@ import Testing
     /// devbox, reached over Tailscale while connected, with a session that asked one thing and
     /// was answered, and `outbox` on its way to it.
     private func sampleFleet(_ connection: ConnectionState, average: UInt32? = nil, reconnects: UInt32 = 0,
-                             outbox: [Outgoing] = []) async throws -> Fleet {
+                             waiting: Bool = false, outbox: [Outgoing] = []) async throws -> Fleet {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
             throw CancellationError()
         }
@@ -88,7 +102,7 @@ import Testing
             script.event(.itemAdded(item: Item(agentMessage: nil, parentCallId: nil, id: "a1", turnId: "t1",
                                                body: .assistantMessage(text: "All 42 checkout tests pass in Safari.")))),
             script.event(.turnCompleted(turnId: "t1", usage: nil)),
-        ]
+        ] + (waiting ? [script.event(.sessionStatusChanged(status: .waitingForCapacity, retryAt: nil))] : [])
         fleet.applyForTesting(SessionUpdate(events: events, streaming: []), to: script.key)
         fleet.setOutboxForTesting(outbox, of: Self.key)
         // The lists rebuild a moment after the sessions change.
@@ -96,7 +110,7 @@ import Testing
         return fleet
     }
 
-    private func shoot(_ content: some View, size: CGSize, named name: String) async throws {
+    private func shoot(_ content: some View, size: CGSize, named name: String, after wait: Duration = .zero) async throws {
         let view = content
             .frame(width: size.width, height: size.height, alignment: .top)
             .background(Theme.canvas)
@@ -106,6 +120,7 @@ import Testing
         host.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
+        try await Task.sleep(for: wait)
         for _ in 0..<5 {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(100))

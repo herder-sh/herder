@@ -347,6 +347,9 @@ struct State {
     key: Option<SessionKey>,
     session: Session,
     machine_name: String,
+    /// Whether the machine that runs the session is connected; out of reach, what it said
+    /// last, such as a wait for a free slot, no longer holds.
+    reached: bool,
     /// What the person's hub calls their agent.
     agent_name: Option<String>,
     /// Whether the session is the agent of the person this device is on its machine.
@@ -538,6 +541,7 @@ impl SessionView {
                 key: None,
                 session: Session::default(),
                 machine_name: String::new(),
+                reached: true,
                 agent_name: None,
                 own_agent: false,
                 paired: Vec::new(),
@@ -1067,6 +1071,10 @@ impl SessionView {
                 }
             };
             state.machine_name.clone_from(&machine.name);
+            state.reached = !matches!(
+                machine.connection,
+                herder_client_core::ConnectionState::Disconnected { .. }
+            );
             state.paired = crate::secrets::Paired::of(machines);
             state.skills = crate::skill_picker::of_session(machine, &key.session_id);
             state.accounts.clone_from(&machine.accounts);
@@ -2121,7 +2129,7 @@ impl SessionView {
             SessionStatus::Running if unseen => SessionStatus::Idle,
             status => status,
         };
-        let (glyph, word, class) = state_mark(status, session);
+        let (glyph, word, class) = state_mark(status, session, state.reached);
         while let Some(child) = self.mark.first_child() {
             self.mark.remove(&child);
         }
@@ -4068,10 +4076,14 @@ fn window_label(window: &str) -> String {
     }
 }
 
-/// A session's state as docs/tui-design.md §3.2 marks it: glyph, words and colour.
+/// A session's state as docs/tui-design.md §3.2 marks it: glyph, words and colour. With its
+/// machine out of reach (`reached` false), "offline" over what the machine said last, which no
+/// longer holds. A request for the person, a sign-in, and an archived or moved session still
+/// stand.
 pub fn state_mark(
     status: SessionStatus,
     session: &Session,
+    reached: bool,
 ) -> (&'static str, &'static str, &'static str) {
     let waiting_on_you = session.approvals.iter().any(|a| a.routed_to == Route::User)
         || session.questions.iter().any(|q| q.routed_to == Route::User);
@@ -4079,6 +4091,14 @@ pub fn state_mark(
         SessionStatus::NeedsYou => ("◉", "needs you", "state-attention"),
         _ if waiting_on_you && status == SessionStatus::Running => {
             ("◉", "needs you", "state-attention")
+        }
+        _ if !reached
+            && !matches!(
+                status,
+                SessionStatus::NeedsLogin | SessionStatus::Archived | SessionStatus::Moved
+            ) =>
+        {
+            ("○", "offline", "state-idle")
         }
         SessionStatus::Error => ("✗", "error", "state-error"),
         SessionStatus::NeedsLogin => ("⚿", "needs login", "state-error"),
