@@ -23,16 +23,15 @@ run() { # <way> <speed> <copy>
   started=$(date "+%Y-%m-%d %H:%M:%S"); fresh; rm -rf "$out/tests.xcresult"
   TEST_RUNNER_HERDER_REPRO=$1 TEST_RUNNER_HERDER_SPEED=$2 TEST_RUNNER_HERDER_LONG_LINK=$(head -1 "$out/daemon.out") \
   TEST_RUNNER_HERDER_LONG_PASSKEY=$(sed -n 2p "$out/daemon.out") \
-    perl -e 'alarm shift; exec @ARGV' 300 xcodebuild test-without-building -quiet -xctestrun "$runfile" \
+    perl -e 'alarm shift; exec @ARGV' 300 xcodebuild test-without-building -xctestrun "$runfile" \
     -destination "platform=iOS Simulator,id=$device" -resultBundlePath "$out/tests.xcresult" \
-    -only-testing:herder-iOS-UITests/FlickReproUITests > "$out/run-$1-$2-$3.log" 2>&1 || status=$?
+    -only-testing:herder-iOS-UITests/$4 > "$out/run-$1-$2-$3.log" 2>&1 || status=$?
   xcrun simctl spawn "$device" log show --start "$started" --style compact \
     --predicate 'subsystem == "sh.herder.Herder" AND category == "transcript"' > "$log" 2>&1 || true
   echo "RESULT way=$1 speed=$2 copy=$3 exit=$status readings=$(grep -c "FLICK at" "$log" || true)"
+  grep -E "RESULT fling|error:|Test Case .*(passed|failed)" "$out/run-$1-$2-$3.log" | head -12 || true
   grep "FLICK phase\|FLICK extend" "$log" | sed 's/.*FLICK/  FLICK/' | head -80 || true
 }
-for copy in 1 2; do
-  for speed in 8000 3000; do
-    for way in off full; do run $way $speed $copy; done
-  done
-done
+T=TranscriptScrollUITests/testAHardFlingUpALongSessionGoesAsFarAsItWasFlung
+for copy in 1 2 3; do for way in full off; do run $way test $copy $T; done; done
+run full 3000 1 FlickReproUITests; run full 8000 1 FlickReproUITests

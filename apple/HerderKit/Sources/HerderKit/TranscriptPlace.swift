@@ -1,5 +1,7 @@
 #if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
 #endif
 import Foundation
 
@@ -68,6 +70,8 @@ import Foundation
     #if os(macOS)
     /// A view in the transcript's content, to find its scroll view by.
     weak var probe: NSView?
+    #elseif os(iOS)
+    weak var probe: UIView?
     #endif
 
     /// Forgets the reader's place, for a jump of the app's own: the place is where it lands.
