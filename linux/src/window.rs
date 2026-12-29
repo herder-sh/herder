@@ -95,6 +95,8 @@ pub struct MainWindow {
     agent_chat: AgentChat,
     /// "New session" on the list's button, which gives its room to `project_tasks`.
     add_text: gtk::Box,
+    /// Answers the hub's pending asks, wherever they show.
+    answers: crate::asks::Answers,
     state: Rc<RefCell<State>>,
 }
 
@@ -133,6 +135,8 @@ struct State {
     show: Option<Show>,
     /// The project settings open over the window.
     project_settings: Option<ProjectSettings>,
+    /// Which asks were notified, to post each new one once.
+    notices: crate::asks::Notices,
     /// What the hub last said of the person's agent, also while that hub is away.
     agent: Option<herder_protocol::PersonalAgent>,
     /// The hub asked for the agent, and the agent session listed then: a change asks again.
@@ -532,6 +536,7 @@ impl MainWindow {
             agent_line,
             agent_chat,
             add_text,
+            answers: crate::asks::Answers::default(),
             state: Rc::default(),
         };
         asks.replace(Some(this.clone()));
@@ -696,6 +701,16 @@ impl MainWindow {
             .set_open_session(Rc::new(move |host_id, session_id| {
                 opener.open_run(host_id, session_id);
             }));
+        // The hub's asks are answered in place on the board, the lists and the agent's line.
+        let opener = this.clone();
+        this.answers.set_open(Rc::new(move |ask| {
+            opener.open_run(&ask.ask.host_id, &ask.ask.session_id);
+        }));
+        let answered = this.clone();
+        this.answers
+            .connect_changed(Rc::new(move || answered.queue_lists()));
+        this.tasks.set_answers(this.answers.clone());
+        this.agent_line.set_answers(this.answers.clone());
         // A machine's Agents working opens a session, and says how long its turn has run.
         let opener = this.clone();
         let weak = Rc::downgrade(&this.state);
@@ -903,6 +918,7 @@ impl MainWindow {
         self.integrations.set_sender(Rc::clone(&sender));
         self.skills.set_sender(Rc::clone(&sender));
         self.tasks.set_sender(Rc::clone(&sender));
+        self.answers.set_sender(Rc::clone(&sender));
         self.draft.set_sender(Rc::clone(&sender));
         self.agent_chat.view().set_sender(Rc::clone(&sender));
         self.session_view.set_sender(sender);
@@ -1528,7 +1544,7 @@ impl MainWindow {
     /// Redraws the agent's line and its chat from the state.
     fn show_agent(&self) {
         let sees = self.agent_chat.is_open() || self.agent_in_full();
-        let (name, line, key, before) = {
+        let (name, line, key, before, ask) = {
             let mut state = self.state.borrow_mut();
             let state = &mut *state;
             let lists = Lists {
@@ -1569,6 +1585,13 @@ impl MainWindow {
                 facts.as_ref(),
                 state.following,
             );
+            // With none of its own, the line names the oldest ask on the hub's list.
+            let own = facts.as_ref().is_some_and(|facts| {
+                !facts.requests.is_empty() || !facts.helper_requests.is_empty()
+            });
+            let ask = (!own)
+                .then(|| crate::asks::all(&state.machines).into_iter().next())
+                .flatten();
             // While its hub does not say, it goes by the name its machine lists it with.
             let name = state
                 .agent
@@ -1577,13 +1600,14 @@ impl MainWindow {
                 .or_else(|| agent.map(|task| task.title))
                 .unwrap_or_default();
             let before = std::mem::replace(&mut state.agent_key, key.clone());
-            (name, line, key, before)
+            (name, line, key, before, ask)
         };
         if before != key {
             self.move_agent_words(before.as_ref(), key.as_ref());
         }
         let narrow = self.shell.is_collapsed();
-        self.agent_line.show(&name, line.as_ref(), narrow);
+        self.agent_line
+            .show(&name, line.as_ref(), ask.as_ref(), narrow);
         self.agent_chat.set_sheet(narrow);
         self.ask_ledger();
         let Some(line) = line else {
@@ -1704,11 +1728,14 @@ impl MainWindow {
     /// said of sessions no longer listed.
     pub fn show_machines(&self, machines: &[Machine]) {
         let listed = lists::keys(machines);
-        {
+        let notices = {
             let mut state = self.state.borrow_mut();
             state.machines = machines.to_vec();
             state.sessions.retain(|key, _| listed.contains(key));
-        }
+            state.notices.take(machines, Timestamp::now())
+        };
+        self.answers.keep_only(&crate::asks::all(machines));
+        self.notify(notices);
         // The open session follows its machine, or closes when no longer listed.
         if let Some(key) = self.session_view.key()
             && !self.show_session(&key)
@@ -1761,6 +1788,23 @@ impl MainWindow {
             self.pick(Section::Hub);
         }
         self.queue_lists();
+    }
+
+    /// Posts a desktop notification for each ask new to the hubs' lists, and takes back those
+    /// of asks no longer listed.
+    fn notify(&self, notices: crate::asks::Changes) {
+        let Some(app) = self.window.application() else {
+            return;
+        };
+        for ask in &notices.fresh {
+            app.send_notification(
+                Some(&crate::asks::notification_id(&ask.id())),
+                &crate::asks::notification(ask),
+            );
+        }
+        for id in &notices.gone {
+            app.withdraw_notification(&crate::asks::notification_id(id));
+        }
     }
 
     /// Folds in an update of `key`'s session.
@@ -1888,12 +1932,19 @@ impl MainWindow {
         let unfolded = state.unfolded.clone();
         let archived_open = state.archived_open;
         let no_machines = state.machines.is_empty();
+        let projects = crate::tasks::projects(&state.machines);
         drop(state);
 
+        // A reply being typed keeps the focus as the list is drawn anew.
+        let focused = crate::asks::focused_reply(&self.list);
         while let Some(child) = self.list.first_child() {
             self.list.remove(&child);
         }
-        if view.requests.is_empty() && view.days.is_empty() && view.archived.is_empty() {
+        if view.requests.is_empty()
+            && view.asks.is_empty()
+            && view.days.is_empty()
+            && view.archived.is_empty()
+        {
             if no_machines {
                 self.empty.set_title("No machines yet");
                 self.empty.set_description(Some(
@@ -1937,6 +1988,23 @@ impl MainWindow {
             return;
         }
         self.list_stack.set_visible_child_name("list");
+        if !view.asks.is_empty() {
+            self.list
+                .append(&heading(&format!("Needs you  {}", view.asks.len())));
+            let card = gtk::ListBox::new();
+            card.set_selection_mode(gtk::SelectionMode::None);
+            card.add_css_class("task-card");
+            for ask in &view.asks {
+                // A project's list says its project already.
+                let place = if matches!(section, Section::Project(_)) {
+                    String::new()
+                } else {
+                    crate::task_board::project_name(&Some(ask.ask.project_id.clone()), &projects)
+                };
+                card.append(&crate::asks::row(ask, &self.answers, &place, now));
+            }
+            self.list.append(&card);
+        }
         if !view.requests.is_empty() {
             let heading = heading(&format!("Requests  {}", view.requests.len()));
             heading.add_css_class("attention");
@@ -1983,6 +2051,7 @@ impl MainWindow {
                 ));
             }
         }
+        crate::asks::refocus(&self.list, focused);
     }
 
     /// The list's sort menu, `sort` and its choices, ticked; hidden for none.
@@ -2808,6 +2877,12 @@ impl MainWindow {
         let mut texts = Vec::new();
         collect_labels(self.list.upcast_ref(), &mut texts);
         texts
+    }
+
+    /// The list pane, to find its buttons.
+    #[cfg(test)]
+    pub fn list_for_test(&self) -> gtk::Widget {
+        self.list.clone().upcast()
     }
 
     /// Every label's text in the sidebar, in order.

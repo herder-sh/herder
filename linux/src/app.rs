@@ -163,6 +163,27 @@ fn connect(app: &adw::Application, window: &MainWindow, client: Client) {
     reconnect.connect_activate(move |_, _| woken.wake());
     app.add_action(&reconnect);
 
+    // A pending ask's notification opens its session: the hub, the host and the session.
+    let open_ask = gio::SimpleAction::new(
+        "open-ask",
+        Some(
+            &<(String, String, String) as glib::variant::StaticVariantType>::static_variant_type(),
+        ),
+    );
+    let asked = window.clone();
+    open_ask.connect_activate(move |_, target| {
+        let Some((_, host, session)) = target.and_then(|t| t.get::<(String, String, String)>())
+        else {
+            return;
+        };
+        asked.present();
+        asked.open_run(
+            &HostId::new(host),
+            &herder_protocol::SessionId::new(session),
+        );
+    });
+    app.add_action(&open_ask);
+
     // A desktop app is not backgrounded; quitting is when the offline cache must be saved.
     app.connect_shutdown(move |_| client.suspend());
 }
