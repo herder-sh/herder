@@ -109,8 +109,8 @@ struct BoardLane: Identifiable {
 struct TaskBoard {
     /// The cards shown, filtered by project, area and search.
     let cards: [BoardCard]
-    /// Done tasks that aren't today's: "Show N more · All done" counts them, and puts them in
-    /// `cards`.
+    /// Done tasks that aren't today's: "Show N more · All done" counts them; `allDone` puts
+    /// them in `cards` too.
     let olderDone: [BoardCard]
 
     /// The cards of every hub: each native task the board shows, and each tracker item no task
@@ -136,7 +136,7 @@ struct TaskBoard {
         }
         // A task the board shows takes its item up: the one the item names, or one that
         // completes it. A dropped task, or one this ledger doesn't hold, leaves the item showing.
-        let live = entries.filter { facts($0).stage != nil }
+        let live = tasks.compactMap { card in card.stage == nil ? nil : card.entry }
         let liveIds = Set(live.map { $0.entry.entryId })
         let completed = live.flatMap { completes($0.entry) }
         let shown = items.filter { item in

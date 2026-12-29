@@ -112,7 +112,7 @@ import Testing
         let tasks = (0..<count).map {
             TaskFixtures.task(.basecamp, "\($0)", "Task \($0)", .forTheAgent, project: Self.projectId, .new)
         }
-        await FleetTasks.shared.refresh(hubs: [hub]) { _, _ in .tasks(tasks: tasks) }
+        FleetTasks.shared.setForTesting(hub: hub, entries: [], tasks: tasks)
         // The lists rebuild a moment after the sessions change.
         try await Task.sleep(for: .milliseconds(300))
         return fleet

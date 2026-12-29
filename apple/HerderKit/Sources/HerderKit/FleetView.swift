@@ -594,6 +594,7 @@ struct FleetView: View {
         case nil:
             switch tab {
             case .board, .chats: nil
+            case .tasks: "Tasks"
             case .projects: "Projects"
             case .hub: hubSection.crumb
             case .integrations: "Integrations"

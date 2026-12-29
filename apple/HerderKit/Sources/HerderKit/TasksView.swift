@@ -511,7 +511,11 @@ private struct MacBoard<Card: View>: View {
                                 ForEach(lanes) { lane in laneView(lane, width: width, gap: gap) }
                                 HStack(spacing: gap) {
                                     ForEach(BoardColumn.allCases) { column in
-                                        Group { if column == .done { doneLink } }.frame(width: width, alignment: .leading)
+                                        if column == .done {
+                                            doneLink.frame(width: width, alignment: .leading)
+                                        } else {
+                                            Color.clear.frame(width: width, height: 0)
+                                        }
                                     }
                                 }
                             }
