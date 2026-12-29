@@ -88,14 +88,19 @@ struct Draft: Codable, Hashable, Identifiable {
     /// The project to start in, or `nil` for `repo`; neither for a chat.
     var projectId: String?
     var repo: String?
-    var id: String { "\(hostId)/\(key)" }
-    /// What the draft is kept on this device by: its project or path, on whichever machine;
-    /// one key for every chat.
-    var key: String { projectId ?? repo ?? Self.chatKey }
+    /// Its own id, so a project can have several; `nil` for one kept by a herder that had one
+    /// draft a project.
+    var token: String? = UUID().uuidString
+    var id: String { key }
+    /// What the draft is kept on this device by, on whichever machine.
+    var key: String { token ?? place }
+    /// Its project or path, and one place for every chat: what the machine and permissions last
+    /// picked are remembered by.
+    var place: String { projectId ?? repo ?? Self.chatKey }
     /// Whether it starts a chat, a session about no project.
     var isChat: Bool { projectId == nil && repo == nil }
 
-    /// What a chat draft is kept by; no project id or path is ever this.
+    /// The place of every chat draft; no project id or path is ever this.
     static let chatKey = "chat"
 
     /// What creating its session names: the project when known, else the path; the daemon

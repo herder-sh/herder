@@ -346,10 +346,13 @@ struct ListsTests {
     @Test func aChatDraftIsKeptApartFromProjectsAndPaths() {
         let chat = Draft(hostId: "host-a")
         #expect(chat.isChat)
-        #expect(chat.key == Draft.chatKey)
+        #expect(chat.place == Draft.chatKey)
         #expect(chat.createArguments.repo == nil && chat.createArguments.projectId == nil)
         #expect(!Draft(hostId: "host-a", projectId: "github.com/acme/app").isChat)
         #expect(!Draft(hostId: "host-a", repo: "/src/app").isChat)
+        // Each its own, also two chats; one kept by an older herder is still found by its place.
+        #expect(Draft(hostId: "host-a").key != chat.key)
+        #expect(Draft(hostId: "host-a", token: nil).key == Draft.chatKey)
     }
 
     @Test func anOfflineMachineCountsTheWorkLeftOpenOnIt() {
