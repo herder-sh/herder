@@ -269,6 +269,55 @@ struct TaskBoard {
     }
 }
 
+/// Where each card of a board is, by its task's id: its lane and column.
+struct BoardPlaces: Equatable {
+    private(set) var places: [String: String] = [:]
+
+    init(_ lanes: [BoardLane]) {
+        for lane in lanes {
+            for (column, cards) in lane.cards {
+                for card in cards { places[card.id] = Self.place(lane: lane.id, column: column) }
+            }
+        }
+    }
+
+    /// A lane's column, as `places` names it.
+    static func place(lane: String, column: BoardColumn) -> String { "\(lane)/\(column.rawValue)" }
+
+    /// The cards that were on `old` too and are somewhere else now, with their new places.
+    func moves(since old: BoardPlaces) -> [String: String] {
+        places.filter { id, place in old.places[id].map { $0 != place } ?? false }
+    }
+}
+
+/// What tells the board to animate: a count that goes up only when a card shown before and
+/// now is in another lane or column. A refresh that moves nothing, a card arriving or leaving
+/// the board, and a change of what the board shows (`scope`: project, area, search, lanes, the
+/// Done fold) leave it, so they draw without animating.
+@MainActor final class BoardMoves {
+    private var last: (places: BoardPlaces, scope: AnyHashable)?
+    /// How many moves the board has seen.
+    private(set) var count = 0
+    /// The cards of the last move, and where they went: drawn above the cards they pass over.
+    private(set) var moved: Set<String> = []
+    private(set) var arrivals: Set<String> = []
+
+    /// Notes the board's `places` and returns `count`, one more when a card moved.
+    @discardableResult
+    func see(_ places: BoardPlaces, scope: AnyHashable) -> Int {
+        if let last, last.scope == scope, last.places != places {
+            let moves = places.moves(since: last.places)
+            if !moves.isEmpty {
+                count += 1
+                moved = Set(moves.keys)
+                arrivals = Set(moves.values)
+            }
+        }
+        last = (places, scope)
+        return count
+    }
+}
+
 /// What a card and a task page say.
 enum CardWords {
     /// A Needs-you card's one line: its glyph, whether the glyph is red (only for failed

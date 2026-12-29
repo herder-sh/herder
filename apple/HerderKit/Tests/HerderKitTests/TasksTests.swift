@@ -272,6 +272,50 @@ struct TasksTests {
         #expect(CardWords.new(TaskRef(tracker: .jira, taskId: "WEB-88", url: "")) == "New from Jira · WEB-88")
     }
 
+    /// The board with the onboarding copy at `status`, in lanes by area.
+    private func lanes(_ status: LedgerStatus, goal: String = "Write the onboarding email copy",
+                       extra: [LedgerEntry] = []) -> [BoardLane] {
+        var entries = TaskFixtures.entries().map { entry in
+            entry.entryId == "e-open" ? TaskFixtures.entry("e-open", goal, status, area: "a-features") : entry
+        }
+        entries += extra
+        return TaskBoard(TaskFixtures.cards(entries: entries), projectId: TaskFixtures.web, areaId: nil, query: "")
+            .lanes(.byArea, areas: TaskFixtures.areas, projectName: name)
+    }
+
+    @Test func aCardKeepsItsTasksIdAcrossAStageChange() {
+        let before = lanes(.open), after = lanes(.active)
+        let card = { (lanes: [BoardLane], column: BoardColumn) in
+            lanes.flatMap { $0.cards[column] ?? [] }.first { $0.title == "Write the onboarding email copy" }
+        }
+        #expect(card(before, .toDo)?.id == "h-hub/e-open")
+        #expect(card(after, .working)?.id == "h-hub/e-open")
+        #expect(BoardPlaces(after).moves(since: BoardPlaces(before)) == ["h-hub/e-open": "area/a-features/working"])
+    }
+
+    @MainActor @Test func onlyACardMovingToAnotherPlaceAnimatesTheBoard() {
+        let moves = BoardMoves()
+        let scope = AnyHashable("web")
+        #expect(moves.see(BoardPlaces(lanes(.open)), scope: scope) == 0)
+        // A refresh that changes a card but moves none, and a card arriving: no animation.
+        #expect(moves.see(BoardPlaces(lanes(.open, goal: "Write the welcome email")), scope: scope) == 0)
+        let arrived = [TaskFixtures.entry("e-new", "Fix the footer", .open, area: "a-bugs")]
+        #expect(moves.see(BoardPlaces(lanes(.open, extra: arrived)), scope: scope) == 0)
+        // What the board shows changing, even with a card in another place: none either.
+        #expect(moves.see(BoardPlaces(lanes(.active, extra: arrived)), scope: AnyHashable("web, all done")) == 0)
+        // A card moving column: the board animates, and draws it above the cards it passes.
+        #expect(moves.see(BoardPlaces(lanes(.checking, extra: arrived)), scope: AnyHashable("web, all done")) == 1)
+        #expect(moves.moved == ["h-hub/e-open"])
+        #expect(moves.arrivals == ["area/a-features/checking"])
+        #expect(moves.see(BoardPlaces(lanes(.checking, extra: arrived)), scope: AnyHashable("web, all done")) == 1)
+    }
+
+    @Test func aMoveSlidesWithoutOvershootAndCrossfadesUnderReduceMotion() {
+        #expect(Motion.move(reduceMotion: false) == .spring(response: 0.35, dampingFraction: 0.9))
+        #expect(Motion.move(reduceMotion: true) == Motion.crossfade)
+        #expect(Motion.crossfade == .easeInOut(duration: 0.25))
+    }
+
     @Test func eachStateHasItsWordAndStartWaitsForARunToEnd() {
         let states: [Herder.TaskState] = [.new, .queued, .running, .prOpen, .failed, .closedInTracker]
         #expect(states.map { TaskWords.state($0).text } == ["New", "Queued", "Running", "PR open", "Failed", "Closed in tracker"])
