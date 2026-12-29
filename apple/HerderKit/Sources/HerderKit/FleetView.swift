@@ -26,10 +26,10 @@ extension SidebarItem {
 }
 
 /// The tab bar's tabs on compact width: the sidebar's sections, Tasks after Sessions as on the
-/// Mac, with the projects as one tab, Skills and the Hub area's sections inside Hub, and
-/// Integrations for owners.
+/// Mac, with the projects as one tab, and Skills, Integrations and the Hub area's sections inside
+/// Hub. Five at most: with a sixth, iOS puts the fifth away too, under More, with its badge.
 enum CompactTab: Hashable, CaseIterable {
-    case board, tasks, chats, projects, hub, integrations
+    case board, tasks, chats, projects, hub
 
     /// The tab that shows a sidebar entry.
     init(_ item: SidebarItem) {
@@ -38,8 +38,7 @@ enum CompactTab: Hashable, CaseIterable {
         case .tasks: self = .tasks
         case .chats, .bots: self = .chats
         case .board: self = .board
-        case .skills, .hub: self = .hub
-        case .integrations: self = .integrations
+        case .skills, .hub, .integrations: self = .hub
         }
     }
 
@@ -50,13 +49,7 @@ enum CompactTab: Hashable, CaseIterable {
         case .chats: "Chats"
         case .projects: "Projects"
         case .hub: "Hub"
-        case .integrations: "Integrations"
         }
-    }
-
-    /// The tabs `fleet` shows: Integrations only for those who own a machine.
-    @MainActor static func shown(_ fleet: Fleet) -> [CompactTab] {
-        allCases.filter { $0 != .integrations || fleet.showsIntegrations }
     }
 
     var symbol: String {
@@ -66,7 +59,6 @@ enum CompactTab: Hashable, CaseIterable {
         case .chats: Switcher.chatSymbol
         case .projects: "shippingbox"
         case .hub: Switcher.hubSymbol
-        case .integrations: Switcher.integrationsSymbol
         }
     }
 }
@@ -95,7 +87,6 @@ struct FleetView: View {
     @State private var hubPath: [NavRoute] = []
     /// The Hub tab's section on iPhone, as the Mac and iPad keep it in `item`.
     @State private var hubSection = HubSection.overview
-    @State private var integrationsPath: [NavRoute] = []
     @State private var boardQuery = ""
     /// Whether the chat with the person's agent is open over the page, and the page the person
     /// took off its messages.
@@ -253,6 +244,7 @@ struct FleetView: View {
             if sizeClass == .compact {
                 tab = CompactTab(item)
                 if case .hub(let section) = item { hubSection = section }
+                if item == .integrations { hubPath = [.page(.integrations)] }
             } else if case .hub = item, item != .hub(hubSection) {
                 pages.back(to: 0)
                 item = .hub(hubSection)
@@ -608,7 +600,6 @@ struct FleetView: View {
             case .tasks: "Tasks"
             case .projects: "Projects"
             case .hub: hubSection.crumb
-            case .integrations: "Integrations"
             }
         }
     }
@@ -654,6 +645,7 @@ struct FleetView: View {
                 hubSection = section
                 hubPath = []
             }
+            if next == .integrations { hubPath = [.page(.integrations)] }
             if case .project(let id) = next { projectsStack.wrappedValue = [.project(id)] }
         case .session(let key):
             linkProblem = nil
@@ -773,7 +765,7 @@ struct FleetView: View {
     /// Closes a session's pane, and pops it and what was pushed over it on every tab.
     private func close(_ key: SessionKey) {
         if session == key { session = nil }
-        for path in [$projectsPath, $boardPath, $tasksPath, $chatsPath, $hubPath, $integrationsPath] {
+        for path in [$projectsPath, $boardPath, $tasksPath, $chatsPath, $hubPath] {
             if let index = path.wrappedValue.firstIndex(of: .session(key)) { path.wrappedValue.removeSubrange(index...) }
         }
     }
@@ -781,7 +773,7 @@ struct FleetView: View {
     #if os(iOS)
     private var tabs: some View {
         TabView(selection: tabSelection) {
-            ForEach(CompactTab.shown(fleet), id: \.self) { tab in
+            ForEach(CompactTab.allCases, id: \.self) { tab in
                 self.tab(tab)
                     .tabItem { Label(tab.title, systemImage: tab.symbol) }
                     .modifier(TabBadge(fleet: fleet, people: people, tab: tab))
@@ -820,7 +812,6 @@ struct FleetView: View {
         case .chats: $chatsPath
         case .projects: $projectsPath
         case .hub: $hubPath
-        case .integrations: $integrationsPath
         }
     }
 
@@ -884,12 +875,6 @@ struct FleetView: View {
                     .navigationDestination(for: NavRoute.self, destination: destination)
             }
             .environment(\.sessionPath, $hubPath)
-        case .integrations:
-            NavigationStack(path: $integrationsPath) {
-                IntegrationsView(fleet: fleet, sheet: $sheet)
-                    .navigationDestination(for: NavRoute.self, destination: destination)
-            }
-            .environment(\.sessionPath, $integrationsPath)
         }
     }
 
@@ -1156,7 +1141,7 @@ private struct TabBadge: ViewModifier {
         case .board: fleet.lists.requests.count
         case .hub: HubProblem.found(fleet: fleet, directory: people.directory(fleet.machines)).needingYou.count
         case .tasks: FleetTasks.shared.needsYou(hubs: fleet.knownTaskHubs.map(\.hostId))
-        case .chats, .projects, .integrations: 0
+        case .chats, .projects: 0
         }
         return content.badge(count)
     }
