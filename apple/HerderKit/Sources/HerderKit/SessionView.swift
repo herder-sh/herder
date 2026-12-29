@@ -1,4 +1,5 @@
 import Herder
+import os
 import SwiftUI
 
 /// A session: its transcript live, what it asks pinned above the composer, and the controls
@@ -997,13 +998,14 @@ private struct FollowsEnd: ViewModifier {
         let blocks = latest.blocks
         let screen = state.container.height
         let range = window.range(in: blocks)
-        if range.lowerBound > 0, state.offsetY < (readerMoves ? Self.aheadInMotion : 5) * screen {
+        if range.lowerBound > 0, state.offsetY < (readerMoves ? (flickWay == "full" ? 1 : 0.25) : 5) * screen {
             latest.extended = state
             growsAbove = true
             let first = blocks[range.lowerBound].id
             place.pushed = place.frames[first].map {
                 PushedRow(id: first, top: $0.minY, height: state.contentHeight, offset: state.offsetY)
             }
+            flickLog.notice("FLICK extend moves=\(readerMoves) from=\(range.lowerBound) offset=\(Int(state.offsetY)) content=\(Int(state.contentHeight))")
             window.extendUp(in: blocks)
             endGrowth()
         } else if !readerMoves, range.count > TranscriptWindow.most, state.endOffset - state.offsetY > 10 * screen,
@@ -1049,13 +1051,10 @@ private struct FollowsEnd: ViewModifier {
     @discardableResult private func keepPushedRow() -> Bool {
         guard let state = latest.state.map(whereItIs), let top = place.pushed.flatMap({ place.frames[$0.id]?.minY }),
               let offset = place.pushed?.offsetToKeep(top: top, height: state.contentHeight, offset: state.offsetY) else { return false }
-        #if os(macOS)
-        guard !follows, scrolling || moving.now || handJustMoved || wheeled else { return false }
-        move(toOffset: offset)
+        guard flickWay != "off", !follows, scrolling || moving.now || handJustMoved else { return false }
+        flickLog.notice("FLICK keep offset=\(Int(state.offsetY)) to=\(Int(offset))")
+        scroll(toOffset: offset)
         return true
-        #else
-        return false
-        #endif
     }
 
     /// `state` with the view where the Mac's scroll view has it now: a tick of the wheel moves
@@ -1138,11 +1137,13 @@ private struct FollowsEnd: ViewModifier {
             // down, and a session that streams never let them leave. They follow it again if
             // they let go at the end.
             .onScrollPhaseChange { _, phase, context in
+                flickLog.notice("FLICK phase=\(String(describing: phase), privacy: .public) offset=\(Int(context.geometry.contentOffset.y)) speed=\(Int(context.velocity?.dy ?? 0))")
                 scrollPhaseChanged(phase, state: TranscriptScrollState(context.geometry))
             }
             .onScrollGeometryChange(for: TranscriptScrollState.self, of: { TranscriptScrollState($0) }) { old, state in
                 log.geometry(state, blocks: blocks.count, key: key)
                 latest.state = state
+                flickLog.notice("FLICK at offset=\(Int(state.offsetY)) content=\(Int(state.contentHeight)) from=\(window.range(in: blocks).lowerBound) scrolling=\(scrolling)")
                 // A clamp has moved the view: let go of its offset.
                 if position.y != nil { position = ScrollPosition() }
                 keepPushedRow()
@@ -2215,3 +2216,6 @@ private struct ChildRequests: View {
         }
     }
 }
+
+private let flickWay = ProcessInfo.processInfo.environment["HERDER_REPRO"] ?? "off"
+private let flickLog = Logger(subsystem: "sh.herder.Herder", category: "transcript")
