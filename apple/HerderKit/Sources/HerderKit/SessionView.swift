@@ -922,7 +922,8 @@ private struct FollowsEnd: ViewModifier {
         let before = latest.state
         onMainRunLoop(after: 0.5) {
             latest.waiting = false
-            guard !follows, let state = latest.state else { return }
+            // Out of sight nothing says the scroll ended, and it would wait for that for good.
+            guard latest.shown, !follows, let state = latest.state else { return }
             #if os(iOS)
             let still = state == before && !scrolling
             #else
@@ -1070,6 +1071,7 @@ private struct FollowsEnd: ViewModifier {
                 // opened from, nor, on the iPhone, the view at the top for a moment as it opens,
                 // which looks like a tap on the status bar.
                 movedAt = .now
+                latest.shown = true
                 log.appeared(key, blocks: blocks.count)
                 latest.blocks = blocks
                 place.rowsMoved = { checkPlaceSoon() }
@@ -1079,6 +1081,7 @@ private struct FollowsEnd: ViewModifier {
                     latest.state?.atEnd(within: TranscriptScrollState.endSlack) == false
                 })
             }
+            .onDisappear { latest.shown = false }
             .onChange(of: blocks.count) { old, new in
                 latest.blocks = blocks
                 // A turn that ended folded the first block laid out into its row.
@@ -1144,6 +1147,8 @@ private struct FollowsEnd: ViewModifier {
     var extended: TranscriptScrollState?
     /// A check for the view standing still is due.
     var waiting = false
+    /// The transcript is on screen.
+    var shown = false
 }
 
 /// The transcript's last row: its bottom margin, under the last block by the stack's spacing.
