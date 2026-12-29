@@ -1,4 +1,4 @@
-pub const CLIENT_API_VERSION: u32 = 36;
+pub const CLIENT_API_VERSION: u32 = 37;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewAccount {
@@ -49,6 +49,7 @@ pub struct Machine {
     pub update: Option<UpdateStage>,
     pub approvals: Vec<ApprovalRequest>,
     pub placements: Vec<herder_protocol::Placement>,
+    pub pending_asks: Vec<herder_protocol::PendingAsk>,
     pub address_headers: HashMap<String, Vec<String>>,
     pub pinned_address: Option<String>,
     pub disabled_addresses: Vec<String>,
@@ -380,6 +381,16 @@ impl Client {
         &self,
         host_id: HostId,
         request_id: String,
+    ) -> Result<(), Error> {}
+}
+
+impl Client {
+    pub async fn answer_ask(
+        &self,
+        hub: HostId,
+        host_id: HostId,
+        session_id: SessionId,
+        answer: herder_protocol::SessionAnswerBody,
     ) -> Result<(), Error> {}
 }
 
