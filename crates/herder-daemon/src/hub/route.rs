@@ -227,11 +227,19 @@ impl HubRoute {
                 let tunnel = Arc::new(Tunnel::open(config).await.with_context(|| {
                     format!("opening the hub's WireGuard at {}", enrollment.endpoint)
                 })?);
-                self.lock().up = Some(Up {
-                    tunnel: Arc::clone(&tunnel),
-                    opened_with: enrollment,
-                });
-                tunnel
+                let mut state = self.lock();
+                // Another connection may have opened it meanwhile: the first one stays, as the
+                // hub keeps one session for the host's key.
+                match &state.up {
+                    Some(up) if up.opened_with == enrollment => Arc::clone(&up.tunnel),
+                    _ => {
+                        state.up = Some(Up {
+                            tunnel: Arc::clone(&tunnel),
+                            opened_with: enrollment,
+                        });
+                        tunnel
+                    }
+                }
             }
         };
         let stream = tunnel
@@ -376,5 +384,35 @@ mod tests {
         assert!(route.prefers_tunnel());
         route.reached_directly();
         assert!(!route.prefers_tunnel());
+    }
+
+    /// Connections that need the tunnel at the same moment share one: the hub keeps one session
+    /// for the host's key, so a second tunnel with it would cut the first one's connections off.
+    #[tokio::test]
+    async fn connections_at_the_same_moment_share_one_tunnel() {
+        // By name, which takes a moment to look up, as a hub's does. It never answers.
+        let hub = tokio::net::UdpSocket::bind("localhost:0").await.unwrap();
+        let endpoint = format!("localhost:{}", hub.local_addr().unwrap().port());
+        let dir = tempfile::tempdir().unwrap();
+        let route = HubRoute::new(dir.path().to_owned(), None);
+        route.public_key().unwrap();
+        route
+            .set_enrollment("hub-a", Some(enrollment(&endpoint)))
+            .unwrap();
+
+        let mut tunnels = std::collections::HashSet::new();
+        let heard = async {
+            let mut packet = [0; 2048];
+            loop {
+                tunnels.insert(hub.recv_from(&mut packet).await.unwrap().1);
+            }
+        };
+        tokio::select! {
+            () = heard => {}
+            _ = route.through_hub("hub-a") => {}
+            _ = route.through_hub("hub-a") => {}
+            () = tokio::time::sleep(Duration::from_secs(1)) => {}
+        }
+        assert_eq!(tunnels.len(), 1, "{tunnels:?}");
     }
 }

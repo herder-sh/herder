@@ -421,7 +421,9 @@ impl Fleet {
                     .await
             })
         };
-        let code = tokio::time::timeout(TIMEOUT, code).await.unwrap().unwrap();
+        let Ok(code) = tokio::time::timeout(TIMEOUT, code).await.unwrap() else {
+            panic!("no code to show: {:?}", login.await.unwrap().err());
+        };
         (code, login)
     }
 
