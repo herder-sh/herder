@@ -8,6 +8,8 @@ import SwiftUI
     /// goes far, is drawn again.
     @MainActor @Observable final class Row {
         fileprivate(set) var near: Bool
+        /// It was laid out: no longer there, it is gone.
+        @ObservationIgnored fileprivate var laid = false
         fileprivate init(near: Bool) { self.near = near }
     }
 
@@ -21,13 +23,24 @@ import SwiftUI
         return row
     }
 
-    /// The rows are at `frames` and the view at `visible`. A row comes near within a screen of
-    /// the view and goes far past two: one at the edge does not come and go as the view moves.
+    /// The view goes to one of `ids`: they come near ahead of it.
+    func come(_ ids: some Sequence<String>) {
+        for id in ids {
+            if let row = rows[id], !row.near { row.near = true } else { _ = row(id, near: true) }
+        }
+    }
+
+    /// The rows are at `frames`, all there are, and the view at `visible`. A row comes near within
+    /// a screen of the view and goes far past two: one at the edge does not come and go as the
+    /// view moves. A phone's whole screen, however little of it the keyboard leaves.
     func moved(_ frames: [String: CGRect], visible: CGRect) {
+        let screen = max(visible.height, 800)
+        rows = rows.filter { !$0.value.laid || frames[$0.key] != nil }
         for (id, frame) in frames {
             guard let row = rows[id] else { continue }
             let away = max(frame.minY - visible.maxY, visible.minY - frame.maxY)
-            let near = away <= visible.height * (row.near ? 2 : 1)
+            let near = away <= screen * (row.near ? 2 : 1)
+            row.laid = true
             if row.near != near { row.near = near }
         }
     }
@@ -40,9 +53,9 @@ extension EnvironmentValues {
 
 extension View {
     /// Tells the texts of a transcript's row whether they are near the view.
-    @ViewBuilder func near(_ row: NearRows.Row) -> some View {
+    @ViewBuilder func near(_ row: @autoclosure () -> NearRows.Row) -> some View {
         #if os(iOS)
-        modifier(TellsNear(row: row))
+        modifier(TellsNear(row: row()))
         #else
         self
         #endif

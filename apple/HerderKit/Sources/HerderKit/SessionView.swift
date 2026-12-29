@@ -304,6 +304,11 @@ private struct SessionPane: View {
     private func jump(to id: String, anchor: UnitPoint, _ blocks: [TranscriptBlock], _ proxy: ScrollViewProxy) {
         followsEnd = false
         place.letGo()
+        #if os(iOS)
+        if let index = blocks.firstIndex(where: { $0.id == id }) {
+            near.come(blocks[max(0, index - 8)..<min(blocks.count, index + 9)].map(\.id))
+        }
+        #endif
         if window.show(id, in: blocks) {
             // Once its rows are there to go to.
             onMainRunLoop(after: 0) {
@@ -776,6 +781,9 @@ private struct FollowsEnd: ViewModifier {
     private func toEnd() {
         movedAt = .now
         if let state = latest.state { latest.ends.add(state.endOffset) }
+        #if os(iOS)
+        near.come(latest.blocks.suffix(8).map(\.id))
+        #endif
         if window.reachesEnd(in: latest.blocks) {
             proxy.scrollTo(TranscriptEnd.id, anchor: .bottom)
         } else {
@@ -890,7 +898,9 @@ private struct FollowsEnd: ViewModifier {
     /// under it; else takes where they are as their place.
     private func checkPlace() {
         guard let state = latest.state else { return }
+        #if os(iOS)
         near.moved(place.frames, visible: state.visible)
+        #endif
         let readerMoves = scrolling || moving.now || handJustMoved || wheeled
         guard !follows, !readerMoves || place.cameAbove else {
             place.hold(state.visible)
