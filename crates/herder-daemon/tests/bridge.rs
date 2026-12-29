@@ -11,7 +11,7 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -85,9 +85,10 @@ impl Daemon {
                 .await
             }
         });
+        // The socket's file comes with its bind, before it listens: it is up once it answers.
         let socket = data_dir.join(control::SOCKET);
         let deadline = tokio::time::Instant::now() + TIMEOUT;
-        while !socket.exists() {
+        while tokio::net::UnixStream::connect(&socket).await.is_err() {
             assert!(tokio::time::Instant::now() < deadline, "no control socket");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -120,7 +121,25 @@ struct Door {
     addr: SocketAddr,
     /// Each connection carried, in the order it came, by what cuts it.
     carried: Arc<Mutex<Vec<CancellationToken>>>,
+    /// How many of them are open now.
+    open: Arc<AtomicUsize>,
     task: JoinHandle<()>,
+}
+
+/// Counts a connection of a [`Door`] open until it drops.
+struct Open(Arc<AtomicUsize>);
+
+impl Open {
+    fn new(open: &Arc<AtomicUsize>) -> Self {
+        open.fetch_add(1, Ordering::SeqCst);
+        Self(Arc::clone(open))
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl Door {
@@ -128,14 +147,17 @@ impl Door {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let carried = Arc::new(Mutex::new(Vec::new()));
+        let open = Arc::new(AtomicUsize::new(0));
         let task = tokio::spawn({
-            let carried = Arc::clone(&carried);
+            let (carried, open) = (Arc::clone(&carried), Arc::clone(&open));
             async move {
                 while let Ok((mut near, _)) = listener.accept().await {
                     let cut = CancellationToken::new();
                     carried.lock().unwrap().push(cut.clone());
                     let to = to.clone();
+                    let open = Open::new(&open);
                     tokio::spawn(async move {
+                        let _open = open;
                         let Ok(mut far) = TcpStream::connect(to).await else {
                             return;
                         };
@@ -150,6 +172,7 @@ impl Door {
         Self {
             addr,
             carried,
+            open,
             task,
         }
     }
@@ -157,6 +180,11 @@ impl Door {
     /// How many connections it took.
     fn accepted(&self) -> usize {
         self.carried.lock().unwrap().len()
+    }
+
+    /// How many connections it carries now.
+    fn open(&self) -> usize {
+        self.open.load(Ordering::SeqCst)
     }
 
     /// Cuts the first `n` connections it took.
@@ -431,7 +459,9 @@ impl Fleet {
                     .await
             })
         };
-        let code = tokio::time::timeout(TIMEOUT, code).await.unwrap().unwrap();
+        let Ok(code) = tokio::time::timeout(TIMEOUT, code).await.unwrap() else {
+            panic!("the login ended showing no code: {:?}", login.await);
+        };
         (code, login)
     }
 
@@ -721,7 +751,18 @@ async fn logins_parked_through_the_bridge_leave_the_hosts_link_room() {
     let fleet = Fleet::start(false, true).await;
     let page = Page::at(WEB_APP, fleet.bridge).await;
     let url = page.url(&fleet.hub_fingerprint);
-    // Every connection the door took so far is the host link's.
+    // Every connection the door took so far is the host link's. The hub lists the host online
+    // while the link's first check is connected, before the link opens its own sockets. Those
+    // come in order, the check, then control, then backup, which waits for control's hello:
+    // once the door carries two, its control socket is among them.
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while fleet.hub_at.open() < 2 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the link never opened its sockets"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     let linked = fleet.hub_at.accepted();
     let mut parked = Vec::new();
     let mut browsers = Vec::new();
