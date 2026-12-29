@@ -34,21 +34,32 @@ import SwiftUI
         #expect(BestMachine.detail.contains("24/7"))
     }
 
-    @Test func yourRequestStillWaitingForTheProjectIsPickedUpAgain() {
+    @Test func onlyYourOwnRequestsNotPlacedYetArePending() {
         let waiting = Self.placement(.waiting(reason: .notCloned, message: "no online machine has api cloned"))
-        #expect(BestMachine.pending(for: "p-api", in: Self.machines(placements: [waiting])) == waiting)
-        // The one this device sent comes first, so its draft and its cancel are of that one.
-        var sent = waiting
-        sent.placementId = "pl2"
-        let both = Self.machines(placements: [waiting, sent])
-        #expect(BestMachine.pending(for: "p-api", in: both) { $0 == "pl2" } == sent)
-        #expect(BestMachine.pending(for: "p-api", in: both) == waiting)
-        // Not another project's, not someone else's, and not one already placed.
-        #expect(BestMachine.pending(for: "p-web", in: Self.machines(placements: [waiting])) == nil)
+        #expect(BestMachine.pending(in: Self.machines(placements: [waiting])) == [waiting])
         let theirs = Self.placement(.waiting(reason: .noRoom, message: "full"), person: "p2")
-        #expect(BestMachine.pending(for: "p-api", in: Self.machines(placements: [theirs])) == nil)
         let placed = Self.placement(.placed(hostId: "box", sessionId: "s1"))
-        #expect(BestMachine.pending(for: "p-api", in: Self.machines(placements: [placed])) == nil)
+        #expect(BestMachine.pending(in: Self.machines(placements: [theirs, placed])).isEmpty)
+    }
+
+    /// Each request has a row that opens the draft it was sent from, so it takes over no other
+    /// draft of the project; one from another of your devices has a draft that follows it.
+    @Test func eachRequestIsAwaitedByItsOwnDraft() throws {
+        hold(as: "pl2")
+        let elsewhere = Self.placement(.waiting(reason: .notCloned, message: "no online machine has api cloned"))
+        var sent = elsewhere
+        sent.placementId = "pl2"
+        let awaited = try fleet(placements: [elsewhere, sent]).awaited(in: drafts)
+        #expect(awaited.map(\.placement) == [sent, elsewhere])
+        #expect(awaited.first?.draft == draft)
+        #expect(awaited.first?.prompt == "fix it")
+        let following = try #require(awaited.last?.draft)
+        #expect(following.projectId == "p-api" && following.key != draft.key)
+        #expect(BestMachine.followed(by: following) == elsewhere.placementId)
+        #expect(BestMachine.followed(by: draft) == nil)
+        // Its hub away, one sent from here still shows, with nothing known of it.
+        let away = try fleet(placements: []).awaited(in: drafts)
+        #expect(away.map(\.draft) == [draft] && away.first?.placement == nil)
     }
 
     @Test func theDraftSaysWhyItWaitsThenWhereItStartsThenOpensTheSession() {
@@ -143,6 +154,10 @@ import SwiftUI
         // No profile knows this hub, so the client refuses to send to it.
         let request = fleet.place(spec, from: draft, on: "h-hub", drafts: drafts)
         let sending = try #require(fleet.placing(from: draft.key, drafts: drafts))
+        // One row for it, also while the hub lists it before its answer says which it is.
+        let listed = Self.placement(.waiting(reason: .noRoom, message: "full"))
+        fleet.setMachinesForTesting(Self.machines(placements: [listed]))
+        #expect(fleet.awaited(in: drafts).map(\.draft) == [draft])
         #expect(drafts.held(sending.id)?.herderImages == [image])
         // Still on its way, so nothing settles it.
         fleet.settlePlacements(in: drafts)
@@ -170,8 +185,8 @@ import SwiftUI
                     throw CancellationError()
                 }
                 fleet.setMachinesForTesting(Self.machines(placements: [waiting]))
-                let draft = DraftSessionView(fleet: fleet, draft: Draft(hostId: "box", projectId: "p-api"),
-                                             created: { _ in }, moved: { _ in })
+                let draft = DraftSessionView(fleet: fleet, draft: BestMachine.draft(following: waiting, on: "box"),
+                                             created: { _ in }, moved: { _ in }, drafts: drafts)
                 try await shoot(draft, width: width, height: height, scheme: scheme,
                                 named: "best-machine-waiting-\(device)")
             }

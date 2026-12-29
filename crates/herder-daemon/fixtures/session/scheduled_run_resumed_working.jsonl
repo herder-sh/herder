@@ -1,0 +1,4 @@
+# A run of a scheduled job whose turn a daemon restart cut short: the turn that resumes it still works.
+{"expect": {"type": "send_prompt", "turn_id": "turn", "text": "herder restarted while you were working on this; carry on where you left off."}}
+{"emit": {"type": "turn_started", "turn_id": "turn"}}
+{"expect": {"type": "shutdown"}}

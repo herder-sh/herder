@@ -193,11 +193,10 @@ pub async fn serve(
         Arc::clone(&auth),
         data_dir.root(),
     )?))?;
-    sessions.run_hub_work(Arc::new(session::hub_work::HubWork::new(
-        Arc::clone(&auth),
-        config.path.clone(),
-        config.hub_work,
-    )))?;
+    let hub_work =
+        session::hub_work::HubWork::new(Arc::clone(&auth), config.path.clone(), config.hub_work)
+            .remember_in(data_dir.root().to_owned());
+    sessions.run_hub_work(Arc::new(hub_work))?;
     let secrets = Arc::new(hub::HostSecrets::default());
     sessions.use_secrets(Arc::clone(&secrets))?;
     sessions

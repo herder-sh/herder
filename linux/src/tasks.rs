@@ -52,7 +52,7 @@ pub fn open_agent_tasks(tasks: &[HubTask], project: &ProjectId) -> usize {
         .count()
 }
 
-/// A project's count, as its button says it: "3 agent tasks".
+/// A project's count, as its button's tooltip says it: "3 agent tasks".
 pub fn count_words(count: usize) -> String {
     if count == 1 {
         "1 agent task".to_owned()
@@ -62,17 +62,31 @@ pub fn count_words(count: usize) -> String {
 }
 
 /// A project's count of its open agent tasks, in its list's header: it opens Tasks filtered
-/// to the project. Hidden until the project has some.
+/// to the project. An icon and the number, as the header has no room for the words, which are
+/// its tooltip. Hidden until the project has some.
 // screen: project-task-count
 pub fn count_button() -> gtk::Button {
     let button = gtk::Button::builder()
-        .label(count_words(0))
-        .tooltip_text("Show the project’s tasks")
+        .child(
+            &adw::ButtonContent::builder()
+                .icon_name("checkbox-checked-symbolic")
+                .build(),
+        )
         .valign(gtk::Align::Center)
         .visible(false)
         .build();
     button.add_css_class("flat");
     button
+}
+
+/// Says `count` on `button`, a `count_button`.
+pub fn show_count(button: &gtk::Button, count: usize) {
+    if let Some(content) = button.child().and_downcast::<adw::ButtonContent>() {
+        content.set_label(&count.to_string());
+    }
+    let words = count_words(count);
+    button.set_tooltip_text(Some(&format!("Show the project’s {words}")));
+    button.update_property(&[gtk::accessible::Property::Label(&words)]);
 }
 
 /// Why a command failed, in plain words: the hub's reason as a sentence after what failed.

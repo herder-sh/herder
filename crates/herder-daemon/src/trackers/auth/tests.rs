@@ -644,6 +644,109 @@ async fn a_jira_api_token_is_checked_then_kept_where_no_host_gets_it() {
     hub.assert_no_token_reached_a_client();
 }
 
+/// Connects `person`'s Basecamp connection `scope` by OAuth, as the fake's one account.
+async fn connect_basecamp(
+    hub: &Hub,
+    person: &str,
+    scope: ConnectionScope,
+) -> Result<Tracker, String> {
+    let query = hub.authorize(person, Tracker::Basecamp, scope).await;
+    hub.trackers
+        .callback(&format!("state={}&code=bc-code", query["state"]))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_persons_own_account_is_never_the_project_connection() {
+    let fake = Fake::start();
+    let (tracker, project, yours) = (
+        Tracker::Basecamp,
+        ConnectionScope::Project,
+        ConnectionScope::Yours,
+    );
+
+    // A person connected their own account first: the same account as the project
+    // connection is refused, and nothing of it is kept.
+    let hub = Hub::new(&fake);
+    hub.put_apps();
+    assert_eq!(connect_basecamp(&hub, "owner-1", yours).await, Ok(tracker));
+    let refused = connect_basecamp(&hub, "owner-1", project)
+        .await
+        .unwrap_err();
+    assert!(refused.contains("separate bot account"), "{refused}");
+    assert!(refused.contains("Herder Bot"), "{refused}");
+    let integration = hub.integration("owner-1", tracker).await;
+    assert!(integration.project_connection.is_none());
+    assert!(integration.your_connection.is_some());
+    assert!(
+        !hub.secret_names()
+            .contains(&"trackers/BASECAMP_PROJECT_TOKENS".to_owned())
+    );
+    // Another owner connecting it fares no better.
+    let refused = connect_basecamp(&hub, "owner-2", project)
+        .await
+        .unwrap_err();
+    assert!(refused.contains("separate bot account"), "{refused}");
+
+    // The project connection first: connecting it as your own is refused the same way.
+    let hub = Hub::new(&fake);
+    hub.put_apps();
+    assert_eq!(
+        connect_basecamp(&hub, "owner-1", project).await,
+        Ok(tracker)
+    );
+    let refused = connect_basecamp(&hub, "owner-1", yours).await.unwrap_err();
+    assert!(refused.contains("project connection"), "{refused}");
+    let integration = hub.integration("owner-1", tracker).await;
+    assert!(integration.project_connection.is_some());
+    assert!(integration.your_connection.is_none());
+
+    // A Jira API token for an account a person connected as their own is refused with
+    // `bad_request`.
+    let hub = Hub::new(&fake);
+    hub.store
+        .lock()
+        .unwrap()
+        .put_tracker_link(&TrackerLink {
+            tracker: Tracker::Jira,
+            scope: yours,
+            person_id: PersonId::new("alice"),
+            method: ConnectionMethod::Oauth,
+            secret: "trackers/JIRA_TOKENS_ALICE".parse().unwrap(),
+            account_id: "acc-bot".into(),
+            account_name: "Alice".into(),
+            site: host_of(&fake.base),
+            connected_at: Timestamp::now(),
+            error: None,
+        })
+        .unwrap();
+    hub.put_secret("prod", "JIRA_TOKEN", "api-token-value");
+    let refused = hub
+        .run(
+            "owner-1",
+            CommandBody::ConnectTracker {
+                tracker: Tracker::Jira,
+                scope: project,
+                auth: TrackerAuth::ApiToken {
+                    site: fake.base.clone(),
+                    email: "bot@example.com".into(),
+                    secret: "prod/JIRA_TOKEN".parse().unwrap(),
+                },
+            },
+            None,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, ErrorCode::BadRequest);
+    assert!(refused.message.contains("Alice"), "{}", refused.message);
+    assert!(
+        hub.integration("owner-1", Tracker::Jira)
+            .await
+            .project_connection
+            .is_none()
+    );
+    hub.assert_no_token_reached_a_client();
+}
+
 #[test]
 fn token_secrets_are_named_per_connection() {
     let alice = PersonId::new("0190c6f1-0000-7000-8000-000000000001");

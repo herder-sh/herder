@@ -24,7 +24,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use herder_client_core::{Assertion, Client, Error, FleetMachine, Machine};
+use herder_client_core::{Assertion, Client, Error, FleetMachine, GatewayState, Machine};
 use herder_protocol::{
     AssertionResponse, CommandBody, CommandResult, ErrorCode, HostId, LoginRoute, NewPerson,
     PASSKEY_RP_ID, PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PasskeyKey,
@@ -540,13 +540,51 @@ pub async fn sign_in(
 const ADVICE: &str =
     "Check that it shows the same code. Approve only a login you started just now.";
 
+/// The origin the page gave, when the login of the machine's `answer` to `inspect_login` came
+/// through the bridge of the daemon on this computer: the machine's own word for the socket
+/// the login came in on (`waiting_login.peer`), and the daemon's, through `ask`, that a stream
+/// it carries to `target`, the machine's fingerprint, has that socket now
+/// (docs/specs/web-local-bridge.md). `None` whenever either can't tell: with no daemon of
+/// this device answering, from a machine that doesn't tell the socket, or a daemon that
+/// doesn't know the command.
+async fn through_this_computer<F, Fut>(
+    gateway: GatewayState,
+    target: &str,
+    answer: &Result<CommandResult, Error>,
+    ask: F,
+) -> Option<String>
+where
+    F: FnOnce(HostId, CommandBody) -> Fut,
+    Fut: Future<Output = Result<CommandResult, Error>>,
+{
+    let Ok(CommandResult::WaitingLogin {
+        peer: Some(peer), ..
+    }) = answer
+    else {
+        return None;
+    };
+    let GatewayState::Through { host_id } = gateway else {
+        return None;
+    };
+    let inspect = CommandBody::InspectBridge {
+        target: target.to_owned(),
+        peer: peer.clone(),
+    };
+    match ask(host_id, inspect).await {
+        Ok(CommandResult::BridgeStream { origin, .. }) => Some(origin),
+        _ => None,
+    }
+}
+
 /// What the passphrase prompt says of the login waiting with `code`, by the machine's `answer`
 /// to `inspect_login`: a line for the login, one for each fact and the advice, then what the
-/// passphrase does. An error, with nothing to approve, for any failure but a machine too old
-/// to know the command.
+/// passphrase does. With `through`, the origin a page gave, the login came through herder on
+/// this computer, and the prompt says so. An error, with nothing to approve, for any failure
+/// but a machine too old to know the command.
 fn login_prompt(
     code: &str,
     answer: Result<CommandResult, Error>,
+    through: Option<&str>,
     now: Timestamp,
     tz: &TimeZone,
 ) -> Result<String> {
@@ -584,9 +622,14 @@ fn login_prompt(
         }
         Err(err) => return Err(err.into()),
     };
-    Ok(format!(
-        "A device asks to sign in as you, with the code {code}:\n{facts}\n{ADVICE}\nsign it in"
-    ))
+    let asks = match through {
+        Some(origin) => format!(
+            "A sign-in through herder on this computer, with the code {code}:\n  \
+             from a page that says it is {origin}"
+        ),
+        None => format!("A device asks to sign in as you, with the code {code}:"),
+    };
+    Ok(format!("{asks}\n{facts}\n{ADVICE}\nsign it in"))
 }
 
 /// "14:02 (3 min ago)".
@@ -639,12 +682,36 @@ pub async fn person_op(
         PersonOp::ApproveLogin(code) => {
             let inspect = CommandBody::InspectLogin { code: code.clone() };
             let answer = send(inspect).await;
-            let what = login_prompt(&code, answer, Timestamp::now(), &TimeZone::system())?;
+            let device = match &answer {
+                Ok(CommandResult::WaitingLogin { device, .. }) => device.clone(),
+                _ => None,
+            };
+            let target = client
+                .machines()
+                .into_iter()
+                .find(|machine| &machine.host_id == host_id)
+                .map(|machine| machine.fingerprint.to_ascii_lowercase());
+            let through = match target {
+                Some(target) => {
+                    through_this_computer(client.gateway(), &target, &answer, |own, body| {
+                        client.send(own, body)
+                    })
+                    .await
+                }
+                None => None,
+            };
+            let what = login_prompt(
+                &code,
+                answer,
+                through.as_deref(),
+                Timestamp::now(),
+                &TimeZone::system(),
+            )?;
             let assertion = passkey.fresh(client, host_id, what).await?;
             send(CommandBody::ApproveLogin {
                 code,
                 assertion: Box::new(assertion),
-                device: None,
+                device,
             })
             .await?;
             applied("signed that terminal in as you".to_owned())
@@ -977,7 +1044,7 @@ mod tests {
 
     fn prompt(answer: Result<CommandResult, Error>) -> Result<String> {
         let now = "2026-10-03T12:03:10Z".parse().unwrap();
-        login_prompt("K7Q-4PD", answer, now, &TimeZone::UTC)
+        login_prompt("K7Q-4PD", answer, None, now, &TimeZone::UTC)
     }
 
     fn waiting(client: &str, address: Option<&str>, route: LoginRoute) -> String {
@@ -1011,6 +1078,122 @@ mod tests {
             hub.contains("not known: it comes through your hub\n"),
             "{hub}"
         );
+    }
+
+    fn told(peer: Option<&str>) -> Result<CommandResult, Error> {
+        Ok(CommandResult::WaitingLogin {
+            client: "herder-web".into(),
+            address: Some("192.0.2.4".into()),
+            route: LoginRoute::Direct,
+            started_at: "2026-10-03T12:00:00Z".parse().unwrap(),
+            device: Some("cd".repeat(32)),
+            peer: peer.map(Into::into),
+        })
+    }
+
+    /// What `through_this_computer` makes of `answer` with a daemon on this device whose bridge
+    /// answers `bridge`, and what it was asked.
+    fn check(
+        gateway: GatewayState,
+        answer: Result<CommandResult, Error>,
+        bridge: Result<CommandResult, Error>,
+    ) -> (Option<String>, Option<(HostId, CommandBody)>) {
+        let asked = std::cell::RefCell::new(None);
+        let target = "ab".repeat(32);
+        let through = {
+            let mut checking = std::pin::pin!(through_this_computer(
+                gateway,
+                &target,
+                &answer,
+                |own, body| {
+                    *asked.borrow_mut() = Some((own, body));
+                    std::future::ready(bridge)
+                },
+            ));
+            // Nothing in it waits: the bridge's answer is ready.
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            let std::task::Poll::Ready(through) = checking.as_mut().poll(&mut cx) else {
+                panic!("the check waited on a ready answer");
+            };
+            through
+        };
+        (through, asked.into_inner())
+    }
+
+    #[test]
+    fn a_login_through_herder_on_this_computer_says_so_only_when_its_daemon_vouches() {
+        let own = || GatewayState::Through {
+            host_id: HostId::new("this-mac"),
+        };
+        let stream = || {
+            Ok(CommandResult::BridgeStream {
+                origin: "https://app.herder.sh".into(),
+                opened_at: "2026-10-03T12:00:00Z".parse().unwrap(),
+            })
+        };
+        let (through, asked) = check(own(), told(Some("192.0.2.4:51234")), stream());
+        assert_eq!(through.as_deref(), Some("https://app.herder.sh"));
+        // The machine's fingerprint and its word for the socket, asked of this device's daemon.
+        assert_eq!(
+            asked,
+            Some((
+                HostId::new("this-mac"),
+                CommandBody::InspectBridge {
+                    target: "ab".repeat(32),
+                    peer: "192.0.2.4:51234".into(),
+                }
+            ))
+        );
+        let not_found = || {
+            Err(Error::Rejected {
+                info: herder_protocol::ErrorInfo {
+                    code: ErrorCode::NotFound,
+                    message: "no such stream".into(),
+                },
+            })
+        };
+        // No stream with that socket now: a login made elsewhere, or one whose stream closed.
+        assert_eq!(
+            check(own(), told(Some("192.0.2.4:51234")), not_found()).0,
+            None
+        );
+        // A machine that doesn't tell the socket, as an older hub: nothing is asked.
+        assert_eq!(check(own(), told(None), stream()), (None, None));
+        // No daemon of this device answering.
+        let down = GatewayState::Down {
+            host_id: HostId::new("this-mac"),
+            error: "refused".into(),
+        };
+        assert_eq!(
+            check(down, told(Some("192.0.2.4:51234")), stream()),
+            (None, None)
+        );
+        assert_eq!(
+            check(
+                GatewayState::Direct,
+                told(Some("192.0.2.4:51234")),
+                stream()
+            ),
+            (None, None)
+        );
+
+        let now = "2026-10-03T12:03:10Z".parse().unwrap();
+        let said = login_prompt(
+            "K7Q-4PD",
+            told(Some("192.0.2.4:51234")),
+            Some("https://app.herder.sh"),
+            now,
+            &TimeZone::UTC,
+        )
+        .unwrap();
+        assert!(
+            said.starts_with(
+                "A sign-in through herder on this computer, with the code K7Q-4PD:\n  \
+                 from a page that says it is https://app.herder.sh\n  calls itself  \"herder-web\""
+            ),
+            "{said}"
+        );
+        assert!(said.contains(ADVICE), "{said}");
     }
 
     #[test]

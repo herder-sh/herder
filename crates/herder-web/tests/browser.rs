@@ -145,6 +145,46 @@ fn mount_client(
     leptos::mount::UnmountHandle<impl Mountable>,
     Client,
 ) {
+    let root = test_root();
+    let client = Client::open_with_passkey(
+        profile.to_owned(),
+        "herder-web-test/0".into(),
+        Arc::new(passkeys.clone()),
+    )
+    .unwrap();
+    let app = client.clone();
+    let handle = leptos::mount::mount_to(root.clone().unchecked_into::<HtmlElement>(), move || {
+        view! { <App client=app passkeys=passkeys /> }
+    });
+    (root, handle, client)
+}
+
+/// [`mount_client`], its client holding loopback addresses back as the app's does while the
+/// browser would ask the person to allow them.
+fn mount_holding_loopback(
+    profile: &str,
+    passkeys: Passkeys,
+) -> (
+    Element,
+    leptos::mount::UnmountHandle<impl Mountable>,
+    Client,
+) {
+    let root = test_root();
+    let client = Client::open_holding_loopback(
+        profile.to_owned(),
+        "herder-web-test/0".into(),
+        Arc::new(passkeys.clone()),
+    )
+    .unwrap();
+    let app = client.clone();
+    let handle = leptos::mount::mount_to(root.clone().unchecked_into::<HtmlElement>(), move || {
+        view! { <App client=app passkeys=passkeys loopback_held=true /> }
+    });
+    (root, handle, client)
+}
+
+/// A fresh element on the page to mount an app in.
+fn test_root() -> Element {
     let document = web_sys::window().unwrap().document().unwrap();
     // A test that failed never unmounted its app. Taken off the page, the app leaves the
     // keys to this one: its shortcut listener answers only while its shell is on the page.
@@ -157,17 +197,7 @@ fn mount_client(
     let root = document.create_element("div").unwrap();
     root.set_attribute("data-test-root", "").unwrap();
     document.body().unwrap().append_child(&root).unwrap();
-    let client = Client::open_with_passkey(
-        profile.to_owned(),
-        "herder-web-test/0".into(),
-        Arc::new(passkeys.clone()),
-    )
-    .unwrap();
-    let app = client.clone();
-    let handle = leptos::mount::mount_to(root.clone().unchecked_into::<HtmlElement>(), move || {
-        view! { <App client=app passkeys=passkeys /> }
-    });
-    (root, handle, client)
+    root
 }
 
 /// The first element under `root` that `selector` matches, once there is one.
@@ -2423,6 +2453,37 @@ async fn the_hub_area_holds_devices_machines_and_providers_and_old_places_open_i
     root.remove();
 }
 
+/// The page as `index.html` starts it: it reads the browser's permission for loopback before
+/// it opens the client, then shows the welcome page (or the window, for a profile with
+/// machines).
+#[wasm_bindgen_test]
+async fn the_page_starts() {
+    let body = web_sys::window()
+        .unwrap()
+        .document()
+        .unwrap()
+        .body()
+        .unwrap();
+    let before = body.child_element_count();
+    herder_web::start();
+    let started = js_sys::Date::now();
+    while body
+        .query_selector("textarea#paste, nav.sidebar")
+        .unwrap()
+        .is_none()
+    {
+        assert!(
+            js_sys::Date::now() - started < TIMEOUT.as_millis() as f64,
+            "the page never started"
+        );
+        gloo_timers::future::TimeoutFuture::new(50).await;
+    }
+    // What it mounted goes, so it answers no other test's keys.
+    while body.child_element_count() > before {
+        body.last_element_child().unwrap().remove();
+    }
+}
+
 #[wasm_bindgen_test]
 async fn a_broken_link_says_what_is_wrong_and_where_to_get_a_good_one() {
     // No machine needed: the page reads the link before it reaches anything.
@@ -2451,7 +2512,7 @@ async fn a_broken_link_says_what_is_wrong_and_where_to_get_a_good_one() {
 }
 
 #[wasm_bindgen_test]
-async fn a_link_to_machines_a_browser_cant_reach_says_so_and_offers_no_sign_in() {
+async fn a_link_to_machines_a_browser_cant_reach_offers_herder_on_this_computer() {
     // No machine needed: the page reads the link's addresses before it reaches anything.
     let profile = format!("herder-web-out-of-reach-{}", js_sys::Date::now());
     let (root, handle) = mount(&profile, passkeys(""));
@@ -2466,10 +2527,22 @@ async fn a_link_to_machines_a_browser_cant_reach_says_so_and_offers_no_sign_in()
     let paste = find(&root, "textarea#paste").await;
     // The hub only on the LAN, and a machine reached only through it.
     type_into(&paste, &link("10.0.0.2%3A7447"));
+    // Signing in tries herder on this computer first, so nothing is said yet.
+    find(&root, "button[data-action=passkey]").await;
+    assert!(
+        root.query_selector("[data-help=out-of-reach]")
+            .unwrap()
+            .is_none()
+    );
+    // Claiming doesn't: it says so at once, and offers nothing to press.
+    type_into(
+        &paste,
+        &format!("herder://own?host=10.0.0.2%3A7447&fp={fp}&code=ABC-DEF&name=devbox"),
+    );
     let said = find_text(
         &root,
         "[data-help=out-of-reach]",
-        "Your hub, vault, has no address a browser can reach.",
+        "devbox has no address a browser can reach. Give it a wss:// address",
     )
     .await;
     let help = said
@@ -2482,7 +2555,7 @@ async fn a_link_to_machines_a_browser_cant_reach_says_so_and_offers_no_sign_in()
             .ends_with("docs/public-access.md")
     );
     assert!(
-        root.query_selector("button[data-action=passkey]")
+        root.query_selector("button[data-action=claim-now]")
             .unwrap()
             .is_none()
     );
@@ -2490,6 +2563,103 @@ async fn a_link_to_machines_a_browser_cant_reach_says_so_and_offers_no_sign_in()
     type_into(&paste, &link("wss%3A%2F%2Fvault.invalid"));
     find(&root, "button[data-action=passkey]").await;
     gone(&root, "[data-help=out-of-reach]").await;
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn a_hub_a_browser_cant_reach_is_signed_in_to_through_herder_on_this_computer() {
+    let (Some(daemon), Some(hub)) = (daemon(), option_env!("HERDER_BROWSER_HUB_ADDRESS")) else {
+        wasm_bindgen_test::console_log!("no daemon given: run examples/browser_daemon first");
+        return;
+    };
+    let profile = format!("herder-web-bridge-{}", js_sys::Date::now());
+    // Loaded while the browser would ask: nothing reaches for loopback until a click.
+    let (root, handle, client) = mount_holding_loopback(&profile, passkeys(daemon.passkey));
+    let credential = daemon.passkey.split('.').next().unwrap();
+    // The hub only at a host:port, as a LAN-only hub's link has it.
+    let link = format!(
+        "herder://fleet?person=alice&passkey={credential}&host={}&fp={}&name=browser-hub",
+        String::from(js_sys::encode_uri_component(hub)),
+        daemon.hub_fingerprint
+    );
+    type_into(&find(&root, "textarea#paste").await, &link);
+    click(&root, "button[data-action=passkey]").await;
+    // The daemon on this computer carries the page to its hub.
+    find(
+        &root,
+        "nav.sidebar .machines button[data-host=\"browser-hub\"] .reach.online",
+    )
+    .await;
+    let reached = client
+        .machines()
+        .into_iter()
+        .find(|machine| machine.fingerprint == daemon.hub_fingerprint)
+        .expect("the hub, signed in to");
+    let bridge = herder_web::bridge::url(daemon.hub_fingerprint).unwrap();
+    assert_eq!(reached.address.as_deref(), Some(bridge.as_str()));
+    assert!(
+        reached.addresses.contains(&bridge),
+        "{:?}",
+        reached.addresses
+    );
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn a_code_asked_through_herder_on_this_computer_offers_its_app_to_approve_it() {
+    let (Some(daemon), Some(hub)) = (daemon(), option_env!("HERDER_BROWSER_HUB_ADDRESS")) else {
+        wasm_bindgen_test::console_log!("no daemon given: run examples/browser_daemon first");
+        return;
+    };
+    let profile = format!("herder-web-bridge-code-{}", js_sys::Date::now());
+    let (root, handle, _client) = mount_holding_loopback(&profile, passkeys(daemon.passkey));
+    let credential = daemon.passkey.split('.').next().unwrap();
+    let link = format!(
+        "herder://fleet?person=alice&passkey={credential}&host={}&fp={}&name=browser-hub",
+        String::from(js_sys::encode_uri_component(hub)),
+        daemon.hub_fingerprint
+    );
+    type_into(&find(&root, "textarea#paste").await, &link);
+    click(&root, "button[data-action=code]").await;
+    let code = find(&root, ".login-code .code")
+        .await
+        .text_content()
+        .unwrap();
+    let app = find(&root, ".login-code a[data-action=approve-in-app]").await;
+    let uri: herder_client_core::LoginUri = app.get_attribute("href").unwrap().parse().unwrap();
+    // The hub by its own address and fingerprint, never the bridge's, with the code shown.
+    assert_eq!(uri.hosts, [hub.to_owned()]);
+    assert_eq!(uri.fingerprint, daemon.hub_fingerprint);
+    assert_eq!(uri.code, code);
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn a_hub_herder_on_this_computer_cant_reach_either_is_said_to_be_out_of_reach() {
+    let Some(daemon) = daemon() else {
+        wasm_bindgen_test::console_log!("no daemon given: run examples/browser_daemon first");
+        return;
+    };
+    let profile = format!("herder-web-bridge-out-{}", js_sys::Date::now());
+    let (root, handle) = mount(&profile, passkeys(daemon.passkey));
+    let credential = daemon.passkey.split('.').next().unwrap();
+    // A hub the daemon on this computer doesn't link to: its bridge carries nothing there.
+    let link = format!(
+        "herder://fleet?person=alice&passkey={credential}&host=10.0.0.2%3A7447&fp={}&name=vault",
+        "ab".repeat(32)
+    );
+    type_into(&find(&root, "textarea#paste").await, &link);
+    click(&root, "button[data-action=passkey]").await;
+    find_text(
+        &root,
+        "[data-help=out-of-reach]",
+        "vault has no address a browser can reach. Give it a wss:// address (remote access), \
+         or sign in from the herder app.",
+    )
+    .await;
     drop(handle);
     root.remove();
 }
@@ -2693,6 +2863,383 @@ async fn an_owner_sees_a_newer_herder_and_updates_while_a_member_sees_only_the_v
     ] {
         assert!(root.query_selector(none).unwrap().is_none(), "{none}");
     }
+    drop(handle);
+    root.remove();
+}
+
+/// The demo with the Tasks board's fixture on its hub (`tasks_board.json`), its done tasks
+/// finished now, and `more` answers beside it; in a browser that keeps no board choices.
+fn tasks_app(
+    more: Vec<(serde_json::Value, serde_json::Value)>,
+) -> (Element, leptos::mount::UnmountHandle<impl Mountable>) {
+    let (mut demo, _) = agent_demo(None);
+    let now = js_sys::Date::new_0().to_iso_string().as_string().unwrap();
+    let fixture = include_str!("tasks_board.json").replace("NOW", &now);
+    let answers: Vec<serde_json::Value> = serde_json::from_str(&fixture).unwrap();
+    for answer in answers {
+        hub_answers(
+            &mut demo,
+            answer["command"].clone(),
+            answer["result"].clone(),
+        );
+    }
+    for (command, result) in more {
+        hub_answers(&mut demo, command, result);
+    }
+    let storage = web_sys::window().unwrap().local_storage().unwrap().unwrap();
+    for kept in [
+        "herder.tasksProject",
+        "herder.tasksLanes.all",
+        "herder.tasksLanes.github.com/acme/web",
+    ] {
+        storage.remove_item(kept).unwrap();
+    }
+    mount_demo(Client::open_demo(serde_json::from_value(demo).unwrap()))
+}
+
+/// The `data-card` of every card under `selector`, in order.
+fn cards_in(root: &Element, selector: &str) -> Vec<String> {
+    let all = root
+        .query_selector_all(&format!("{selector} [data-card]"))
+        .unwrap();
+    (0..all.length())
+        .filter_map(|at| all.item(at))
+        .map(|node| {
+            node.unchecked_into::<Element>()
+                .get_attribute("data-card")
+                .unwrap()
+        })
+        .collect()
+}
+
+/// The text of the first match of `selector`.
+fn text_of(root: &Element, selector: &str) -> String {
+    root.query_selector(selector)
+        .unwrap()
+        .and_then(|el| el.text_content())
+        .unwrap_or_else(|| panic!("no {selector}"))
+}
+
+#[wasm_bindgen_test]
+async fn the_tasks_board_has_its_columns_lanes_and_area_filter() {
+    let (root, handle) = tasks_app(Vec::new());
+    click(&root, "button[data-action=tasks]").await;
+    find_text(&root, ".pane-header h1", "Tasks").await;
+    find(&root, ".column[data-col=done] [data-card]").await;
+    // What needs the person is the sidebar's red count too.
+    assert_eq!(text_of(&root, ".badge.tasks-needs"), "3");
+
+    // Needs you, then the four stages, the latest change first, then by title; a tracker
+    // item a task completes is that task's.
+    assert_eq!(
+        cards_in(&root, ".column[data-col=needs]"),
+        ["entry:t02", "entry:t03", "entry:t01"]
+    );
+    let todo = cards_in(&root, ".column[data-col=todo]");
+    assert_eq!(todo.len(), 6, "{todo:?}");
+    assert!(todo.contains(&"jira:WEB-88".to_owned()));
+    assert!(!todo.contains(&"basecamp:9004".to_owned()));
+    assert_eq!(cards_in(&root, ".column[data-col=working]").len(), 3);
+    assert_eq!(
+        cards_in(&root, ".column[data-col=checking]"),
+        ["entry:t10", "entry:t09"]
+    );
+    // Done shows today's four; the one done before today waits behind its link.
+    assert_eq!(cards_in(&root, ".column[data-col=done]").len(), 4);
+    assert_eq!(
+        text_of(&root, "button[data-action=all-done]"),
+        "Show 1 more · All done"
+    );
+    click(&root, "button[data-action=all-done]").await;
+    find(&root, ".column[data-col=done] .task-card:nth-of-type(5)").await;
+    find_text(&root, "button[data-action=all-done]", "Only today").await;
+    click(&root, "button[data-action=all-done]").await;
+    gone(&root, ".column[data-col=done] .task-card:nth-of-type(5)").await;
+    // The toolbar counts what each column shows: a task that needs you is not working too.
+    find_text(&root, ".tasks-counts", "3 working").await;
+
+    // Each Needs-you card says why, with its one button; only failed checks are red.
+    for (card, ask, button) in [
+        (
+            "entry:t01",
+            "Checks passed 6 of 6 · ready to merge",
+            "Merge",
+        ),
+        (
+            "entry:t02",
+            "Checks failed twice · Padding is 12 pt",
+            "Review",
+        ),
+        (
+            "entry:t03",
+            "Asks: Direct offer first, or the timing quiz?",
+            "Answer",
+        ),
+    ] {
+        let at = format!("[data-card='{card}']");
+        assert_eq!(text_of(&root, &format!("{at} .card-ask")), ask);
+        assert_eq!(text_of(&root, &format!("{at} [data-action=ask]")), button);
+    }
+    assert_eq!(
+        root.query_selector_all(".card-ask.failed")
+            .unwrap()
+            .length(),
+        1
+    );
+    // A tracker item not started waits with Start; a task names its project and area, or
+    // its session's project.
+    assert_eq!(
+        text_of(&root, "[data-card='basecamp:9001'] .card-intake"),
+        "BNew from Basecamp"
+    );
+    assert!(
+        root.query_selector("[data-card='basecamp:9001'] [data-action=start]")
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(
+        text_of(&root, "[data-card='entry:t06'] .card-place"),
+        "api · Bugs"
+    );
+    assert_eq!(
+        text_of(&root, "[data-card='entry:t10'] .card-place"),
+        "infra"
+    );
+
+    // All projects: a lane per project, which drops the project from its cards.
+    click(&root, "button[data-action=lanes]").await;
+    find(&root, ".board.lanes").await;
+    let lanes: Vec<String> = {
+        let all = root.query_selector_all("[data-lane]").unwrap();
+        (0..all.length())
+            .filter_map(|at| all.item(at))
+            .map(|n| {
+                n.unchecked_into::<Element>()
+                    .get_attribute("data-lane")
+                    .unwrap()
+            })
+            .collect()
+    };
+    assert_eq!(lanes, ["api", "infra", "web"]);
+    assert_eq!(
+        text_of(&root, "[data-lane=api] [data-card='entry:t06'] .card-place"),
+        "Bugs"
+    );
+
+    // One project: its areas as chips, and a lane per area by default, in its order.
+    select(&root, "select[data-action=project]", "github.com/acme/web").await;
+    find(&root, ".area-bar").await;
+    find(&root, "[data-lane=Support]").await;
+    let lanes: Vec<String> = {
+        let all = root.query_selector_all("[data-lane]").unwrap();
+        (0..all.length())
+            .filter_map(|at| all.item(at))
+            .map(|n| {
+                n.unchecked_into::<Element>()
+                    .get_attribute("data-lane")
+                    .unwrap()
+            })
+            .collect()
+    };
+    assert_eq!(lanes, ["Support", "Design", "Bugs", "Features", "Growth"]);
+    assert!(
+        root.query_selector("[data-lane=Bugs] .card-place")
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(text_of(&root, "[data-area=web-bugs] .chip-count"), "3");
+
+    // An area filters the board to its own cards.
+    click(&root, "button[data-area=web-bugs]").await;
+    find(&root, "button[data-area=web-bugs][aria-pressed=true]").await;
+    gone(&root, "[data-lane=Support]").await;
+    let mut bugs = cards_in(&root, ".board");
+    bugs.sort();
+    assert_eq!(bugs, ["basecamp:9003", "entry:t07", "entry:t09"]);
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn start_on_a_new_tracker_item_starts_it() {
+    let mut started =
+        serde_json::from_str::<Vec<serde_json::Value>>(include_str!("tasks_board.json"))
+            .unwrap()
+            .into_iter()
+            .find(|answer| answer["result"]["type"] == "tasks")
+            .unwrap()["result"]["tasks"][0]
+            .clone();
+    started["state"] = "queued".into();
+    let (root, handle) = tasks_app(vec![(
+        serde_json::json!({ "type": "start_task", "tracker": "basecamp", "task_id": "9001" }),
+        serde_json::json!({ "type": "task", "task": started }),
+    )]);
+    click(&root, "button[data-action=tasks]").await;
+    click(
+        &root,
+        "[data-card='basecamp:9001'] button[data-action=start]",
+    )
+    .await;
+    // Its run is queued: it works now, and has no Start.
+    let card = find(
+        &root,
+        ".column[data-col=working] [data-card='basecamp:9001']",
+    )
+    .await;
+    assert!(card.text_content().unwrap().contains("Queued to start"));
+    assert!(
+        card.query_selector("[data-action=start]")
+            .unwrap()
+            .is_none()
+    );
+    assert!(root.query_selector(".tasks-line.error").unwrap().is_none());
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn send_back_returns_a_checking_task_to_working() {
+    let fixture: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("tasks_board.json")).unwrap();
+    let entries = fixture
+        .iter()
+        .find(|answer| answer["result"]["type"] == "ledger")
+        .unwrap()["result"]["entries"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let mut sent_back = entries
+        .into_iter()
+        .find(|entry| entry["entry_id"] == "t09")
+        .unwrap();
+    sent_back.as_object_mut().unwrap().remove("checking");
+    let why = "Spaces still go missing in Safari";
+    let (root, handle) = tasks_app(vec![(
+        serde_json::json!({ "type": "reply_to_task", "entry_id": "t09", "text": why, "send_back": true }),
+        serde_json::json!({ "type": "ledger_entry", "entry": sent_back }),
+    )]);
+    click(&root, "button[data-action=tasks]").await;
+    click(&root, "[data-card='entry:t09']").await;
+    // Its page: the stage it is at, its spec with what the checker saw, and what it links.
+    find(&root, ".task-panel[data-panel='entry:t09']").await;
+    assert_eq!(text_of(&root, ".task-panel .step.now"), "Checking");
+    find_text(&root, ".task-panel .section-count", "3 of 4 passed").await;
+    find_text(
+        &root,
+        ".task-panel .criterion",
+        "Test streaming_keeps_spaces passed",
+    )
+    .await;
+    find_text(
+        &root,
+        ".task-panel .linked-row",
+        "Completes when checks pass",
+    )
+    .await;
+    find_text(&root, ".task-panel .linked-row", "Checker session").await;
+
+    click(&root, ".task-panel button[data-action=send-back]").await;
+    type_into(&find(&root, "[data-reply=send-back] textarea").await, why);
+    click(&root, "button[data-action=send-back-confirm]").await;
+    find(&root, ".column[data-col=working] [data-card='entry:t09']").await;
+    // Its page follows it, without Send back; Escape closes it.
+    gone(&root, ".task-panel button[data-action=send-back]").await;
+    let panel = find(&root, ".task-panel[data-panel='entry:t09']").await;
+    press_in(&panel, "Escape");
+    gone(&root, ".task-panel").await;
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn the_area_picker_moves_a_task_and_keeps_the_rest_of_it() {
+    let fixture: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("tasks_board.json")).unwrap();
+    let entries = fixture
+        .iter()
+        .find(|answer| answer["result"]["type"] == "ledger")
+        .unwrap()["result"]["entries"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let mut moved = entries
+        .into_iter()
+        .find(|entry| entry["entry_id"] == "t07")
+        .unwrap();
+    moved["area"] = "web-features".into();
+    // The put is the task as the hub listed it, but for its area.
+    let mut spec = moved.clone();
+    for kept_by_the_hub in ["entry_id", "created_at", "updated_at"] {
+        spec.as_object_mut().unwrap().remove(kept_by_the_hub);
+    }
+    let (root, handle) = tasks_app(vec![(
+        serde_json::json!({ "type": "put_ledger_entry", "entry_id": "t07", "entry": spec }),
+        serde_json::json!({ "type": "ledger_entry", "entry": moved }),
+    )]);
+    click(&root, "button[data-action=tasks]").await;
+    select(&root, "select[data-action=project]", "github.com/acme/web").await;
+    find(&root, "[data-lane=Bugs] [data-card='entry:t07']").await;
+    click(&root, "[data-card='entry:t07']").await;
+    find(&root, ".task-panel[data-panel='entry:t07']").await;
+    find_text(&root, ".task-panel .timeline-row", "Task made").await;
+    select(&root, "select[data-action=task-area]", "web-features").await;
+    find(&root, "[data-lane=Features] [data-card='entry:t07']").await;
+    gone(&root, "[data-lane=Bugs] [data-card='entry:t07']").await;
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn an_owner_adds_an_area_to_a_project() {
+    let fixture: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("tasks_board.json")).unwrap();
+    let mut areas = fixture
+        .iter()
+        .find(|answer| answer["command"]["project_id"] == "github.com/acme/web")
+        .unwrap()["result"]
+        .clone();
+    areas["areas"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({ "area_id": "web-docs", "name": "Docs" }));
+    let (root, handle) = tasks_app(vec![(
+        serde_json::json!({
+            "type": "change_project_area", "project_id": "github.com/acme/web",
+            "change": { "change": "add", "name": "Docs" },
+        }),
+        areas,
+    )]);
+    click(&root, "button[data-action=tasks]").await;
+    find(&root, ".column[data-col=done] [data-card]").await;
+    select(&root, "select[data-action=project]", "github.com/acme/web").await;
+    click(&root, "button[data-action=manage-areas]").await;
+    find_text(
+        &root,
+        "[data-sheet=areas]",
+        "Areas are the parts of a project, like Support or Bugs.",
+    )
+    .await;
+    click(&root, "button[data-action=add-area-row]").await;
+    type_into(&find(&root, ".area-add input").await, "Docs");
+    click(&root, "button[data-action=add-area-confirm]").await;
+    find(&root, "[data-sheet=areas] [data-area=web-docs]").await;
+    // Its page: the places whose items go into it.
+    click(
+        &root,
+        "[data-area=web-design] button[data-action=open-area]",
+    )
+    .await;
+    find_text(
+        &root,
+        "[data-sheet=areas]",
+        "New items from these go into Design:",
+    )
+    .await;
+    find_text(&root, "[data-sheet=areas] .area-row", "Jira label").await;
+    find(&root, "button[data-action=archive-area]").await;
+    click(&root, "button[data-action=areas-done]").await;
+    gone(&root, "[data-sheet=areas]").await;
+    find(&root, "[data-area=web-docs]").await;
     drop(handle);
     root.remove();
 }

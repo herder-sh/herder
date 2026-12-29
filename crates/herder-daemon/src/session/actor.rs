@@ -147,9 +147,13 @@ pub(super) enum Request {
     Archive,
     /// Archives a child that is done ([`Actor::done`]); does nothing otherwise.
     ArchiveIfDone,
-    /// Removes an archived session's worktree, keeping its branches; does nothing once the
-    /// session is not archived.
-    RemoveWorktree,
+    /// Removes an archived session's worktree, keeping its branches, unless it holds work
+    /// ([`worktree::unsaved`]), which it refuses as a conflict saying why; `pushed` are the
+    /// head commits of the session's pull requests. Does nothing once the session is not
+    /// archived.
+    RemoveWorktree {
+        pushed: Vec<String>,
+    },
     /// Adds an archived session's worktree back and makes the session writable again.
     Unarchive,
     /// Moves the session to another account between turns, replaying its transcript.
@@ -645,8 +649,8 @@ impl Actor {
             self.unarchive(by).await?;
             return Ok(CommandResult::Applied);
         }
-        if let Request::RemoveWorktree = request {
-            self.remove_worktree().await?;
+        if let Request::RemoveWorktree { pushed } = request {
+            self.remove_worktree(&pushed).await?;
             return Ok(CommandResult::Applied);
         }
         if self.session.status == SessionStatus::Archived {
@@ -998,7 +1002,7 @@ impl Actor {
                     let _ = store.done.send(Some(set));
                 }
             }
-            Request::FromPrimary { .. } | Request::Unarchive | Request::RemoveWorktree => {}
+            Request::FromPrimary { .. } | Request::Unarchive | Request::RemoveWorktree { .. } => {}
         }
         Ok(CommandResult::Applied)
     }
@@ -1986,19 +1990,30 @@ impl Actor {
         attachments::save(&self.inner.attachments, session_id, images, files).await
     }
 
-    /// Removes the worktree of a session still archived, keeping its branches.
-    async fn remove_worktree(&mut self) -> Result<(), ErrorInfo> {
+    /// Removes the worktree of a session still archived, keeping its branches; refuses one
+    /// that holds work. Checked here, in turn with every other request, so nothing the session
+    /// does gets in between.
+    async fn remove_worktree(&mut self, pushed: &[String]) -> Result<(), ErrorInfo> {
         if self.session.status != SessionStatus::Archived {
             return Ok(());
         }
-        // The reflog goes with the worktree: journal what it knows first.
-        self.record_branches().await;
+        // The sweep that asked logs it, once.
+        let unlogged = |err: worktree::Error| error(ErrorCode::Internal, err.to_string());
+        let path = Path::new(&self.session.worktree);
+        if let Some(unsaved) = worktree::unsaved(path, pushed).await.map_err(unlogged)? {
+            return Err(error(ErrorCode::Conflict, unsaved.to_string()));
+        }
+        // The reflog goes with the worktree: journal what it knows first. An earlier try that
+        // could not delete everything took it already.
+        if worktree::is_checkout(path) {
+            self.record_branches().await;
+        }
         let session = &self.session;
         self.inner
             .worktrees
             .remove(Path::new(&session.repo), Path::new(&session.worktree))
             .await
-            .map_err(super::worktree_error)
+            .map_err(unlogged)
     }
 
     /// Brings an archived session back: its worktree as archive left it, or, once removed,

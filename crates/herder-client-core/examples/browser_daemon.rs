@@ -33,6 +33,8 @@
 //! - `HERDER_BROWSER_SESSION`: the session's id;
 //! - `HERDER_BROWSER_HUB_TUNNEL`: the `ws://` address of the hub's tunnel listener;
 //! - `HERDER_BROWSER_HUB_FINGERPRINT`: the hub's certificate fingerprint;
+//! - `HERDER_BROWSER_HUB_ADDRESS`: the hub's `host:port`, which a browser reaches only through
+//!   the daemon's bridge on `127.0.0.1:7450`;
 //! - `HERDER_BROWSER_TOUR`: the tour's id;
 //! - `HERDER_BROWSER_FOLDERS`: the folder that holds the repository `web`;
 //! - `HERDER_BROWSER_REFUSING`: the `ws://` address of a listener that refuses every upgrade
@@ -163,11 +165,13 @@ async fn main() -> anyhow::Result<()> {
          HERDER_BROWSER_SESSION={session_id}\n\
          HERDER_BROWSER_HUB_TUNNEL=ws://{}\n\
          HERDER_BROWSER_HUB_FINGERPRINT={}\n\
+         HERDER_BROWSER_HUB_ADDRESS={}\n\
          HERDER_BROWSER_TOUR={tour}\n\
          HERDER_BROWSER_FOLDERS={}\n\
          HERDER_BROWSER_REFUSING=ws://{refusing}\n",
         hub.tunnel,
         hub.fingerprint,
+        hub.addr,
         folders.display()
     );
     let partial = env_file.with_extension("partial");
@@ -560,6 +564,10 @@ async fn start(
         &config.bots,
     )?;
     server.manage_bots(bots)?;
+    // Its bridge, at the port the web app tries, carries a page to the hub that a browser
+    // can't reach at its address.
+    let bridge = TcpListener::bind(("127.0.0.1", herder_protocol::BRIDGE_PORT)).await?;
+    server.run_bridge(bridge, shutdown.clone())?;
     tokio::spawn(server.run_tunneled(vec![listener], Some(tunnel), shutdown));
     Ok((addr, tunnel_addr, fingerprint, auth))
 }

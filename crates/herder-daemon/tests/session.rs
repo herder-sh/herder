@@ -1,6 +1,8 @@
 //! Drives the session manager with the fake adapter, the way clients will through the fanout.
 
 use std::collections::HashMap;
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -1987,6 +1989,69 @@ async fn create_with_a_branch_name_uses_it_and_rejects_a_taken_one() {
     assert_eq!(error.code, ErrorCode::BadRequest);
 }
 
+/// What was logged, kept for a test to read.
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The hourly sweep says once, not each time, that it cannot remove a worktree.
+#[tokio::test]
+async fn a_worktree_the_sweep_cannot_remove_is_logged_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut daemon = Daemon::open(dir.path(), "first.jsonl", Default::default()).await;
+    let session = daemon.create().await;
+    daemon.prompt(alice(), &session, "First.").await;
+    daemon.until_status(SessionStatus::Idle).await;
+    let created = daemon.journal(&session).await;
+    let EventBody::SessionCreated { worktree, .. } = &created[0].body else {
+        panic!("expected session_created");
+    };
+    let worktree = PathBuf::from(worktree);
+    let archive = CommandBody::ArchiveSession {
+        session_id: session.clone(),
+    };
+    daemon.manager.handle(alice(), archive).await.unwrap();
+    daemon.until_status(SessionStatus::Archived).await;
+    // As a container leaves it, its `.git` link gone in an earlier try.
+    std::fs::remove_file(worktree.join(".git")).unwrap();
+    let held = worktree.join("held");
+    std::fs::create_dir(&held).unwrap();
+    std::fs::write(held.join("file"), "held").unwrap();
+    std::fs::set_permissions(&held, Permissions::from_mode(0o555)).unwrap();
+
+    let log = Log::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer({
+            let log = log.clone();
+            move || log.clone()
+        })
+        .finish();
+    // This thread's only, on which the whole test runs.
+    let logging = tracing::subscriber::set_default(subscriber);
+    for _ in 0..3 {
+        daemon
+            .manager
+            .remove_archived_worktrees(SignedDuration::ZERO)
+            .await
+            .unwrap();
+    }
+    drop(logging);
+    std::fs::set_permissions(&held, Permissions::from_mode(0o755)).unwrap();
+    let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert_eq!(log.matches("Permission denied").count(), 1, "{log}");
+    assert_eq!(log.matches("WARN").count(), 1, "nothing else: {log}");
+}
+
 #[tokio::test]
 async fn archive_keeps_the_worktree_for_days_then_removes_it_keeping_the_branches() {
     let dir = tempfile::tempdir().unwrap();
@@ -2022,13 +2087,31 @@ async fn archive_keeps_the_worktree_for_days_then_removes_it_keeping_the_branche
         "wip"
     );
 
-    // Kept until it has been archived long enough, then removed with what it holds.
+    // Kept until it has been archived long enough, and while it holds untracked work.
     daemon
         .manager
         .remove_archived_worktrees(KEEP_ARCHIVED_WORKTREE)
         .await
         .unwrap();
     assert!(worktree.is_dir());
+    daemon
+        .manager
+        .remove_archived_worktrees(SignedDuration::ZERO)
+        .await
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(worktree.join("draft.txt")).unwrap(),
+        "wip"
+    );
+
+    // Then removed once clean, ignored files and all.
+    std::fs::remove_file(worktree.join("draft.txt")).unwrap();
+    let exclude = git(&worktree, &["rev-parse", "--git-path", "info/exclude"]);
+    let exclude = worktree.join(exclude);
+    std::fs::create_dir_all(exclude.parent().unwrap()).unwrap();
+    std::fs::write(&exclude, "target/\n").unwrap();
+    std::fs::create_dir(worktree.join("target")).unwrap();
+    std::fs::write(worktree.join("target/out.o"), "built").unwrap();
     daemon
         .manager
         .remove_archived_worktrees(SignedDuration::ZERO)
@@ -6403,6 +6486,17 @@ async fn unarchive_brings_the_worktree_back_on_the_kept_branch_and_the_session_r
     std::fs::write(worktree.join("work.txt"), "kept").unwrap();
     git(&worktree, &["add", "work.txt"]);
     git(&worktree, &["commit", "--quiet", "-m", "work"]);
+    // Pushed, so the sweep may remove the worktree once it is clean.
+    let remote = dir.path().join("remote.git");
+    git(
+        dir.path(),
+        &["init", "--quiet", "--bare", remote.to_str().unwrap()],
+    );
+    git(
+        &worktree,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    git(&worktree, &["push", "--quiet", "origin", branch]);
 
     let unarchive = CommandBody::UnarchiveSession {
         session_id: session.clone(),
@@ -6432,6 +6526,7 @@ async fn unarchive_brings_the_worktree_back_on_the_kept_branch_and_the_session_r
     );
 
     // Once removed, the worktree comes back on the kept branch.
+    std::fs::remove_file(worktree.join("draft.txt")).unwrap();
     daemon
         .manager
         .archive(alice(), session.clone())

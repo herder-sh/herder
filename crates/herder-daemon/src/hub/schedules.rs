@@ -1066,9 +1066,12 @@ fn advance(
             ended.push((run.run_id.clone(), host));
         }
         let Some(job) = job else {
+            // The agent's run waits, unoffered, while its project does not pick up on its own
+            // (P42.9), as one queued before the upgrade does.
             if let (RunState::Pending, RunFor::Task(task)) = (run.state, &run.run_for)
                 && trackers_on.contains(&task.tracker)
                 && let Some(spec) = store.task_run(&run.run_id)?
+                && (spec.by_hand || store.picks_up(task.tracker, &spec.project_id)?)
             {
                 pending.push((Pending::Task(spec), run));
             }
