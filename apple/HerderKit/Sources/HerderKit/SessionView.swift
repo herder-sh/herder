@@ -925,7 +925,15 @@ private struct FollowsEnd: ViewModifier {
         #endif
         let readerMoves = scrolling || moving.now || handJustMoved || wheeled
         guard !follows, !readerMoves || place.cameAbove else {
+            #if os(macOS)
+            // Until a page coming in has settled, `keepPushedRow` does this.
+            let settled = place.pushed?.settled ?? !growsAbove
+            let moved = follows || !settled ? nil : place.rowsMovedUnder(state.visible)
+            #endif
             place.hold(state.visible)
+            #if os(macOS)
+            if let moved { return scroll(toOffset: state.offsetY + moved) }
+            #endif
             if !follows {
                 extendWindow(state, readerMoves: true)
                 extendOnceStill()

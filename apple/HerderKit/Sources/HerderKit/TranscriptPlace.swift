@@ -33,6 +33,16 @@ import Foundation
         held = rows.isEmpty ? nil : Held(rows: rows, viewTop: visible.minY)
     }
 
+    /// Under a moving reader: how far the rows they read moved in the content, where the view did
+    /// not move with them. A card above that got its preview grew by 200 points. What the view
+    /// moved besides is the reader's own.
+    func rowsMovedUnder(_ visible: CGRect) -> CGFloat? {
+        guard let held, let row = held.rows.first(where: { frames[$0.id] != nil }), let frame = frames[row.id] else { return nil }
+        let rowsMoved = frame.minY - row.top
+        guard abs(rowsMoved) >= 1 else { return nil }
+        return abs(visible.minY - held.viewTop - rowsMoved) < abs(rowsMoved) / 2 ? nil : rowsMoved
+    }
+
     /// The last row in view when the place was held.
     var lastRead: String? { held?.rows.last?.id }
 
@@ -105,6 +115,8 @@ struct PushedRow {
     private var read: CGFloat
     /// The page is laid out.
     private(set) var landed = false
+    /// And the view is with it: from then on `rowsMovedUnder` keeps the place.
+    private(set) var settled = false
 
     init(id: String, top: CGFloat, height: CGFloat, offset: CGFloat) {
         self.id = id
@@ -128,6 +140,7 @@ struct PushedRow {
         if moved < page / 2 { return offset + page }
         if moved > page * 1.5 { return offset - page }
         read = offset - page
+        settled = true
         return nil
     }
 }
