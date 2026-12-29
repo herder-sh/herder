@@ -53,6 +53,23 @@ struct NearRowsTests {
         #expect(rows.row("b", near: false).near)
     }
 
+    /// Checked between the jump and its landing, they went far again, and showed plain.
+    @Test func theRowsOfAJumpStayNearUntilItLands() {
+        let rows = NearRows(), start = ContinuousClock.now
+        rows.come(["a"], now: start)
+        let row = rows.row("a", near: false)
+        rows.moved(["a": frame(0)], visible: view, now: start + .seconds(3))
+        #expect(row.near)
+        // Landed; then left, as any row.
+        rows.moved(["a": frame(5000)], visible: view, now: start + .seconds(3))
+        rows.moved(["a": frame(0)], visible: view, now: start + .seconds(4))
+        #expect(!row.near)
+        // A jump that never lands does not keep them.
+        rows.come(["a"], now: start)
+        rows.moved(["a": frame(0)], visible: view, now: start + .seconds(6))
+        #expect(!row.near)
+    }
+
     /// Another session's, or those scrolled far away: kept, they grew with every session opened.
     @Test func rowsNoLongerLaidOutAreForgotten() {
         let rows = NearRows()
