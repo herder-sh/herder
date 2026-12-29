@@ -1666,6 +1666,9 @@ async fn the_agents_line_is_at_the_windows_foot_and_its_chat_rises_from_it() {
     let chat = place(&find(&root, ".agent-chat").await);
     assert!((chat.width() - 356.0).abs() < 1.0, "{}", chat.width());
     assert!(chat.bottom() <= place(&line).top());
+    // At the window's right, just above the line.
+    assert!((place(&shell).right() - chat.right() - 8.0).abs() < 1.0);
+    assert!(place(&line).top() - chat.bottom() < 12.0);
     drop(handle);
     root.remove();
 }
@@ -1752,14 +1755,152 @@ async fn a_question_with_many_choices_is_answered_in_the_chat() {
     root.remove();
 }
 
+/// Runs `script` with `of`, for what browsers let only a script make.
+fn script(of: &Element, script: &str) {
+    js_sys::Function::new_with_args("of", script)
+        .call1(&wasm_bindgen::JsValue::NULL, of)
+        .unwrap();
+}
+
+/// A script's `data`, with a one-pixel PNG in it.
+const PNG: &str = r#"
+    const png = atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==");
+    const data = new DataTransfer();
+    data.items.add(new File([Uint8Array.from(png, c => c.charCodeAt(0))], "shot.png", { type: "image/png" }));
+"#;
+const PASTE: &str = r#"
+    const paste = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+    of.dataset.taken = !of.dispatchEvent(paste);
+"#;
+const DROP: &str = r#"
+    for (const kind of ["dragover", "drop"])
+        of.dispatchEvent(new DragEvent(kind, { dataTransfer: data, bubbles: true, cancelable: true }));
+"#;
+
+/// Waits until `root` holds `count` of `selector`.
+async fn count_of(root: &Element, selector: &str, count: u32) {
+    for _ in 0..100 {
+        if root.query_selector_all(selector).unwrap().length() == count {
+            return;
+        }
+        gloo_timers::future::sleep(Duration::from_millis(20)).await;
+    }
+    let now = root.query_selector_all(selector).unwrap().length();
+    panic!("{now} of {selector}, not {count}");
+}
+
 #[wasm_bindgen_test]
-async fn a_message_from_the_agents_chat_names_the_page_unless_taken_off() {
+async fn the_agents_chat_takes_images_pasted_and_dropped() {
+    let (root, handle, _) = agent_app(|demo, id| {
+        let answers = demo["machines"][0]["answers"].as_array_mut().unwrap();
+        answers.push(serde_json::json!({
+            "command": {
+                "type": "send_prompt", "session_id": id, "text": "Look",
+                "images": [{ "media_type": "image/png", "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" }],
+            },
+            "result": { "type": "applied" },
+        }));
+    });
+    click(&root, ".agent-line-open").await;
+    let field = find(&root, ".agent-chat textarea").await;
+    let thumbnail = ".agent-chat .attachment img[src^=\"blob:\"]";
+    script(&field, &format!("{PNG}{PASTE}"));
+    count_of(&root, thumbnail, 1).await;
+    // Anywhere on the chat, also its header, and pasted with the keyboard in no field.
+    let header = find(&root, ".agent-chat .agent-header").await;
+    script(&header, &format!("{PNG}{DROP}"));
+    count_of(&root, thumbnail, 2).await;
+    let page = web_sys::window().unwrap().document().unwrap();
+    script(&page.body().unwrap(), &format!("{PNG}{PASTE}"));
+    count_of(&root, thumbnail, 3).await;
+
+    // Text stays the field's, also with the picture of itself a document sends along.
+    let text = r#"data.setData("text/plain", "words"); data.setData("text/html", "<b>words</b>");"#;
+    script(&field, &format!("{PNG}{text}{PASTE}"));
+    assert_eq!(field.get_attribute("data-taken").as_deref(), Some("false"));
+    let only = format!("const data = new DataTransfer();{text}{PASTE}");
+    script(&field, &only);
+    assert_eq!(field.get_attribute("data-taken").as_deref(), Some("false"));
+
+    for left in [2, 1] {
+        click(&root, ".agent-chat .attachment .chip-remove").await;
+        count_of(&root, thumbnail, left).await;
+    }
+    type_into(&field, "Look");
+    click(&root, ".agent-chat button.send:not(:disabled)").await;
+    gloo_timers::future::sleep(Duration::from_millis(300)).await;
+    // The demo takes these words with this image only; refused, they would be back.
+    assert_eq!(field.unchecked_into::<HtmlTextAreaElement>().value(), "");
+    count_of(&root, thumbnail, 0).await;
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn the_agents_chat_stays_where_its_header_was_dragged() {
+    styled();
+    let (root, handle, _) = agent_app(|_, _| {});
+    click(&root, ".agent-line-open").await;
+    let chat = find(&root, ".agent-chat").await;
+    let before = chat.get_bounding_client_rect();
+    // The pointer is no real one, so it cannot be captured.
+    let drag = |by: i32| {
+        format!(
+            r#"of.setPointerCapture = () => {{}};
+            const at = of.getBoundingClientRect();
+            const send = (kind, x) => of.dispatchEvent(new PointerEvent(kind, {{
+                bubbles: true, button: 0, buttons: kind === "pointerup" ? 0 : 1, clientX: x, clientY: at.y + 5 }}));
+            send("pointerdown", at.x + 60); send("pointermove", at.x + 60 + {by});
+            send("pointerup", at.x + 60 + {by}); send("pointermove", at.x);"#
+        )
+    };
+    script(&find(&root, ".agent-chat .agent-header").await, &drag(-100));
+    gloo_timers::future::sleep(Duration::from_millis(50)).await;
+    let moved = chat.get_bounding_client_rect();
+    assert!((before.x() - moved.x() - 100.0).abs() < 1.0);
+    // Opened again it is there.
+    click(&root, "button[data-action=agent-close]").await;
+    gone(&root, ".agent-chat").await;
+    click(&root, ".agent-line-open").await;
+    let again = find(&root, ".agent-chat").await.get_bounding_client_rect();
+    assert!((again.x() - moved.x()).abs() < 1.0);
+    // Let go of while closed, it does not follow the pointer once open again.
+    script(
+        &find(&root, ".agent-chat .agent-header").await,
+        r#"of.setPointerCapture = () => {};
+        of.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, buttons: 1 }));"#,
+    );
+    click(&root, "button[data-action=agent-close]").await;
+    gone(&root, ".agent-chat").await;
+    click(&root, ".agent-line-open").await;
+    script(
+        &find(&root, ".agent-chat .agent-header").await,
+        r#"of.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: -50 }));"#,
+    );
+    gloo_timers::future::sleep(Duration::from_millis(50)).await;
+    let still = find(&root, ".agent-chat").await.get_bounding_client_rect();
+    assert!((still.x() - moved.x()).abs() < 1.0);
+    // Never out of the window.
+    script(
+        &find(&root, ".agent-chat .agent-header").await,
+        &drag(-9000),
+    );
+    gloo_timers::future::sleep(Duration::from_millis(50)).await;
+    let shell = find(&root, ".shell").await.get_bounding_client_rect();
+    let far = find(&root, ".agent-chat").await.get_bounding_client_rect();
+    assert!((far.x() - shell.x() - 8.0).abs() < 1.0);
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn a_message_from_the_agents_chat_names_a_page_only_when_it_was_added() {
     let (root, handle, _) = agent_app(|demo, id| {
         takes_message(demo, id, "What waits?\n\n(On screen in herder: Hub)");
         takes_message(demo, id, "/compact");
         takes_message(demo, id, "Thanks");
     });
-    // The Board and the chats name nothing.
+    // The Board and the chats offer nothing.
     click(&root, "button[data-action=chats]").await;
     click(&root, ".agent-line-open").await;
     find(
@@ -1767,7 +1908,7 @@ async fn a_message_from_the_agents_chat_names_the_page_unless_taken_off() {
         ".agent-chat textarea[placeholder=\"Message Juniper\"]",
     )
     .await;
-    assert!(root.query_selector(".agent-about").unwrap().is_none());
+    find(&root, ".agent-chat button[title=\"Attach images\"]").await;
 
     // The demo takes these words only, so a message it did not take comes back.
     let send = async |text: &str| {
@@ -1777,18 +1918,51 @@ async fn a_message_from_the_agents_chat_names_the_page_unless_taken_off() {
         let left = find(&root, ".agent-chat textarea").await;
         left.unchecked_into::<HtmlTextAreaElement>().value()
     };
+    let add = async || {
+        click(&root, ".agent-chat button[data-action=attach]").await;
+        click(&root, ".agent-chat button[data-action=attach-page]").await;
+        find(&root, ".agent-about").await;
+    };
+    // Another page names nothing by itself; its attach menu offers it.
     click(&root, "button[data-action=hub]").await;
+    find(&root, ".agent-chat button[title=Attach]").await;
+    assert!(root.query_selector(".agent-about").unwrap().is_none());
+    assert_eq!(send("Thanks").await, "");
+    click(&root, ".agent-chat button[data-action=attach]").await;
+    find_text(
+        &root,
+        ".agent-chat button[data-action=attach-page]",
+        "This page: Hub",
+    )
+    .await;
+    // Escape closes the menu alone.
+    press_in(
+        &find(&root, "button[data-action=attach-page]").await,
+        "Escape",
+    );
+    gone(&root, ".attach-menu").await;
+    find(&root, ".agent-chat").await;
+    add().await;
     find_text(&root, ".agent-about", "About: Hub").await;
-    assert_eq!(send("What waits?").await, "");
+    // A command carries none and leaves it; one that did not go has it back; one message takes it.
     assert_eq!(send("/compact").await, "");
-    assert_eq!(send("Thanks").await, "Thanks");
-    click(&root, "button[data-action=agent-about-off]").await;
+    find(&root, ".agent-about").await;
+    assert_eq!(send("Nobody takes this").await, "Nobody takes this");
+    find(&root, ".agent-about").await;
+    assert_eq!(send("What waits?").await, "");
     gone(&root, ".agent-about").await;
     assert_eq!(send("Thanks").await, "");
 
-    // Until another page shows.
-    click(&root, "button[data-action=skills]").await;
-    find_text(&root, ".agent-about", "About: Skills").await;
+    // Taken off, or with the chat closed, it is gone.
+    add().await;
+    click(&root, "button[data-action=agent-about-off]").await;
+    gone(&root, ".agent-about").await;
+    add().await;
+    click(&root, "button[data-action=agent-close]").await;
+    gone(&root, ".agent-chat").await;
+    click(&root, ".agent-line-open").await;
+    find(&root, ".agent-chat textarea").await;
+    assert!(root.query_selector(".agent-about").unwrap().is_none());
 
     // What is not sent is there again, also in full.
     type_into(&find(&root, ".agent-chat textarea").await, "And then");
@@ -1872,6 +2046,12 @@ async fn while_no_agent_runs_its_chat_says_why_and_keeps_the_words() {
     )
     .await;
     find(&root, ".agent-chat button.send:disabled").await;
+    // An image dropped here is kept too, and the browser does not open it.
+    script(
+        &find(&root, ".agent-chat .agent-header").await,
+        &format!("{PNG}{DROP}"),
+    );
+    count_of(&root, ".agent-chat .attachment img", 1).await;
     type_into(
         &find(&root, ".agent-chat textarea").await,
         "Look at the flaky test",

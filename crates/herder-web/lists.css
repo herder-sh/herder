@@ -156,14 +156,17 @@
   background: var(--background);
 }
 
-/* Its chat, over the page from the line. */
+/* Its chat, over the page at the window's bottom right, or where it was moved: always whole in
+   the window, above the line. */
 .agent-chat {
+  --foot: 45px;
+  --tall: min(580px, 100% - var(--foot) - 8px);
   position: absolute;
-  left: 8px;
-  bottom: 45px;
+  right: clamp(8px, var(--agent-right, 8px), 100% - 364px);
+  bottom: clamp(var(--foot), var(--agent-bottom, 0px), 100% - var(--tall) - 8px);
   z-index: 15;
   width: 356px;
-  height: min(580px, calc(100% - 53px));
+  height: var(--tall);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -175,6 +178,9 @@
 
 .agent-chat .pane-header {
   padding: 0 8px 0 12px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
 }
 
 .agent-chat .header-actions {
@@ -218,7 +224,7 @@
   opacity: 0.5;
 }
 
-/* The page behind it, which the next message tells the agent of. */
+/* The page the person added, which the next message tells the agent of. */
 .agent-about {
   align-self: flex-start;
   max-width: 100%;
@@ -244,8 +250,7 @@
   }
 
   .agent-chat {
-    bottom: 53px;
-    height: min(580px, calc(100% - 61px));
+    --foot: 53px;
   }
 
   .agent-line-answers button.secondary {
@@ -289,6 +294,11 @@
     border-width: 1px 0 0;
     border-radius: 16px 16px 0 0;
     padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .agent-chat .pane-header {
+    cursor: auto;
+    touch-action: auto;
   }
 }
 

@@ -100,7 +100,7 @@ impl Attachments {
 }
 
 /// A `blob:` URL of `bytes`, of `media_type`.
-fn blob_url(bytes: &[u8], media_type: &str) -> Result<String, String> {
+pub fn blob_url(bytes: &[u8], media_type: &str) -> Result<String, String> {
     let parts = Array::of1(&Uint8Array::from(bytes));
     let options = web_sys::BlobPropertyBag::new();
     options.set_type(media_type);
