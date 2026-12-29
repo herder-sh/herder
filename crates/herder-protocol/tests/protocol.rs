@@ -9,6 +9,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+#[path = "protocol/asks.rs"]
+mod asks;
 #[path = "protocol/bot_agents.rs"]
 mod bot_agents;
 #[path = "protocol/hub_sessions.rs"]
@@ -1052,6 +1054,7 @@ fn client_fixtures() -> Vec<ClientMessage> {
     messages.extend(schedules::commands().into_iter().map(command));
     messages.extend(personal_agent::commands().into_iter().map(command));
     messages.extend(placement::commands().into_iter().map(command));
+    messages.extend(asks::commands().into_iter().map(command));
     messages.extend(trackers::commands().into_iter().map(command));
     messages
 }
@@ -2634,6 +2637,7 @@ fn server_fixtures() -> Vec<ServerMessage> {
     }));
     messages.extend(schedules::server());
     messages.extend(placement::server());
+    messages.extend(asks::server());
     messages.extend(
         schedules::results()
             .into_iter()

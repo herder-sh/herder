@@ -795,6 +795,13 @@ impl Backend for Fleet {
             | CommandBody::CancelPlacement { .. } => {
                 return self.schedule_command(by, command).await;
             }
+            // The hub's pending-asks list and its answers come with P45.3.
+            CommandBody::AnswerAsk { .. } => {
+                return Err(error(
+                    ErrorCode::Unsupported,
+                    "this hub does not answer asks yet".into(),
+                ));
+            }
             CommandBody::GetTrackerIntegration { .. }
             | CommandBody::SetTrackerIntegration { .. }
             | CommandBody::ConnectTracker { .. }
@@ -999,6 +1006,7 @@ fn target(command: &CommandBody) -> Option<&SessionId> {
         | CommandBody::PlaceSession { .. }
         | CommandBody::ListPlacements
         | CommandBody::CancelPlacement { .. }
+        | CommandBody::AnswerAsk { .. }
         | CommandBody::ListProviderLogins
         | CommandBody::StartProviderLogin { .. }
         | CommandBody::CompleteProviderLogin { .. }
