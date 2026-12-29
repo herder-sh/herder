@@ -230,6 +230,8 @@ extension EnvironmentValues {
 
 /// The way into the agent's composer for what is dropped or pasted elsewhere in its chat.
 @MainActor final class ComposerIntake {
+    /// The composer that takes it now; none while it has none, as with no agent running.
+    var composer: UUID?
     var drop: (([NSItemProvider]) -> Bool)?
     #if os(macOS)
     var paste: ((NSPasteboard) -> Bool)?
@@ -262,12 +264,18 @@ struct ImageCatcher: NSViewRepresentable {
 
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
             let keys = event.modifierFlags.intersection([.command, .shift, .option, .control])
-            // A text being written, here or on the page, takes its own.
-            let typing = (window?.firstResponder as? NSText)?.isEditable == true
-            guard keys == .command, event.charactersIgnoringModifiers == "v", !typing, ImageAttachment.available() else {
-                return super.performKeyEquivalent(with: event)
-            }
+            guard keys == .command, event.charactersIgnoringModifiers == "v", pastes(with: window?.firstResponder),
+                  ImageAttachment.available() else { return super.performKeyEquivalent(with: event) }
             return take(.general)
+        }
+
+        /// Whether ⌘V is the chat's while `responder` has the keyboard: when nothing has it, or
+        /// something in the chat that is no text being written. A terminal or a field of the page's
+        /// keeps its own.
+        func pastes(with responder: NSResponder?) -> Bool {
+            guard let view = responder as? NSView else { return responder == nil || responder === window }
+            if (view as? NSText)?.isEditable == true { return false }
+            return bounds.contains(convert(view.convert(NSPoint(x: view.visibleRect.midX, y: view.visibleRect.midY), to: nil), from: nil))
         }
 
         func take(_ board: NSPasteboard) -> Bool { intake.paste?(board) ?? false }

@@ -235,6 +235,7 @@ struct ComposerBox<Footer: View>: View {
         }
         // What is dropped or pasted anywhere in the agent's chat comes here.
         .onAppear {
+            intake?.composer = composerId
             intake?.drop = drop
             #if os(macOS)
             intake?.paste = take
@@ -259,6 +260,14 @@ struct ComposerBox<Footer: View>: View {
             if editing { commands.typing = composerId } else if commands.typing == composerId { commands.typing = nil }
         }
         .onDisappear {
+            // Unless the next one is here already.
+            if let intake, intake.composer == composerId {
+                intake.composer = nil
+                intake.drop = nil
+                #if os(macOS)
+                intake.paste = nil
+                #endif
+            }
             if AppCommands.shared.typing == composerId { AppCommands.shared.typing = nil }
             dictation.cancel()
             AppCommands.shared.dictation(composerId, stop: nil)

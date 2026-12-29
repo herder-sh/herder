@@ -509,7 +509,19 @@ import AppKit
             let kept = drafts.load(PromptDrafts.agentKey)
             return kept?.herderImages == [image] && kept?.text.contains("[Image #1]") == true
         })
-        #expect(find(host)?.registeredDraggedTypes.contains(.png) == true)
+        let catcher = try #require(find(host))
+        #expect(catcher.registeredDraggedTypes.contains(.png))
+
+        // ⌘V is the chat's unless a text is being written, or the page beside it has the keyboard.
+        #expect(catcher.pastes(with: window) && catcher.pastes(with: nil))
+        let text = NSTextView(frame: NSRect(x: 20, y: 20, width: 100, height: 40))
+        host.addSubview(text)
+        #expect(!catcher.pastes(with: text))
+        text.isEditable = false
+        #expect(catcher.pastes(with: text))
+        let beside = NSView(frame: NSRect(x: 2000, y: 20, width: 100, height: 40))
+        host.addSubview(beside)
+        #expect(!catcher.pastes(with: beside))
     }
 
     private func shoot(_ content: some View, width: CGFloat, height: CGFloat, appearance: String, named name: String) async throws {
