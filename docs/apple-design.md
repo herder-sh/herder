@@ -761,13 +761,13 @@ state's words; what is Apple's own:
   mark (22 pt, with a badge only when it needs you or failed), its name, one line of text, and at
   the end the two choices of a simple question, or **Answer** or **Review**, which open the chat. An
   approval has no Allow here. ⌘J, the line and Escape open and close the chat, `AgentPanel`,
-  356 × 580 pt over the list pane, so the open session stays in view.
+  356 × 580 pt at the window's bottom right. Its header moves it (`AgentPlace`, kept on the device).
 - **iPhone:** `AgentPill`, the mark and the text, sits above the tabs as the system's bottom
   accessory. In a session, which has no tabs, the mark is in the navigation bar
   (`AgentBarButton`). Both open the chat as a sheet.
 - **The chat** is the agent's `SessionView` with a header of its own (**Open in full**, **Close**).
-  Over the composer "About: ‹page›" names the page behind it, which a message then says; × takes it
-  off until another page shows. With no agent running it says why and keeps what you write.
+  Its attach menu offers "This page: ‹page›", the page behind it. Added, "About: ‹page›" shows over
+  the composer, for one message; × takes it off. With no agent running it says why and keeps what you write.
 - Screenshots: `agent-line-*.png` (HerderKit's tests, every state in light and dark), and
   `mac-`, `ios-` and `ipad-agent-chat.png` and `-agent-line.png` (`apple/ScreenshotTests`).
 

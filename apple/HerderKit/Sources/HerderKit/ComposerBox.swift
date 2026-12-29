@@ -60,6 +60,7 @@ struct ComposerBox<Footer: View>: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.underAgentPanel) private var underAgentPanel
     @Environment(\.inAgentPanel) private var inAgentPanel
+    @Environment(\.agentPage) private var agentPage
     /// Who this composer is to `AppCommands`, which stops its dictation.
     @State private var composerId = UUID()
     #if os(iOS)
@@ -378,11 +379,23 @@ struct ComposerBox<Footer: View>: View {
     /// files.
     @ViewBuilder private var attachControl: some View {
         #if os(macOS)
-        Button(action: attach) { attachLabel }
-            .buttonStyle(IconButtonStyle())
-            .help("Attach files and images (or paste or drop them)")
-            .accessibilityLabel("Attach")
-            .accessibilityIdentifier("attach")
+        Group {
+            if let page = agentPage?.offered {
+                Menu {
+                    Button(action: attach) { Label("Files and images…", systemImage: "folder") }
+                    addPage(page)
+                } label: {
+                    attachLabel
+                }
+                .menuStyle(.button).menuIndicator(.hidden)
+            } else {
+                Button(action: attach) { attachLabel }
+            }
+        }
+        .buttonStyle(IconButtonStyle())
+        .help("Attach files and images (or paste or drop them)")
+        .accessibilityLabel("Attach")
+        .accessibilityIdentifier("attach")
         #else
         Menu {
             if CameraPicker.available {
@@ -394,6 +407,7 @@ struct ComposerBox<Footer: View>: View {
                 .accessibilityIdentifier("attach-images")
             Button { importing = true } label: { Label("Choose files", systemImage: "folder") }
                 .accessibilityIdentifier("attach-files")
+            if let page = agentPage?.offered { addPage(page) }
         } label: {
             attachLabel
         }
@@ -401,6 +415,12 @@ struct ComposerBox<Footer: View>: View {
         .accessibilityLabel("Attach")
         .accessibilityIdentifier("attach")
         #endif
+    }
+
+    /// Adds the page behind the agent's chat to the next message.
+    private func addPage(_ page: String) -> some View {
+        Button { agentPage?.add(page) } label: { Label(AgentPage.title(page), systemImage: "macwindow") }
+            .accessibilityIdentifier("attach-page")
     }
 
     private var isFocused: Bool { editing }

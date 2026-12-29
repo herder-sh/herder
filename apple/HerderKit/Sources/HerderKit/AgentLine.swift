@@ -144,11 +144,22 @@ struct AgentFollowsAsked: Equatable {
     let running: Bool
 }
 
-/// The herder page behind the agent's chat, which a message to the agent names.
+/// The herder page a message from the agent's chat names: none, unless the person adds the one
+/// behind the chat in its attach menu.
 struct AgentPage {
-    let name: String
-    /// Takes it off until another page shows.
-    let remove: () -> Void
+    /// The page behind the chat; `nil` for one with nothing to name.
+    var behind: String?
+    /// The one the person added, for their next message.
+    var added: String?
+    var add: (String?) -> Void = { _ in }
+
+    /// What the attach menu offers: the page behind, unless the message names it already.
+    var offered: String? { behind == added ? nil : behind }
+
+    /// What the menu's item says; a long name is cut, as a menu is as wide as its items.
+    static func title(_ name: String) -> String {
+        "This page: \(name.count > 40 ? name.prefix(39).trimmingCharacters(in: .whitespaces) + "…" : name)"
+    }
 
     /// `text` as sent to the agent with the page `name` on screen. A command keeps its words alone.
     static func adding(_ name: String?, to text: String) -> String {
@@ -182,17 +193,18 @@ struct AgentPage {
 
 /// The page a message to the agent names, over its composer, with the button that takes it off.
 struct AgentPageLabel: View {
-    let page: AgentPage
+    let name: String
+    let remove: () -> Void
 
     var body: some View {
         HStack(spacing: Space.p4) {
-            Text("About: \(page.name)").lineLimit(1).truncationMode(.middle)
-            Button(action: page.remove) {
+            Text("About: \(name)").lineLimit(1).truncationMode(.middle)
+            Button(action: remove) {
                 Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).hitTarget()
             }
             .buttonStyle(.plain)
-            .help("Don’t tell your agent which page is open")
-            .accessibilityLabel("Take off “\(page.name)”")
+            .help("Don’t tell your agent about this page")
+            .accessibilityLabel("Take off “\(name)”")
         }
         .font(Theme.meta)
         .foregroundStyle(Theme.secondary)
@@ -210,15 +222,15 @@ extension EnvironmentValues {
     @Entry var inAgentPanel = false
     /// Set on the page under the agent's open chat, whose composer has the keys then.
     @Entry var underAgentPanel = false
-    /// The page a message from the agent's chat names; `nil` for none.
+    /// The page a message from the agent's chat can name; `nil` where there is none to add.
     @Entry var agentPage: AgentPage?
 }
 
 /// The agent's chat over the window: whether it is open, and the page behind it.
 struct AgentAccess {
     @Binding var open: Bool
-    /// The page the person took off, until another shows.
-    @Binding var dropped: String?
+    /// The page the person added to their next message; none unless they do.
+    @Binding var added: String?
     /// The page behind the chat; read only where the chat shows, as a session's name comes with
     /// everything else that session streams.
     let page: @MainActor () -> String?
@@ -334,6 +346,9 @@ struct AgentPanel: View {
     var drafts: PromptDrafts = .shared
     /// Whether it is the iPhone's sheet, over everything else.
     var inSheet = false
+    /// Moves the chat over its window by its header: so far, and whether it was let go.
+    var move: ((CGSize, Bool) -> Void)?
+    @GestureState private var moved = CGSize.zero
     /// The page behind, followed apart from this view's body: a session's name changes with
     /// everything that session streams.
     @State private var page: String?
@@ -344,7 +359,18 @@ struct AgentPanel: View {
     var body: some View {
         let agent = fleet.lists.agent
         VStack(spacing: 0) {
-            header(agent)
+            if let move {
+                header(agent)
+                    .contentShape(.rect)
+                    // By the window's own measure: the header moves under the pointer.
+                    .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                        .updating($moved) { drag, moved, _ in moved = drag.translation }
+                        .onEnded { move($0.translation, true) })
+                    // Also back to nothing, when the system ends the drag.
+                    .onChange(of: moved) { _, moved in move(moved, false) }
+            } else {
+                header(agent)
+            }
             Rectangle().fill(Theme.accent.opacity(0.4)).frame(height: 1)
             if let agent {
                 SessionView(fleet: fleet, key: agent.key, drafts: drafts, open: show)
@@ -353,9 +379,7 @@ struct AgentPanel: View {
                         access.open = false
                         access.openPage(page)
                     }))
-                    .environment(\.agentPage, page.flatMap { name in
-                        name == access.dropped ? nil : AgentPage(name: name) { access.dropped = name }
-                    })
+                    .environment(\.agentPage, AgentPage(behind: page, added: access.added) { access.added = $0 })
             } else {
                 AgentAway(fleet: fleet, drafts: drafts)
             }
@@ -409,6 +433,27 @@ struct AgentPanel: View {
     private func show(_ key: SessionKey) {
         access.open = false
         AppCommands.shared.send(.openSession(key))
+    }
+}
+
+/// Where the agent's chat floats over a window: at its bottom right, or where the person moved it,
+/// kept as its distance from there, and always whole inside the window.
+struct AgentPlace: Equatable {
+    var right = 0.0
+    var bottom = 0.0
+
+    static let rightKey = "agentChatRight", bottomKey = "agentChatBottom"
+
+    static func size(in window: CGSize) -> CGSize {
+        CGSize(width: max(0, min(AgentPanel.size.width, window.width - 2 * Space.p12)),
+               height: max(0, min(AgentPanel.size.height, window.height - 2 * Space.p12)))
+    }
+
+    /// This place, `moved` so far, as a window of this size has it.
+    func shown(in window: CGSize, moved: CGSize = .zero) -> AgentPlace {
+        let size = Self.size(in: window)
+        return AgentPlace(right: min(max(right - moved.width, 0), max(0, window.width - size.width - 2 * Space.p12)),
+                          bottom: min(max(bottom - moved.height, 0), max(0, window.height - size.height - 2 * Space.p12)))
     }
 }
 

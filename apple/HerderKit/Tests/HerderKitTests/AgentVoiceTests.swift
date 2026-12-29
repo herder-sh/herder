@@ -58,7 +58,6 @@ import KeyboardShortcuts
         voice.fleet = fleet
         voice.drafts = drafts
         voice.microphone = AgentVoice.Microphone(status: { access }, ask: {})
-        voice.inFront = { false }
         voice.stopComposer = { false }
         voice.changed = { [weak self] in self?.states.append($0) }
         voice.post = { [weak self] _, command, _ in
@@ -293,8 +292,6 @@ extension DictationTests {
         @Test func aSpokenAnswerSettlesTheQuestion() async throws {
             for (words, answer) in [("publish.", Answer.choice(index: 0)), ("Not before Friday", .text(text: "Not before Friday"))] {
                 let talk = Talk(words, fleet: try AgentSample.fleet(AgentSample.waits([AgentSample.question()])))
-                talk.voice.inFront = { true }
-                talk.voice.pageBehind = "Skills"
                 await talk.hold()
                 #expect(talk.voice.question?.text == "Publish the release notes now?")
                 #expect(await eventually { !talk.sent.isEmpty })
@@ -766,24 +763,6 @@ extension DictationTests {
             #expect(await eventually { talk.prompts == ["Hello."] })
         }
 
-        /// The words name herder's page only while herder is in front, and until it is taken off.
-        @Test func thePageGoesWithTheWordsOnlyInHerder() async throws {
-            let talk = Talk("What is this?", fleet: try AgentSample.fleet())
-            talk.voice.pageBehind = "Skills"
-            await talk.hold()
-            #expect(await eventually { talk.sent.count == 1 })
-            talk.voice.inFront = { true }
-            await talk.hold()
-            #expect(await eventually { talk.sent.count == 2 })
-            talk.voice.press()
-            #expect(talk.voice.page == "Skills")
-            talk.voice.dropPage()
-            try await Task.sleep(for: AgentVoice.tap + .milliseconds(100))
-            talk.voice.release()
-            #expect(await eventually { talk.sent.count == 3 })
-            #expect(talk.prompts == ["What is this?", "What is this?\n\n(On screen in herder: Skills)", "What is this?"])
-        }
-
         /// Whether to open at login is asked after words sent with the key, not from the line's
         /// microphone.
         @Test func openingAtLoginIsAskedAfterTheKeySent() async throws {
@@ -912,7 +891,7 @@ extension DictationTests {
     func drawsEveryState(appearance: String) async throws {
         let answer = "The sign-in fix is merged, and the release notes are ready.\n\nShall I publish them?"
         let sheets: [(String, [AgentVoice])] = [
-            ("talking", [voice(.listening), voice(.listening, page: "Add a dark theme", tapped: true), voice(.listening, question: true),
+            ("talking", [voice(.listening), voice(.listening, tapped: true), voice(.listening, question: true),
                          voice(.finishing), voice(.sent(answered: false), undo: true), voice(.sent(answered: true), undo: true),
                          voice(.answer(answer))]),
             ("ends", [voice(.takenBack), voice(.cancelled), voice(.silent), voice(.askLogin), voice(.problem(.away)),
@@ -941,11 +920,11 @@ extension DictationTests {
         }
     }
 
-    private func voice(_ state: AgentVoice.State, question: Bool = false, page: String? = nil, tapped: Bool = false,
+    private func voice(_ state: AgentVoice.State, question: Bool = false, tapped: Bool = false,
                        undo: Bool = false, images: [Herder.Image] = [], refused: String? = nil) -> AgentVoice {
         let voice = AgentVoice()
         let asked = AgentVoice.Question(id: "q", text: "Publish the release notes now?", choices: ["Publish", "Wait"])
-        voice.setForTesting(state, question: question ? asked : nil, page: page, tapped: tapped, undo: undo, images: images, refused: refused)
+        voice.setForTesting(state, question: question ? asked : nil, tapped: tapped, undo: undo, images: images, refused: refused)
         return voice
     }
 

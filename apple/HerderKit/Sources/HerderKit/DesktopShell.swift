@@ -30,12 +30,16 @@ struct DesktopShell: View {
     @State private var searching = false
     /// The open draft's prompt as typed, for its card.
     @State private var typed = TypedPrompt()
+    /// Where the person moved the agent's chat, and how far they have it now.
+    @AppStorage(AgentPlace.rightKey) private var agentRight = 0.0
+    @AppStorage(AgentPlace.bottomKey) private var agentBottom = 0.0
+    @State private var agentMoved = CGSize.zero
 
     var body: some View {
         VStack(spacing: 0) {
             panes
                 .environment(\.underAgentPanel, showsAgentChat)
-                .overlay(alignment: .bottomLeading) { agentChat }
+                .overlay { agentChat }
             if agent != nil {
                 AgentLineBar(fleet: fleet, toggle: { perform(.agentChat) }, open: {
                     if agent?.open == false { perform(.agentChat) }
@@ -48,17 +52,29 @@ struct DesktopShell: View {
         #endif
     }
 
-    /// The agent's chat, risen from the line over the list, so the open session stays readable;
-    /// no taller than the window.
+    /// The agent's chat, at the window's bottom right until the person moves it by its header; no
+    /// larger than the window.
     @ViewBuilder private var agentChat: some View {
         if let agent = openedAgent, showsAgentChat {
-            AgentPanel(fleet: fleet, access: agent, drafts: drafts)
+            GeometryReader { window in
+                let size = AgentPlace.size(in: window.size)
+                let kept = AgentPlace(right: agentRight, bottom: agentBottom)
+                let place = kept.shown(in: window.size).shown(in: window.size, moved: agentMoved)
+                AgentPanel(fleet: fleet, access: agent, drafts: drafts, move: { moved, ended in
+                    agentMoved = ended ? .zero : moved
+                    guard ended else { return }
+                    // From where it showed: a smaller window may have it elsewhere than it was kept.
+                    let place = kept.shown(in: window.size).shown(in: window.size, moved: moved)
+                    (agentRight, agentBottom) = (place.right, place.bottom)
+                })
                 .clipShape(.rect(cornerRadius: Radius.xl))
                 .overlay(RoundedRectangle(cornerRadius: Radius.xl).strokeBorder(Theme.strokeStrong))
                 .floating()
-                .frame(maxWidth: AgentPanel.size.width, maxHeight: AgentPanel.size.height)
-                .padding(.leading, (sidebarCollapsed ? 76 : 220) + 1 + Space.p12)
-                .padding([.top, .trailing, .bottom], Space.p12)
+                .frame(width: size.width, height: size.height)
+                .padding(.trailing, place.right + Space.p12)
+                .padding(.bottom, place.bottom + Space.p12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            }
         }
     }
 

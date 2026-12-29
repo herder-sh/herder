@@ -273,6 +273,35 @@ import AppKit
         #expect(AgentPage.adding("Skills", to: "") == "(On screen in herder: Skills)")
     }
 
+    /// No message names a page unless the person adds it; the attach menu offers the one behind the
+    /// chat, by a name that fits.
+    @Test func aPageIsNamedOnlyOnceItIsAdded() {
+        #expect(AgentPage(behind: "Skills").added == nil)
+        #expect(AgentPage(behind: "Skills").offered == "Skills")
+        #expect(AgentPage(behind: "Skills", added: "Skills").offered == nil)
+        #expect(AgentPage(behind: "Hub", added: "Skills").offered == "Hub")
+        #expect(AgentPage(behind: nil).offered == nil)
+        #expect(AgentPage.title("Skills") == "This page: Skills")
+        #expect(AgentPage.title("Compare the battery replacement and bracelet links") == "This page: Compare the battery replacement and bra…")
+    }
+
+    /// The chat opens at the window's bottom right, stays where it is moved to, and is whole in a
+    /// window that got smaller, without forgetting where it was.
+    @Test func theChatStaysWhereItIsMoved() {
+        let window = CGSize(width: 1240, height: 724)
+        #expect(AgentPlace.size(in: window) == AgentPanel.size)
+        #expect(AgentPlace().shown(in: window) == AgentPlace())
+        let moved = AgentPlace().shown(in: window, moved: CGSize(width: -300, height: -50))
+        #expect(moved == AgentPlace(right: 300, bottom: 50))
+        // No further than the window's edges.
+        #expect(moved.shown(in: window, moved: CGSize(width: 900, height: 900)) == AgentPlace())
+        #expect(moved.shown(in: window, moved: CGSize(width: -2000, height: -2000)) == AgentPlace(right: 860, bottom: 120))
+        let small = CGSize(width: 500, height: 400)
+        #expect(AgentPlace.size(in: small) == CGSize(width: 356, height: 376))
+        #expect(moved.shown(in: small) == AgentPlace(right: 120, bottom: 0))
+        #expect(moved.shown(in: window) == moved)
+    }
+
     /// The page on top, else the open session, else the section; the lists of everything and the
     /// agent's own session name nothing.
     @Test func thePageOnScreenHasOneName() throws {
@@ -385,8 +414,8 @@ import AppKit
         }
     }
 
-    private static func access(open: Bool = false, page: String? = nil) -> AgentAccess {
-        AgentAccess(open: .constant(open), dropped: .constant(nil)) { page }
+    private static func access(open: Bool = false, page: String? = nil, added: String? = nil) -> AgentAccess {
+        AgentAccess(open: .constant(open), added: .constant(added)) { page }
     }
 
     /// Every state one under the other: the wide line, then the iPhone's.
@@ -405,12 +434,16 @@ import AppKit
         try await shoot(narrow.padding(Space.p12), width: 393, height: 690, appearance: appearance, named: "states-iphone")
     }
 
-    /// The window with the line at its foot, then with the chat open over the list.
-    @Test(arguments: ["closed", "question", "waiting"], ["dark", "light"])
+    /// The window with the line at its foot, then with the chat open at its right, and moved.
+    @Test(arguments: ["closed", "question", "waiting", "ready", "moved"], ["dark", "light"])
     func drawsTheWindow(what: String, appearance: String) async throws {
+        let place = AgentPlace(right: what == "moved" ? 420 : 0, bottom: what == "moved" ? 60 : 0)
+        UserDefaults.standard.set(place.right, forKey: AgentPlace.rightKey)
+        UserDefaults.standard.set(place.bottom, forKey: AgentPlace.bottomKey)
+        defer { for key in [AgentPlace.rightKey, AgentPlace.bottomKey] { UserDefaults.standard.removeObject(forKey: key) } }
         UserDefaults.standard.set(false, forKey: "sidebarCollapsed")
         defer { UserDefaults.standard.removeObject(forKey: "sidebarCollapsed") }
-        let fleet = try Self.fleet(what == "closed" ? "news" : what)
+        let fleet = try Self.fleet(what == "closed" ? "news" : what == "moved" ? "ready" : what)
         // The microphone is on the line of the fleet that is talked to.
         AgentVoice.shared.fleet = fleet
         defer { AgentVoice.shared.fleet = nil }
@@ -423,9 +456,11 @@ import AppKit
     }
 
     /// The chat alone, as the iPhone's sheet has it: at rest over a page, and with an approval.
-    @Test(arguments: ["ready", "approval", "waiting"], ["dark", "light"])
+    @Test(arguments: ["ready", "added", "approval", "waiting"], ["dark", "light"])
     func drawsTheChat(what: String, appearance: String) async throws {
-        let panel = AgentPanel(fleet: try Self.fleet(what), access: Self.access(open: true, page: "Add a dark theme"),
+        let page = "Add a dark theme"
+        let panel = AgentPanel(fleet: try Self.fleet(what == "added" ? "ready" : what),
+                               access: Self.access(open: true, page: page, added: what == "added" ? page : nil),
                                drafts: PromptDrafts(directory: temporaryProfile()))
         try await shoot(panel, width: 393, height: 760, appearance: appearance, named: "chat-\(what)")
     }

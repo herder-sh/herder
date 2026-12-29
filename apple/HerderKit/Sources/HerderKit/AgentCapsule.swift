@@ -83,9 +83,6 @@ struct AgentCapsule: View {
             AgentWaveform(levels: voice.dictation.waveform)
         }
         pictures
-        if let page = voice.page {
-            AgentPageLabel(page: AgentPage(name: page) { voice.dropPage() })
-        }
         if inApp {
             buttons {
                 Button("Cancel") { voice.cancel() }.buttonStyle(.secondary)

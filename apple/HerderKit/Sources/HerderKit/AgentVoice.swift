@@ -60,7 +60,6 @@ final class AgentVoice {
         let words: String
         var images: [Herder.Image] = []
         let question: Question?
-        let page: String?
     }
 
     /// A key held for less is a tap, which leaves herder listening until the next.
@@ -87,8 +86,6 @@ final class AgentVoice {
     private(set) var tapped = false
     /// The question on show as the person speaks.
     private(set) var question: Question?
-    /// The herder page the words name, which the person can take off.
-    private(set) var page: String?
     /// The images that go with the words, in the order they were added.
     private(set) var images: [Herder.Image] = []
     /// Why the last one added cannot go.
@@ -100,16 +97,6 @@ final class AgentVoice {
     @ObservationIgnored var fleet: Fleet?
     @ObservationIgnored var drafts = PromptDrafts.shared
     @ObservationIgnored var microphone = Microphone()
-    /// The page of herder's window, by name.
-    @ObservationIgnored var pageBehind: String?
-    /// Whether herder is the app in front, whose page the words then name.
-    @ObservationIgnored var inFront: @MainActor () -> Bool = {
-        #if os(macOS)
-        NSApp.isActive
-        #else
-        true
-        #endif
-    }
     /// Stops the dictation of the composer that dictates; whether one did.
     @ObservationIgnored var stopComposer: @MainActor () -> Bool = { AppCommands.shared.stopDictating() }
     /// Whether to ask about opening at login; it is asked once.
@@ -253,7 +240,6 @@ final class AgentVoice {
         default: return show(.problem(.microphoneRefused))
         }
         question = outside ? nil : Self.question(of: fleet)
-        page = !outside && inFront() ? pageBehind : nil
         images = []
         refused = nil
         reading = 0
@@ -320,8 +306,6 @@ final class AgentVoice {
             try? await Task.sleep(for: .milliseconds(50))
         }
     }
-
-    func dropPage() { page = nil }
 
     /// Listening goes on once the key comes up, as after a tap: the person picks an image.
     func goOn() {
@@ -395,7 +379,7 @@ final class AgentVoice {
         case .silence, nil:
             // Images go without a word too.
             if !heard.isEmpty || words.isEmpty && !images.isEmpty, finished {
-                let said = Said(words: heard, images: images, question: question, page: page)
+                let said = Said(words: heard, images: images, question: question)
                 images = []
                 send(said, now: left == .sending)
             } else if words.isEmpty, images.isEmpty {
@@ -495,7 +479,7 @@ final class AgentVoice {
                     // Answered meanwhile: on to the message.
                 }
             }
-            let text = outside ? Self.spokenOutside(said.words) : AgentPage.adding(said.page, to: Self.text(of: said))
+            let text = outside ? Self.spokenOutside(said.words) : Self.text(of: said)
             try await post(fleet, .sendPrompt(sessionId: agent.sessionId, text: text, images: said.images, files: []), agent)
             // From outside herder nothing shows of the chat.
             if !outside { follow(agent, after: before) }
@@ -726,14 +710,13 @@ final class AgentVoice {
     }
 
     /// Shows `state` as it is, for a screenshot.
-    func setForTesting(_ state: State, question: Question? = nil, page: String? = nil, tapped: Bool = false, undo: Bool = false,
+    func setForTesting(_ state: State, question: Question? = nil, tapped: Bool = false, undo: Bool = false,
                        images: [Herder.Image] = [], refused: String? = nil) {
         self.images = images
         self.refused = refused
         self.question = question
-        self.page = page
         self.tapped = tapped
-        if undo { waiting = Said(words: "", question: nil, page: nil) }
+        if undo { waiting = Said(words: "", question: nil) }
         self.state = state
     }
 }

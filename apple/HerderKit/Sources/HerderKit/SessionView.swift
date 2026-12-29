@@ -1346,7 +1346,9 @@ private struct Composer: View {
                 QueueTray(fleet: fleet, key: key, queue: queue, running: model.turn != nil)
             }
             // Not with a question pending: what is typed is its answer.
-            if let agentPage, model.questions.isEmpty { AgentPageLabel(page: agentPage) }
+            if model.questions.isEmpty, let page = agentPage, let added = page.added {
+                AgentPageLabel(name: added) { page.add(nil) }
+            }
             ComposerBox(
                 text: $text,
                 images: $images,
@@ -1390,6 +1392,8 @@ private struct Composer: View {
                 Text(refusal).font(Theme.meta).foregroundStyle(Theme.failure).padding(.horizontal, Space.p16)
             }
         }
+        // An answer names no page, so its attach menu offers none.
+        .environment(\.agentPage, model.questions.isEmpty ? agentPage : nil)
         .onAppear {
             if let content = drafts.load(kept) {
                 show(content)
@@ -1456,7 +1460,12 @@ private struct Composer: View {
         var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let (images, files) = (images, files)
         guard !text.isEmpty || !images.isEmpty || !files.isEmpty else { return }
-        if model.questions.isEmpty { text = AgentPage.adding(agentPage?.name, to: text) }
+        if model.questions.isEmpty, let agentPage {
+            let told = AgentPage.adding(agentPage.added, to: text)
+            // For one message: the next names a page only if the person adds it again.
+            if told != text { agentPage.add(nil) }
+            text = told
+        }
         let prompt = text
         self.text = ""
         self.images = []
