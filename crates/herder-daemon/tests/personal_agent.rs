@@ -4074,3 +4074,98 @@ async fn a_separate_session_checks_a_task_and_its_person_sends_one_back() {
         .await;
     assert!(again.is_err(), "{again:?}");
 }
+
+/// The permission mode `session` was created in.
+async fn mode_of(daemon: &Daemon, session: &SessionId) -> PermissionMode {
+    daemon
+        .until(session, |event| match &event.body {
+            EventBody::SessionCreated {
+                permission_mode, ..
+            } => Some(*permission_mode),
+            _ => None,
+        })
+        .await
+}
+
+/// `session`'s tools, its CLI initialized.
+async fn tools_of(daemon: &Daemon, session: &SessionId) -> Client {
+    let mut tools = daemon.connect(session);
+    tools
+        .request("initialize", json!({ "protocolVersion": "2025-06-18" }))
+        .await;
+    tools
+}
+
+/// The work an owner's agent runs starts in its authority, full access, though the project's
+/// default is ask, and so do the children of that work; a member's agent's work starts in the
+/// project's default (`docs/specs/asks.md`, P45.2).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_owners_agent_runs_its_work_in_full_access_and_a_members_in_the_projects_default() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hub = Hub::start(&tmp.path().join("hub"), &["bob"]).await;
+    let (alice, bob) = (hub.person("alice"), hub.person("bob"));
+    let daemon = Daemon::start(
+        &tmp.path().join("linux"),
+        "linux",
+        &["bob"],
+        hub.host_config("linux"),
+    )
+    .await;
+    let mut projects = daemon.sessions.project_list();
+    projects[0].default_permission_mode = Some(PermissionMode::Ask);
+    daemon.sessions.set_projects(&projects).await;
+    hub.agents(true).await;
+
+    // alice owns the machine: her agent's session and helper start in full access.
+    let agent = daemon.agent(&alice).await;
+    let mut tools = tools_of(&daemon, &agent).await;
+    let started = tools
+        .ok(
+            "start_session",
+            json!({ "project_id": project(), "goal": "Encode", "prompt": "Encode it." }),
+        )
+        .await;
+    let big = SessionId::new(started["session_id"].as_str().unwrap());
+    assert_eq!(mode_of(&daemon, &big).await, PermissionMode::FullAccess);
+    let helper = tools
+        .ok(
+            "spawn",
+            json!({ "task": "Fix", "prompt": "Fix it.", "project_id": project() }),
+        )
+        .await;
+    let helper = SessionId::new(helper["child"].as_str().unwrap());
+    assert_eq!(mode_of(&daemon, &helper).await, PermissionMode::FullAccess);
+
+    // A child of that session defaults to its primary's mode.
+    daemon
+        .until(&big, |event| {
+            matches!(event.body, EventBody::TurnCompleted { .. }).then_some(())
+        })
+        .await;
+    let mut big_tools = tools_of(&daemon, &big).await;
+    let child = big_tools
+        .ok("spawn", json!({ "task": "Part", "prompt": "Do a part." }))
+        .await;
+    let child = SessionId::new(child["child"].as_str().unwrap());
+    assert_eq!(mode_of(&daemon, &child).await, PermissionMode::FullAccess);
+
+    // bob is a member: his agent's work keeps the project's default.
+    let agent = daemon.agent(&bob).await;
+    let mut tools = tools_of(&daemon, &agent).await;
+    let started = tools
+        .ok(
+            "start_session",
+            json!({ "project_id": project(), "goal": "Encode", "prompt": "Encode it." }),
+        )
+        .await;
+    let session = SessionId::new(started["session_id"].as_str().unwrap());
+    assert_eq!(mode_of(&daemon, &session).await, PermissionMode::Ask);
+    let helper = tools
+        .ok(
+            "spawn",
+            json!({ "task": "Fix", "prompt": "Fix it.", "project_id": project() }),
+        )
+        .await;
+    let helper = SessionId::new(helper["child"].as_str().unwrap());
+    assert_eq!(mode_of(&daemon, &helper).await, PermissionMode::Ask);
+}

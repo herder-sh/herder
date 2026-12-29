@@ -621,12 +621,11 @@ impl SessionManager {
         };
         let authority = self.authority(&primary);
         let default_mode = match &project {
-            Some((_, project)) => cap_permission(
+            Some((_, project)) => self.agent_default(
+                &primary,
                 project
                     .as_ref()
-                    .and_then(|project| project.default_permission_mode)
-                    .unwrap_or(PermissionMode::Ask),
-                authority,
+                    .and_then(|project| project.default_permission_mode),
             ),
             None => primary.permission_mode,
         };
