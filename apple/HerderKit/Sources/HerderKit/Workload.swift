@@ -206,8 +206,10 @@ struct WorkloadSection: View {
                 if let gauge {
                     UsageBar(percent: gauge).frame(width: 64).accessibilityHidden(true)
                 }
+                // A figure reads whole: the label beside it gives way first.
                 Text(value).font(Theme.body.monospacedDigit()).foregroundStyle(Theme.secondary)
-                    .multilineTextAlignment(.trailing)
+                    .lineLimit(1)
+                    .fixedSize()
                     .textSelection(.enabled)
             }
         }

@@ -640,6 +640,7 @@ final class ShownLists {
     private(set) var bots: [BotGroup] = []
     private(set) var waiting: Set<SessionKey> = []
     private(set) var machines: [MachineSummary] = []
+    private(set) var working: [HostId: [WorkingSession]] = [:]
     private(set) var children: [SessionKey: [SessionKey]] = [:]
     private(set) var usedModels: [HostId: [Provider: [String]]] = [:]
     private(set) var agent: SessionSummary?
@@ -654,6 +655,7 @@ final class ShownLists {
         lists.bots = bots
         lists.waiting = waiting
         lists.machines = machines
+        lists.working = working
         lists.children = children
         lists.usedModels = usedModels
         lists.agent = agent
@@ -693,6 +695,7 @@ final class ShownLists {
         if lists.bots != bots { bots = lists.bots }
         if lists.waiting != waiting { waiting = lists.waiting }
         if lists.machines != machines { machines = lists.machines }
+        if lists.working != working { working = lists.working }
         if lists.children != children { children = lists.children }
         if lists.usedModels != usedModels { usedModels = lists.usedModels }
         if lists.agent != agent { agent = lists.agent }
