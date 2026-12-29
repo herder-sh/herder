@@ -1,8 +1,7 @@
 //! A machine's page under its card, section by section as the Mac's: Workload, Agents working,
-//! MCP servers, Capacity,
-//! Backup, Hub work, Secrets, Public addresses, Connection and herder. Each section is drawn into its
-//! own slot and drawn again only when what it shows changed, so a field being typed in keeps
-//! its text while round trips come in.
+//! MCP servers, Capacity, Backup, Hub work, Secrets, Public addresses, Connection and herder.
+//! Each section is drawn into its own slot and drawn again only when what it shows changed, so
+//! a field being typed in keeps its text while round trips come in.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
