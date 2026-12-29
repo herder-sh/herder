@@ -144,11 +144,22 @@ struct AgentFollowsAsked: Equatable {
     let running: Bool
 }
 
-/// The herder page behind the agent's chat, which a message to the agent names.
+/// The herder page a message from the agent's chat names: none, unless the person adds the one
+/// behind the chat in its attach menu.
 struct AgentPage {
-    let name: String
-    /// Takes it off until another page shows.
-    let remove: () -> Void
+    /// The page behind the chat; `nil` for one with nothing to name.
+    var behind: String?
+    /// The one the person added, for their next message.
+    var added: String?
+    var add: (String?) -> Void = { _ in }
+
+    /// What the attach menu offers: the page behind, unless the message names it already.
+    var offered: String? { behind == added ? nil : behind }
+
+    /// What the menu's item says; a long name is cut, as a menu is as wide as its items.
+    static func title(_ name: String) -> String {
+        "This page: \(name.count > 40 ? name.prefix(39).trimmingCharacters(in: .whitespaces) + "…" : name)"
+    }
 
     /// `text` as sent to the agent with the page `name` on screen. A command keeps its words alone.
     static func adding(_ name: String?, to text: String) -> String {
@@ -182,17 +193,18 @@ struct AgentPage {
 
 /// The page a message to the agent names, over its composer, with the button that takes it off.
 struct AgentPageLabel: View {
-    let page: AgentPage
+    let name: String
+    let remove: () -> Void
 
     var body: some View {
         HStack(spacing: Space.p4) {
-            Text("About: \(page.name)").lineLimit(1).truncationMode(.middle)
-            Button(action: page.remove) {
+            Text("About: \(name)").lineLimit(1).truncationMode(.middle)
+            Button(action: remove) {
                 Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).hitTarget()
             }
             .buttonStyle(.plain)
-            .help("Don’t tell your agent which page is open")
-            .accessibilityLabel("Take off “\(page.name)”")
+            .help("Don’t tell your agent about this page")
+            .accessibilityLabel("Take off “\(name)”")
         }
         .font(Theme.meta)
         .foregroundStyle(Theme.secondary)
@@ -210,15 +222,74 @@ extension EnvironmentValues {
     @Entry var inAgentPanel = false
     /// Set on the page under the agent's open chat, whose composer has the keys then.
     @Entry var underAgentPanel = false
-    /// The page a message from the agent's chat names; `nil` for none.
+    /// The page a message from the agent's chat can name; `nil` where there is none to add.
     @Entry var agentPage: AgentPage?
+    /// Takes images and files for the composer from all of the agent's chat, not its box alone.
+    @Entry var composerIntake: ComposerIntake?
 }
+
+/// The way into the agent's composer for what is dropped or pasted elsewhere in its chat.
+@MainActor final class ComposerIntake {
+    /// The composer that takes it now; none while it has none, as with no agent running.
+    var composer: UUID?
+    var drop: (([NSItemProvider]) -> Bool)?
+    #if os(macOS)
+    var paste: ((NSPasteboard) -> Bool)?
+    #endif
+}
+
+#if os(macOS)
+/// Behind the agent's chat: ⌘V with an image attaches it also after a click in the transcript,
+/// which takes the keyboard from the composer; and a drop on the chat stays out of the page's own
+/// composer, which may be under it.
+struct ImageCatcher: NSViewRepresentable {
+    let intake: ComposerIntake
+
+    func makeNSView(context: Context) -> Catcher { Catcher(intake) }
+    func updateNSView(_ view: Catcher, context: Context) {}
+
+    final class Catcher: NSView {
+        private let intake: ComposerIntake
+
+        init(_ intake: ComposerIntake) {
+            self.intake = intake
+            super.init(frame: .zero)
+            registerForDraggedTypes([.fileURL, .png, .tiff])
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { .copy }
+        override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { take(sender.draggingPasteboard) }
+
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            let keys = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            guard keys == .command, event.charactersIgnoringModifiers == "v", pastes(with: window?.firstResponder),
+                  ImageAttachment.available() else { return super.performKeyEquivalent(with: event) }
+            return take(.general)
+        }
+
+        /// Whether ⌘V is the chat's while `responder` has the keyboard: when nothing has it, or
+        /// something in the chat that is no text being written. A terminal or a field of the page's
+        /// keeps its own.
+        func pastes(with responder: NSResponder?) -> Bool {
+            guard let view = responder as? NSView else { return responder == nil || responder === window }
+            if (view as? NSText)?.isEditable == true { return false }
+            let shown = view.visibleRect
+            guard !shown.isEmpty else { return false }
+            return bounds.contains(convert(view.convert(NSPoint(x: shown.midX, y: shown.midY), to: nil), from: nil))
+        }
+
+        func take(_ board: NSPasteboard) -> Bool { intake.paste?(board) ?? false }
+    }
+}
+#endif
 
 /// The agent's chat over the window: whether it is open, and the page behind it.
 struct AgentAccess {
     @Binding var open: Bool
-    /// The page the person took off, until another shows.
-    @Binding var dropped: String?
+    /// The page the person added to their next message; none unless they do.
+    @Binding var added: String?
     /// The page behind the chat; read only where the chat shows, as a session's name comes with
     /// everything else that session streams.
     let page: @MainActor () -> String?
@@ -334,17 +405,32 @@ struct AgentPanel: View {
     var drafts: PromptDrafts = .shared
     /// Whether it is the iPhone's sheet, over everything else.
     var inSheet = false
+    /// Moves the chat over its window by its header: so far, and whether it was let go.
+    var move: ((CGSize, Bool) -> Void)?
+    @GestureState private var moved = CGSize.zero
+    @State private var intake = ComposerIntake()
     /// The page behind, followed apart from this view's body: a session's name changes with
     /// everything that session streams.
     @State private var page: String?
 
     /// The size over a window; a smaller window makes it smaller.
-    static let size = CGSize(width: 356, height: 580)
+    nonisolated static let size = CGSize(width: 356, height: 580)
 
     var body: some View {
         let agent = fleet.lists.agent
         VStack(spacing: 0) {
-            header(agent)
+            if let move {
+                header(agent)
+                    .contentShape(.rect)
+                    // By the window's own measure: the header moves under the pointer.
+                    .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .global)
+                        .updating($moved) { drag, moved, _ in moved = drag.translation }
+                        .onEnded { move($0.translation, true) })
+                    // Also back to nothing, when the system ends the drag.
+                    .onChange(of: moved) { _, moved in move(moved, false) }
+            } else {
+                header(agent)
+            }
             Rectangle().fill(Theme.accent.opacity(0.4)).frame(height: 1)
             if let agent {
                 SessionView(fleet: fleet, key: agent.key, drafts: drafts, open: show)
@@ -353,14 +439,17 @@ struct AgentPanel: View {
                         access.open = false
                         access.openPage(page)
                     }))
-                    .environment(\.agentPage, page.flatMap { name in
-                        name == access.dropped ? nil : AgentPage(name: name) { access.dropped = name }
-                    })
+                    .environment(\.agentPage, AgentPage(behind: page, added: access.added) { access.added = $0 })
             } else {
                 AgentAway(fleet: fleet, drafts: drafts)
             }
         }
+        #if os(macOS)
+        .background { ImageCatcher(intake: intake) }
+        #endif
         .background(.ground)
+        .environment(\.composerIntake, intake)
+        .onDrop(of: [.fileURL, .image], isTargeted: nil) { intake.drop?($0) ?? false }
         .onChange(observing: access.page, initial: true) { _, shown in page = shown }
         #if os(iOS)
         // Over the composer, which the words go to when they cannot be sent. Where the chat floats
@@ -412,6 +501,34 @@ struct AgentPanel: View {
     }
 }
 
+/// Where the agent's chat floats over a window: at its bottom right, or where the person moved it,
+/// kept as its distance from there, and always whole inside the window.
+struct AgentPlace: Equatable {
+    var right = 0.0
+    var bottom = 0.0
+
+    static let rightKey = "agentChatRight", bottomKey = "agentChatBottom"
+    /// Kept free above it: on the Mac the title bar, which the page runs under and where a drag of
+    /// the chat's header would move the window.
+    #if os(macOS)
+    static let top: CGFloat = 40
+    #else
+    static let top = Space.p12
+    #endif
+
+    static func size(in window: CGSize) -> CGSize {
+        CGSize(width: max(0, min(AgentPanel.size.width, window.width - 2 * Space.p12)),
+               height: max(0, min(AgentPanel.size.height, window.height - Space.p12 - Self.top)))
+    }
+
+    /// This place, `moved` so far, as a window of this size has it.
+    func shown(in window: CGSize, moved: CGSize = .zero) -> AgentPlace {
+        let size = Self.size(in: window)
+        return AgentPlace(right: min(max(right - moved.width, 0), max(0, window.width - size.width - 2 * Space.p12)),
+                          bottom: min(max(bottom - moved.height, 0), max(0, window.height - size.height - Space.p12 - Self.top)))
+    }
+}
+
 /// The agent's chat while none runs: why, and a box whose words are in the agent's composer once
 /// one does.
 private struct AgentAway: View {
@@ -447,7 +564,7 @@ private struct AgentAway: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             if let content = drafts.load(PromptDrafts.agentKey) { kept = content }
-            drafts.composer(id, of: PromptDrafts.agentKey) { kept.text = PromptDrafts.putting($0, to: kept.text, instead: $1) }
+            drafts.composer(id, of: PromptDrafts.agentKey) { kept.add($0, instead: $1, images: $2) }
         }
         .onDisappear { drafts.composer(id, of: PromptDrafts.agentKey, add: nil) }
         // At once: the agent's own composer reads it as soon as one runs.

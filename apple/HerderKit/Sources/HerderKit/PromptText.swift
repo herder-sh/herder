@@ -23,6 +23,11 @@ enum PromptText {
 
     static func marker(_ kind: Kind, _ number: Int) -> String { "[\(kind.word) #\(number)]" }
 
+    /// `words` with a marker at the end for each of `count` images, which follow `before` others.
+    static func marking(_ words: String, images count: Int, after before: Int = 0) -> String {
+        ([words].filter { !$0.isEmpty } + (0..<count).map { marker(.image, before + $0 + 1) }).joined(separator: " ")
+    }
+
     /// The text's markers, in order, with where they are: each image and paste, and each
     /// mention of one of `skills`, a `$name` that starts a word and ends one.
     static func tokens(in text: String, skills: Set<String> = []) -> [(range: Range<String.Index>, token: Token)] {

@@ -221,6 +221,9 @@ struct DictationTests {
         let task = try #require(dictation.start { _ in Issue.record("Applied a silent transcript") })
         await task.value
         #expect(dictation.error == "No speech heard. Try a slightly longer phrase.")
+        #expect(dictation.failure == .silence)
+        dictation.forgetSilence()
+        #expect(dictation.error == nil && dictation.failure == nil)
         #expect(!dictation.listening)
     }
 
@@ -423,6 +426,20 @@ struct DictationTests {
         await task.value
         #expect(dictation.error?.contains("No speech heard") == true)
         #expect(!dictation.canRetry)
+    }
+
+    /// Hearing nothing is no error: it is said quietly, and forgotten. Red is for what the person
+    /// has to allow.
+    @Test func hearingNothingIsSaidQuietly() async throws {
+        let quiet = DictationNotice(failure: .silence, error: "No speech heard.", key: "⌃⇧⌘ Space")
+        #expect(quiet.text == "Didn’t catch that. Hold ⌃⇧⌘ Space to try again.")
+        #expect(quiet.color == Theme.tertiary)
+        #expect(DictationNotice(failure: .silence, error: "No speech heard.").text == "Didn’t catch that. Try again.")
+        #expect(DictationNotice(failure: .access, error: "Allow it.").color == Theme.failure)
+        for failure in [Dictation.Failure.microphone, .recognition] {
+            let notice = DictationNotice(failure: failure, error: "Microphone in use.")
+            #expect(notice.color == Theme.secondary && notice.text == "Microphone in use.")
+        }
     }
 
     @Test func noiseWithoutSpeechIsNoWords() {

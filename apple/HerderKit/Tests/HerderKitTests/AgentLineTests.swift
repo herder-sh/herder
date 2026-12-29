@@ -273,6 +273,35 @@ import AppKit
         #expect(AgentPage.adding("Skills", to: "") == "(On screen in herder: Skills)")
     }
 
+    /// No message names a page unless the person adds it; the attach menu offers the one behind the
+    /// chat, by a name that fits.
+    @Test func aPageIsNamedOnlyOnceItIsAdded() {
+        #expect(AgentPage(behind: "Skills").added == nil)
+        #expect(AgentPage(behind: "Skills").offered == "Skills")
+        #expect(AgentPage(behind: "Skills", added: "Skills").offered == nil)
+        #expect(AgentPage(behind: "Hub", added: "Skills").offered == "Hub")
+        #expect(AgentPage(behind: nil).offered == nil)
+        #expect(AgentPage.title("Skills") == "This page: Skills")
+        #expect(AgentPage.title("Compare the battery replacement and bracelet links") == "This page: Compare the battery replacement and bra…")
+    }
+
+    /// The chat opens at the window's bottom right, stays where it is moved to, and is whole in a
+    /// window that got smaller, without forgetting where it was.
+    @Test func theChatStaysWhereItIsMoved() {
+        let window = CGSize(width: 1240, height: 724)
+        #expect(AgentPlace.size(in: window) == AgentPanel.size)
+        #expect(AgentPlace().shown(in: window) == AgentPlace())
+        let moved = AgentPlace().shown(in: window, moved: CGSize(width: -300, height: -50))
+        #expect(moved == AgentPlace(right: 300, bottom: 50))
+        // No further than the window's edges.
+        #expect(moved.shown(in: window, moved: CGSize(width: 900, height: 900)) == AgentPlace())
+        #expect(moved.shown(in: window, moved: CGSize(width: -2000, height: -2000)) == AgentPlace(right: 860, bottom: 92))
+        let small = CGSize(width: 500, height: 400)
+        #expect(AgentPlace.size(in: small) == CGSize(width: 356, height: 348))
+        #expect(moved.shown(in: small) == AgentPlace(right: 120, bottom: 0))
+        #expect(moved.shown(in: window) == moved)
+    }
+
     /// The page on top, else the open session, else the section; the lists of everything and the
     /// agent's own session name nothing.
     @Test func thePageOnScreenHasOneName() throws {
@@ -385,8 +414,8 @@ import AppKit
         }
     }
 
-    private static func access(open: Bool = false, page: String? = nil) -> AgentAccess {
-        AgentAccess(open: .constant(open), dropped: .constant(nil)) { page }
+    private static func access(open: Bool = false, page: String? = nil, added: String? = nil) -> AgentAccess {
+        AgentAccess(open: .constant(open), added: .constant(added)) { page }
     }
 
     /// Every state one under the other: the wide line, then the iPhone's.
@@ -405,12 +434,22 @@ import AppKit
         try await shoot(narrow.padding(Space.p12), width: 393, height: 690, appearance: appearance, named: "states-iphone")
     }
 
-    /// The window with the line at its foot, then with the chat open over the list.
-    @Test(arguments: ["closed", "question", "waiting"], ["dark", "light"])
+    /// The window with the line at its foot, then with the chat open at its right, and moved.
+    @Test(arguments: ["closed", "question", "waiting", "ready", "images", "moved"], ["dark", "light"])
     func drawsTheWindow(what: String, appearance: String) async throws {
+        let place = AgentPlace(right: what == "moved" ? 420 : 0, bottom: what == "moved" ? 60 : 0)
+        UserDefaults.standard.set(place.right, forKey: AgentPlace.rightKey)
+        UserDefaults.standard.set(place.bottom, forKey: AgentPlace.bottomKey)
+        defer { for key in [AgentPlace.rightKey, AgentPlace.bottomKey] { UserDefaults.standard.removeObject(forKey: key) } }
         UserDefaults.standard.set(false, forKey: "sidebarCollapsed")
         defer { UserDefaults.standard.removeObject(forKey: "sidebarCollapsed") }
-        let fleet = try Self.fleet(what == "closed" ? "news" : what)
+        let fleet = try Self.fleet(what == "closed" ? "news" : what == "moved" || what == "images" ? "ready" : what)
+        let drafts = PromptDrafts(directory: temporaryProfile())
+        if what == "images" {
+            drafts.save(.init(text: "What is wrong here? [Image #1] [Image #2] ",
+                              images: [try AgentSample.image(1, width: 640, height: 400), try AgentSample.image(2, width: 300, height: 400)]),
+                        for: PromptDrafts.agentKey)
+        }
         // The microphone is on the line of the fleet that is talked to.
         AgentVoice.shared.fleet = fleet
         defer { AgentVoice.shared.fleet = nil }
@@ -418,16 +457,76 @@ import AppKit
                                 session: .constant(AgentSample.task), draft: .constant(nil), people: FleetPeople(fleet: fleet),
                                 opened: { _ in }, perform: { _ in },
                                 agent: Self.access(open: what != "closed", page: "Add a dark theme"),
-                                drafts: PromptDrafts(directory: temporaryProfile()))
+                                drafts: drafts)
         try await shoot(view, width: 1240, height: 760, appearance: appearance, named: "window-\(what)")
     }
 
     /// The chat alone, as the iPhone's sheet has it: at rest over a page, and with an approval.
-    @Test(arguments: ["ready", "approval", "waiting"], ["dark", "light"])
+    @Test(arguments: ["ready", "added", "approval", "waiting"], ["dark", "light"])
     func drawsTheChat(what: String, appearance: String) async throws {
-        let panel = AgentPanel(fleet: try Self.fleet(what), access: Self.access(open: true, page: "Add a dark theme"),
+        let page = "Add a dark theme"
+        let panel = AgentPanel(fleet: try Self.fleet(what == "added" ? "ready" : what),
+                               access: Self.access(open: true, page: page, added: what == "added" ? page : nil),
                                drafts: PromptDrafts(directory: temporaryProfile()))
         try await shoot(panel, width: 393, height: 760, appearance: appearance, named: "chat-\(what)")
+    }
+
+    /// What the composer says when a dictation brought no words, from calm to what needs the person.
+    @Test(arguments: ["dark", "light"])
+    func drawsDictationNotices(appearance: String) async throws {
+        let notices = [DictationNotice(failure: .silence, error: "", key: "⌃⇧⌘ Space"),
+                       DictationNotice(failure: .microphone, error: "Microphone in use by another app or a call."),
+                       DictationNotice(failure: .recognition, error: "Speech recognition failed: no model for this language"),
+                       DictationNotice(failure: .access, error: "Allow herder to use the microphone in System Settings.")]
+        let view = VStack(alignment: .leading, spacing: Space.p12) {
+            ForEach(notices.indices, id: \.self) { notices[$0].font(Theme.meta) }
+        }
+        try await shoot(view.padding(Space.p20), width: 420, height: 160, appearance: appearance, named: "dictation")
+    }
+
+    /// An image pasted or dropped anywhere in the chat is in its composer, marked in its text.
+    @Test func theChatTakesImagesAnywhere() async throws {
+        let drafts = PromptDrafts(directory: temporaryProfile())
+        let panel = AgentPanel(fleet: try Self.fleet("ready"), access: Self.access(open: true), drafts: drafts)
+        let host = NSHostingView(rootView: panel.frame(width: AgentPanel.size.width, height: AgentPanel.size.height))
+        host.frame = NSRect(origin: .zero, size: AgentPanel.size)
+        // The page goes on at the chat's right.
+        let page = NSView(frame: NSRect(x: 0, y: 0, width: AgentPanel.size.width + 200, height: AgentPanel.size.height))
+        page.addSubview(host)
+        let window = NSWindow(contentRect: page.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = page
+        func find(_ view: NSView) -> ImageCatcher.Catcher? {
+            if let catcher = view as? ImageCatcher.Catcher { return catcher }
+            for child in view.subviews { if let catcher = find(child) { return catcher } }
+            return nil
+        }
+        let image = try AgentSample.image(1)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.setData(image.data, forType: .png)
+        #expect(await eventually {
+            host.layoutSubtreeIfNeeded()
+            return find(host)?.take(board) == true
+        })
+        #expect(await eventually {
+            let kept = drafts.load(PromptDrafts.agentKey)
+            return kept?.herderImages == [image] && kept?.text.contains("[Image #1]") == true
+        })
+        let catcher = try #require(find(host))
+        #expect(catcher.registeredDraggedTypes.contains(.png))
+
+        // ⌘V is the chat's unless a text is being written, or the page beside it has the keyboard.
+        #expect(catcher.pastes(with: window) && catcher.pastes(with: nil))
+        let text = NSTextView(frame: NSRect(x: 20, y: 20, width: 100, height: 40))
+        host.addSubview(text)
+        #expect(!catcher.pastes(with: text))
+        text.isEditable = false
+        #expect(catcher.pastes(with: text))
+        let beside = NSView(frame: NSRect(x: AgentPanel.size.width + 50, y: 20, width: 100, height: 40))
+        page.addSubview(beside)
+        #expect(!catcher.pastes(with: beside))
+        beside.isHidden = true
+        #expect(!catcher.pastes(with: beside))
     }
 
     private func shoot(_ content: some View, width: CGFloat, height: CGFloat, appearance: String, named name: String) async throws {

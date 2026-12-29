@@ -89,9 +89,9 @@ struct FleetView: View {
     @State private var hubSection = HubSection.overview
     @State private var boardQuery = ""
     /// Whether the chat with the person's agent is open over the page, and the page the person
-    /// took off its messages.
+    /// added to their next message there.
     @State private var agentOpen = false
-    @State private var agentPageDropped: String?
+    @State private var agentPageAdded: String?
     /// The session a `herder://session` link asked for, until its machine says whether it has it.
     @State private var linked: SessionKey?
     /// Why a link's session did not open, for the alert that says so.
@@ -341,10 +341,8 @@ struct FleetView: View {
                 // Talk to your agent waits for one, opened cold.
                 performPending()
             }
-            // A page taken off the agent's messages stays off until another shows, chat open or not.
-            .onChange(observing: { agentPageDropped == nil ? nil : agentAccess.page() }) { _, shown in
-                if shown != agentPageDropped { agentPageDropped = nil }
-            }
+            // Closed, the chat forgets the page: opened again, it names none by itself.
+            .onChange(of: agentOpen) { _, open in if !open { agentPageAdded = nil } }
             // The iPhone shows one sheet at a time, and what opens under the chat is not seen.
             .onChange(of: sheet != nil || actionRequest != nil || draft != nil) { _, over in if over { leaveAgentSheet() } }
             #if os(iOS)
@@ -354,18 +352,10 @@ struct FleetView: View {
                 if over { _ = AgentVoice.shared.leaves(.covered) } else { AgentVoice.shared.returns(.covered) }
             }
             #endif
-            // What is said to the agent names the page on screen, while herder is in front, unless
-            // the person took it off the agent's messages.
-            .onChange(observing: { agentAccess.page() == agentPageDropped ? nil : agentAccess.page() }, initial: true) { _, page in
-                if AgentVoice.shared.fleet === fleet { AgentVoice.shared.pageBehind = page }
-            }
             .onAppear { AppCommands.shared.windows += 1 }
             .onDisappear {
                 AppCommands.shared.windows -= 1
-                if AgentVoice.shared.fleet === fleet {
-                    AgentVoice.shared.pageBehind = nil
-                    AgentVoice.shared.returns(.covered)
-                }
+                if AgentVoice.shared.fleet === fleet { AgentVoice.shared.returns(.covered) }
             }
             .onChange(observing: { fleet.machines.filter { $0.connection == .connected }.map(\.hostId) }) { _, _ in
                 performPending()
@@ -600,7 +590,7 @@ struct FleetView: View {
     }
 
     private var agentAccess: AgentAccess {
-        AgentAccess(open: $agentOpen, dropped: $agentPageDropped) { [fleet, pages, session, item] in
+        AgentAccess(open: $agentOpen, added: $agentPageAdded) { [fleet, pages, session, item] in
             #if os(iOS)
             if compact { return compactAgentPage }
             #endif
