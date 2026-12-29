@@ -38,7 +38,7 @@ use herder_protocol::{
     AreaId, CommandBody, CommandResult, ConnectionScope, DEFAULT_TASK_TEMPLATE, ErrorCode,
     ErrorInfo, EventBody, HostId, ItemBody, LedgerEntry, LedgerEntryId, LedgerEntrySpec,
     LedgerKind, LedgerRef, LedgerRefRole, LedgerRefTarget, LedgerStatus, MAX_LEDGER_BYTES,
-    MAX_LEDGER_ENTRIES, PersonId, ProjectId, ProjectTaskSettings, RunFor, RunId, RunState,
+    MAX_LEDGER_ENTRIES, PersonId, PrState, ProjectId, ProjectTaskSettings, RunFor, RunId, RunState,
     ScheduleRun, SessionId, SessionStatus, TaskRef, TaskSection, TaskState, Tracker, TrackerTask,
     UserId,
 };
@@ -1549,27 +1549,52 @@ fn standing(
         None => None,
     };
     let pr_url = spec.and_then(|spec| spec.pr_url);
+    // The run's session as the hub holds it, for whether it was archived and how its pull
+    // request stands now.
+    let session = match latest.as_ref().map(|run| (&run.host_id, &run.session_id)) {
+        Some((Some(host), Some(session))) => store.summary(host, session)?,
+        _ => None,
+    };
+    let archived = session
+        .as_ref()
+        .is_some_and(|session| session.status == SessionStatus::Archived);
+    let pr_closed = session.as_ref().is_some_and(|session| {
+        session
+            .prs
+            .iter()
+            .any(|pr| Some(&pr.url) == pr_url.as_ref() && pr.state == PrState::Closed)
+    });
     let closed = closed
         || latest
             .as_ref()
             .and_then(|run| run.message.as_deref())
             .is_some_and(|message| message.ends_with(CLOSED));
+    let mut why = None;
     let state = match (&latest, closed) {
         (_, true) => TaskState::ClosedInTracker,
         (None, false) => unrun,
         (Some(run), false) => match run.state {
             RunState::Pending => TaskState::Queued,
+            RunState::Running if archived => {
+                why = Some("its session was archived");
+                TaskState::Failed
+            }
             RunState::Running => TaskState::Running,
+            RunState::Done if pr_closed => {
+                why = Some("its pull request was closed without merging");
+                TaskState::Failed
+            }
             RunState::Done if pr_url.is_some() => TaskState::PrOpen,
             RunState::Done | RunState::Failed | RunState::Missed => TaskState::Failed,
             RunState::Skipped => TaskState::ClosedInTracker,
         },
     };
-    let message = (state == TaskState::Failed).then(|| {
-        latest
+    let message = (state == TaskState::Failed).then(|| match why {
+        Some(why) => why.to_owned(),
+        None => latest
             .as_ref()
             .and_then(|run| run.message.clone())
-            .unwrap_or_else(|| "it ended without a pull request".to_owned())
+            .unwrap_or_else(|| "it ended without a pull request".to_owned()),
     });
     Ok(Standing {
         state,

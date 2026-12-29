@@ -564,6 +564,13 @@ ALTER TABLE picked_tasks ADD COLUMN place TEXT;
 ALTER TABLE task_settings ADD COLUMN auto_pickup INTEGER NOT NULL DEFAULT 0
     CHECK (auto_pickup IN (0, 1));
 ",
+    // A source dropped takes the record of the tasks picked up from it along, as
+    // `set_task_settings` does; a source removed some other way left them on Tasks for good.
+    "
+DELETE FROM picked_tasks WHERE NOT EXISTS (
+    SELECT 1 FROM task_sources s WHERE s.tracker = picked_tasks.tracker
+      AND s.tracker_project = picked_tasks.tracker_project);
+",
 ];
 
 /// Leaves out copies of sessions another host recovered; `s` is the `sessions` row.
@@ -2403,6 +2410,46 @@ mod tests {
                 assert!(resolved.is_err(), "{name} resolved");
             }
         }
+    }
+
+    #[test]
+    fn tasks_picked_up_from_a_source_since_removed_are_forgotten() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hub.db");
+        let conn = Connection::open(&path).unwrap();
+        let before = MIGRATIONS
+            .iter()
+            .position(|sql| sql.contains("DELETE FROM picked_tasks"))
+            .unwrap();
+        for sql in &MIGRATIONS[..before] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", before as u32)
+            .unwrap();
+        // Project 48 is still a source; project 50's row was deleted by hand, leaving its
+        // pickups behind.
+        conn.execute_batch(
+            "INSERT INTO task_sources VALUES ('basecamp', '48', 'github.com/org/app', 'Web app',
+                 NULL, NULL);
+             INSERT INTO picked_tasks VALUES ('basecamp', '1', '48', 'github.com/org/app',
+                 'https://3.basecamp.com/1/buckets/48/todos/1', 'Kept',
+                 '2026-12-23T08:00:00Z', NULL);
+             INSERT INTO picked_tasks VALUES ('basecamp', '2', '50', 'github.com/org/app',
+                 'https://3.basecamp.com/1/buckets/50/todos/2', 'Left behind',
+                 '2026-12-23T08:00:00Z', NULL);",
+        )
+        .unwrap();
+        drop(conn);
+
+        let store = HubStore::open(&path).unwrap();
+        let picked = store.picked_tasks().unwrap();
+        assert_eq!(
+            picked
+                .iter()
+                .map(|task| task.title.as_str())
+                .collect::<Vec<_>>(),
+            ["Kept"]
+        );
     }
 
     #[test]

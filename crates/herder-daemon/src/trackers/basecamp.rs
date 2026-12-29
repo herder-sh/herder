@@ -191,6 +191,8 @@ impl Client {
     }
 
     /// The open to-dos assigned to `person`, across every project the token's person can see.
+    /// Only a to-do that names `person` among its assignees counts, whatever else the report
+    /// lists.
     pub fn assigned_todos(&self, person: u64) -> Result<Vec<TodoSummary>> {
         let what = format!("the to-dos assigned to person {person}");
         let mut url = format!("{}/reports/todos/assigned/{person}.json", self.root);
@@ -202,6 +204,7 @@ impl Client {
                     .todos
                     .into_iter()
                     .filter(|todo| !todo.completed && todo.status == "active")
+                    .filter(|todo| todo.assignees.iter().any(|p| p.id == person))
                     .map(RawTodo::summary),
             );
             match next {

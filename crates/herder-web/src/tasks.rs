@@ -611,11 +611,16 @@ fn item_card(sources: &Sources, item: &TrackerTask) -> Option<Card> {
         ask,
         live,
         checks: CheckCount::default(),
-        pr: item.pr_url.as_ref().map(|url| Pr {
-            label: pr_label(url),
-            url: url.clone(),
-            state: PrState::Open,
-        }),
+        // A failed task's pull request, if it has one, was closed: the chip would call it open.
+        pr: item
+            .pr_url
+            .as_ref()
+            .filter(|_| item.state != TaskState::Failed)
+            .map(|url| Pr {
+                label: pr_label(url),
+                url: url.clone(),
+                state: PrState::Open,
+            }),
         tracker: Some(item.task.tracker),
         intake: new.then(|| match item.task.tracker {
             Tracker::Basecamp => "New from Basecamp".to_owned(),
@@ -1169,6 +1174,22 @@ mod tests {
         // A dropped task frees the item again.
         world.entries[0].spec.status = LedgerStatus::Dropped;
         assert_eq!(world.cards().len(), 2);
+    }
+
+    #[test]
+    fn a_failed_item_needs_you_without_an_open_pull_request() {
+        let mut world = World::new();
+        let mut failed = item("11", "Closed unmerged", TaskState::Failed);
+        failed.pr_url = Some("https://github.com/acme/web/pull/7".into());
+        failed.message = Some("its pull request was closed without merging".into());
+        world.items = vec![failed];
+        let cards = world.cards();
+        assert_eq!(cards[0].column, Column::NeedsYou);
+        assert_eq!(cards[0].pr, None);
+        assert_eq!(
+            cards[0].ask.as_ref().map(|ask| ask.text.as_str()),
+            Some("Its run failed: its pull request was closed without merging")
+        );
     }
 
     #[test]

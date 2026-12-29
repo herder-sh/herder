@@ -192,6 +192,7 @@ fn sends_the_user_agent_basecamp_requires_and_the_token() {
 fn lists_assigned_todos_across_every_page() {
     let fake = basecamp();
     let todos = fake.client().assigned_todos(HERDER).unwrap();
+    // The report's last to-do is Sam's, which herder only follows: it is not herder's.
     assert_eq!(
         ids(&todos),
         [1_069_479_520, 1_069_479_521, 1_069_479_600, 1_069_479_530]
