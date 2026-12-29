@@ -6542,7 +6542,7 @@ fn the_chat_opens_and_closes_with_the_line_the_shortcut_and_escape() {
         texts[..3],
         ["J", "Juniper", "Your agent · All machines"].map(str::to_owned)
     );
-    // Over the session list, at its size.
+    // At the window's right, at its size.
     let root = window.root();
     let place = || chat.widget().compute_bounds(&root).expect("its place");
     until("the chat's place", || {
@@ -6550,7 +6550,8 @@ fn the_chat_opens_and_closes_with_the_line_the_shortcut_and_escape() {
         place().width() > 2.0
     });
     let bounds = place();
-    assert_eq!((bounds.width(), bounds.x()), (356.0, 8.0));
+    let right = root.width() as f32 - bounds.x() - bounds.width();
+    assert_eq!((bounds.width(), right), (356.0, 8.0));
     assert!(bounds.height() <= 580.0 && bounds.y() >= 0.0, "{bounds:?}");
     window.agent_line().click(None);
     assert!(!chat.is_open());
@@ -6673,77 +6674,291 @@ fn the_chat_fits_its_width_whatever_it_shows() {
     fits("a question");
 }
 
+/// The texts of the prompts `sent`.
+fn prompts_in(sent: &Sent) -> Vec<String> {
+    let sent = sent.borrow();
+    let texts = sent.iter().filter_map(|(_, command)| match command {
+        CommandBody::SendPrompt { text, .. } => Some(text.clone()),
+        _ => None,
+    });
+    texts.collect()
+}
+
 #[gtk::test]
-fn the_chat_tells_the_agent_of_the_page_behind_it() {
+fn the_attach_menu_offers_the_page_behind_the_chat() {
     use crate::lists::Section;
     let (window, sent) = agent_line_window();
     let (mut fleet, _) = crate::screenshots::agent_fleet();
-    let project = crate::lists::tests::project("github.com/acme/app", "app");
+    let project = crate::lists::tests::project("github.com/acme/app", "my_app");
     fleet[0].projects.push(project);
     window.show_machines(&fleet);
     let view = window.agent_chat().view().clone();
-    let about = || view.composer_for_test().2;
     window.act("win.agent-chat");
     assert_eq!(view.composer_for_test().1, "Message Juniper");
-    assert_eq!(about(), None, "on the Board");
+    let offers = |page: Option<&str>, on: &str| {
+        let mut items = vec!["Images…".to_owned()];
+        items.extend(page.map(|page| format!("This page: {page}")));
+        assert_eq!(view.attach_offers(), items, "{on}");
+        assert_eq!(view.composer_for_test().2, None, "nothing is added: {on}");
+    };
+    offers(None, "the Board");
     window.pick_for_test(Section::Chats);
-    assert_eq!(about(), None, "on Chats");
+    offers(None, "Chats");
     window.pick_for_test(Section::Hub);
-    assert_eq!(about().as_deref(), Some("About: Hub"));
+    offers(Some("Hub"), "Hub");
     window.open_machine(&HostId::new("h1"));
     settle(Duration::from_millis(400));
-    assert_eq!(about().as_deref(), Some("About: box"));
+    offers(Some("box"), "a machine");
     window.pick_for_test(Section::Project(herder_protocol::ProjectId::new(
         "github.com/acme/app",
     )));
-    assert_eq!(about().as_deref(), Some("About: app"));
-    let theme = SessionKey {
+    // A menu takes a single underscore as the mark of an item's key.
+    offers(Some("my__app"), "a project");
+    window.open(&SessionKey {
         session_id: SessionId::new("s-theme"),
         ..agent_key()
-    };
-    window.open(&theme);
+    });
     window.show_session_for_test();
-    let session = Some("About: Dark theme for settings".to_owned());
-    assert_eq!(about(), session);
-    let prompts = || -> Vec<String> {
-        let sent = sent.borrow();
-        let texts = sent.iter().filter_map(|(_, command)| match command {
-            CommandBody::SendPrompt { text, .. } => Some(text.clone()),
-            _ => None,
-        });
-        texts.collect()
-    };
+    offers(Some("Dark theme for settings"), "a session");
     view.submit("Is it nearly done?");
-    assert_eq!(
-        prompts(),
-        ["Is it nearly done?\n\n(On screen in herder: Dark theme for settings)"]
-    );
-    // Taken off, it stays off until another page shows.
-    view.remove_about();
-    assert_eq!(about(), None);
+    assert_eq!(prompts_in(&sent), ["Is it nearly done?"]);
+    window.open(&agent_key());
+    offers(None, "the agent's own session");
+}
+
+#[gtk::test]
+fn a_page_added_to_the_agents_chat_goes_with_one_message() {
+    use crate::lists::Section;
+    let (window, sent) = agent_line_window();
+    window.pick_for_test(Section::Hub);
+    window.act("win.agent-chat");
+    let view = window.agent_chat().view().clone();
+    let about = || view.composer_for_test().2;
+    view.activate("add-page");
+    assert_eq!(about().as_deref(), Some("About: Hub"));
+    assert_eq!(view.attach_offers(), ["Images…"], "it is added already");
+    // It is the page that was chosen, whatever shows since.
+    window.pick_for_test(Section::Skills);
     window.flush();
-    assert_eq!(about(), None);
-    // Neither is it back when the page is renamed.
-    for head in fleet.iter_mut().flat_map(|machine| &mut machine.sessions) {
-        if head.session_id == theme.session_id {
-            head.title = Some("Dark theme".into());
-        }
-    }
-    window.show_machines(&fleet);
-    window.flush();
+    assert_eq!(about().as_deref(), Some("About: Hub"));
+    assert_eq!(view.attach_offers()[1], "This page: Skills");
+    // A command carries no page, which waits for the next message.
+    view.submit("/compact");
+    assert_eq!(about().as_deref(), Some("About: Hub"));
+    view.submit("What is on?");
     assert_eq!(about(), None);
     view.submit("And then?");
-    assert_eq!(prompts()[1], "And then?");
-    window.pick_for_test(Section::Hub);
-    assert_eq!(about().as_deref(), Some("About: Hub"));
-    window.open(&theme);
-    assert_eq!(about().as_deref(), Some("About: Dark theme"));
-    // A command goes as it is.
-    view.submit("/compact");
-    assert_eq!(prompts()[2], "/compact");
-    // Not over the agent's own session.
-    window.open(&agent_key());
+    let one = "What is on?\n\n(On screen in herder: Hub)";
+    assert_eq!(prompts_in(&sent), ["/compact", one, "And then?"]);
+    // Taken off, it is not sent.
+    view.activate("add-page");
+    assert_eq!(about().as_deref(), Some("About: Skills"));
+    view.remove_about();
     assert_eq!(about(), None);
+    // Neither once the chat closed.
+    view.activate("add-page");
+    window.act("win.agent-chat");
+    window.act("win.agent-chat");
+    assert_eq!(about(), None);
+    view.submit("Later.");
+    assert_eq!(prompts_in(&sent)[3], "Later.");
+}
+
+#[gtk::test]
+fn a_refused_message_to_the_agent_keeps_its_page() {
+    let (window, _) = agent_line_window();
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.act("win.agent-chat");
+    let view = window.agent_chat().view().clone();
+    let (sender, held) = holding_sender();
+    window.set_sender(sender);
+    view.activate("add-page");
+    view.submit("What is on?");
+    until("the prompt sent", || held.borrow().len() == 1);
+    assert_eq!(view.composer_for_test().2, None);
+    let refusal = Err("the machine is away".to_owned());
+    held.borrow()[0].reply.answer(refusal);
+    until("the prompt back", || view.prompt() == "What is on?");
+    assert_eq!(view.composer_for_test().2.as_deref(), Some("About: Hub"));
+    view.press_in_prompt(gdk::Key::Return);
+    until("the prompt sent again", || held.borrow().len() == 2);
+    assert_eq!(held.borrow()[1].text, held.borrow()[0].text);
+}
+
+/// Where the agent's chat is in its window: left, top, width, height, and the room to the
+/// right of it.
+fn chat_place(window: &MainWindow) -> [i32; 5] {
+    let root = window.root();
+    let place = window.agent_chat().widget().compute_bounds(&root);
+    let place = place.expect("its place");
+    let right = root.width() as f32 - place.x() - place.width();
+    [place.x(), place.y(), place.width(), place.height(), right].map(|n| n.round() as i32)
+}
+
+#[gtk::test]
+fn the_agents_chat_opens_at_the_right_and_moves_by_its_header() {
+    use crate::agent_line::Place;
+    let (window, _) = agent_line_window();
+    window.act("win.agent-chat");
+    let chat = window.agent_chat();
+    let settled = |what: &str, holds: &dyn Fn([i32; 5]) -> bool| {
+        until(what, || {
+            chat.widget().queue_draw();
+            holds(chat_place(&window))
+        });
+    };
+    settled("the chat at the right", &|[_, _, width, _, right]| {
+        width == 356 && right == 8
+    });
+    let [left, top, _, height, _] = chat_place(&window);
+    let line = window.agent_line().widget().compute_bounds(&window.root());
+    let line = line.expect("the line").y().round() as i32;
+    assert_eq!(top + height, line - 8, "it rises from the line");
+    // By its header, between the title and the buttons.
+    let header = (60.0, 20.0);
+    chat.drag(header, (-300.0, -40.0));
+    settled("the chat moved", &|[now, up, ..]| {
+        (now, up) == (left - 300, top - 40)
+    });
+    let kept = Place {
+        right: 300,
+        bottom: 40,
+    };
+    assert_eq!(window.kept_place(), kept);
+    // Not by what is under the header, nor as a button of it is clicked, only as one is dragged.
+    chat.drag((60.0, 200.0), (50.0, 50.0));
+    chat.drag(chat.centre_of("Close"), (3.0, 3.0));
+    assert_eq!(window.kept_place(), kept);
+    chat.drag(chat.centre_of("Close"), (50.0, 30.0));
+    let nearer = Place {
+        right: 250,
+        bottom: 10,
+    };
+    assert_eq!(window.kept_place(), nearer);
+    settled("the chat nearer", &|[now, ..]| now == left - 250);
+    chat.drag(header, (-50.0, -30.0));
+    assert!(chat.is_open());
+    // It opens where it was left, and its buttons still work.
+    chat.click("Close");
+    assert!(!chat.is_open());
+    window.act("win.agent-chat");
+    settled("the chat where it was", &|[now, up, ..]| {
+        (now, up) == (left - 300, top - 40)
+    });
+    // Never past the window's edges.
+    chat.drag(header, (-5000.0, -5000.0));
+    settled("the chat at the top left", &|[now, up, ..]| {
+        (now, up) == (8, 8)
+    });
+    // Whole in a smaller window, and back where it was in the larger one.
+    window.set_size(1010, 500);
+    settled("the chat in a small window", &|[
+        now,
+        up,
+        width,
+        _,
+        right,
+    ]| {
+        window.root().height() == 500 && now >= 8 && up >= 8 && width == 356 && right >= 8
+    });
+    chat.drag(header, (5000.0, 5000.0));
+    settled("the chat at the bottom right", &|[.., right]| right == 8);
+    assert_eq!(window.kept_place(), Place::default());
+    // A sheet stays where it is.
+    window.set_size(700, 760);
+    settled("the sheet", &|[_, _, width, ..]| width == 560);
+    chat.drag(header, (-90.0, -90.0));
+    assert_eq!(window.kept_place(), Place::default());
+}
+
+#[gtk::test]
+fn images_pasted_dropped_and_picked_go_with_a_message_to_the_agent() {
+    let (window, _) = agent_line_window();
+    window.act("win.agent-chat");
+    let chat = window.agent_chat();
+    let view = chat.view();
+    let (sender, held) = holding_sender();
+    window.set_sender(sender);
+    let dir = tempfile::tempdir().expect("a directory");
+    let file = |name: &str| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, png(8, 8, 0xff00_00ff)).expect("a file");
+        path
+    };
+    let data = glib::Bytes::from_owned(png(20, 10, 0x00ff_00ff));
+    let texture = gdk::Texture::from_bytes(&data).expect("a picture");
+
+    // Text stays the editor's to paste.
+    let clipboard = view.page().clipboard();
+    clipboard.set_text("words");
+    assert!(!view.press_paste());
+    clipboard.set_texture(&texture);
+    assert!(view.press_paste());
+    until("the pasted image", || view.attached().len() == 1);
+    let files = [file("a.png"), file("b.png")].map(gtk::gio::File::for_path);
+    clipboard
+        .set_content(Some(&gdk::ContentProvider::for_value(
+            &gdk::FileList::from_array(&files).to_value(),
+        )))
+        .expect("the clipboard");
+    assert!(view.press_paste());
+    until("the pasted files", || view.attached().len() == 3);
+
+    // All of the chat takes a drop, its header too.
+    let on = view.drop_on(gdk::FileList::from_array(&files).to_value());
+    assert_eq!(on, *view.page().upcast_ref::<gtk::Widget>());
+    until("the dropped files", || view.attached().len() == 5);
+    view.drop_on(texture.to_value());
+    until("the dropped image", || view.attached().len() == 6);
+    let picked = file("c.png");
+    view.pick(async move { vec![picked] });
+    until("the picked image", || view.attached().len() == 7);
+
+    view.remove_attached(6);
+    assert_eq!(view.attached().len(), 6);
+    view.submit("Look at these.");
+    until("the message", || held.borrow().len() == 1);
+    assert_eq!(held.borrow()[0].images.len(), 6);
+    assert_eq!(held.borrow()[0].text, "Look at these.");
+    assert!(view.attached().is_empty());
+}
+
+#[gtk::test]
+fn images_picked_as_the_chat_closes_are_in_the_agents_next_message() {
+    for full in [false, true] {
+        let (window, _) = agent_line_window();
+        window.act("win.agent-chat");
+        let chat = window.agent_chat();
+        let dir = tempfile::tempdir().expect("a directory");
+        let path = dir.path().join("a.png");
+        std::fs::write(&path, png(8, 8, 0xff00_00ff)).expect("a file");
+        let closed = Rc::new(std::cell::Cell::new(false));
+        let picks = Rc::clone(&closed);
+        chat.view().pick(async move {
+            while !picks.get() {
+                glib::timeout_future(Duration::from_millis(5)).await;
+            }
+            vec![path]
+        });
+        settle(Duration::from_millis(20));
+        chat.click(if full { "Open in full" } else { "Close" });
+        closed.set(true);
+        settle(Duration::from_millis(300));
+        if !full {
+            window.act("win.agent-chat");
+        }
+        let view = if full {
+            window.session_view()
+        } else {
+            chat.view()
+        };
+        assert_eq!(view.attached().len(), 1, "in full: {full}");
+        let (sender, held) = holding_sender();
+        window.set_sender(sender);
+        view.submit("Look.");
+        until("the message", || held.borrow().len() == 1);
+        assert_eq!(held.borrow()[0].images.len(), 1);
+    }
 }
 
 #[gtk::test]
@@ -6938,6 +7153,7 @@ fn a_prompt_to_the_agent_goes_with_the_person_from_its_chat_to_full() {
     // Two sent from the chat and refused once it is closed come back in full, as typed.
     window.pick_for_test(crate::lists::Section::Hub);
     window.act("win.agent-chat");
+    chat.view().activate("add-page");
     chat.view().submit("One.");
     chat.view().submit("Two.");
     until("both sent", || held.borrow().len() == 3);
@@ -6951,6 +7167,10 @@ fn a_prompt_to_the_agent_goes_with_the_person_from_its_chat_to_full() {
     }
     until("both back", || full.prompt() == "One.\n\nTwo.\n\nSince.");
     assert!(has(&window.window_texts(), "the session is archived"));
+    // The page went with the chat, which closed.
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.act("win.agent-chat");
+    assert_eq!(chat.view().composer_for_test().2, None);
 }
 
 #[gtk::test]
@@ -7017,16 +7237,22 @@ fn the_agents_unsent_words_are_kept_until_they_go() {
 
 #[gtk::test]
 fn what_the_device_keeps_of_the_agent_survives_a_launch() {
-    use crate::agent_line::Kept;
+    use crate::agent_line::{Kept, Place};
     let dir = tempfile::tempdir().expect("a directory");
     let file = dir.path().join("herder-gtk").join("agent.ini");
     let mut kept = Kept::load(file.clone());
     assert!(kept.seen.is_none() && kept.words.is_empty());
     kept.seen = Some(herder_agent_line::Seen::met(SessionId::new("s"), 7));
     kept.words = "Two\nlines; = and signs".into();
+    assert_eq!(kept.place, Place::default());
+    kept.place = Place {
+        right: 120,
+        bottom: 34,
+    };
     kept.save();
     let again = Kept::load(file);
     assert_eq!((again.seen, again.words), (kept.seen, kept.words));
+    assert_eq!(again.place, kept.place);
 }
 
 #[gtk::test]
