@@ -67,7 +67,7 @@ final class ContentWidthUITests: XCTestCase {
 private func hubSection(_ section: String, in app: XCUIApplication) {
     let tab = app.segmentedControls["hub-area-tabs"].buttons[section]
     XCTAssertTrue(tab.waitForExistence(timeout: 10), "Hub has no \(section) tab")
-    tab.tap()
+    tab.select(section)
 }
 
 /// Checks and draws each screen of `ContentWidthUITests`.
