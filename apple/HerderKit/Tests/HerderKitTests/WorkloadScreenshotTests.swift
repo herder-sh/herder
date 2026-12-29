@@ -98,7 +98,7 @@ import Testing
             }
             fleet.applyForTesting(SessionUpdate(events: events, streaming: []), to: key)
         }
-        let rebuilt = await eventually(within: 20) { fleet.lists.working["trash"]?.allSatisfy { $0.since != nil } == true }
+        let rebuilt = await eventually { fleet.lists.working["trash"]?.allSatisfy { $0.since != nil } == true }
         try #require(rebuilt)
         return fleet
     }
