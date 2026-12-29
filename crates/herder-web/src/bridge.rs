@@ -24,6 +24,33 @@ pub const DENIED: &str = "Your browser blocks this page from reaching herder on 
 /// What Safari, which never lets the page reach herder on this computer, says.
 pub const SAFARI: &str = "Open this page in Chrome or Firefox, or use the herder app.";
 
+/// What another browser that refused to open the connection at all says.
+pub const REFUSED: &str = "Your browser refused to connect to herder on this computer. Check \
+     that no setting or extension blocks this page from reaching apps on this device, then try \
+     again.";
+
+/// What the page says when what answers on herder's port never closes the page's first
+/// connection: not herder, or a herder that hangs.
+pub const NO_ANSWER: &str = "herder on this computer didn't answer. Another program may be \
+     using its port, 7450: restart herder there, then try again.";
+
+/// How long the page waits for its first connection to herder on this computer to close:
+/// long enough for the person to answer the browser's question when it asks, and short
+/// otherwise, when herder closes it at once.
+pub fn probe_timeout(asks: bool) -> std::time::Duration {
+    std::time::Duration::from_secs(if asks { 120 } else { 10 })
+}
+
+/// What the page says when the browser refused to open the connection, by its `user_agent`:
+/// Safari and other WebKit browsers block it as mixed content, others for reasons of their own.
+pub fn refused(user_agent: &str) -> &'static str {
+    let webkit = user_agent.contains("AppleWebKit")
+        && !["Chrome", "Chromium", "Firefox"]
+            .iter()
+            .any(|other| user_agent.contains(other));
+    if webkit { SAFARI } else { REFUSED }
+}
+
 /// What the sign-in form shows while the browser asks the person.
 pub const ASKING: &str = "Allow this page to reach herder on this computer…";
 
@@ -153,7 +180,11 @@ mod browser {
     use wasm_bindgen::prelude::*;
     use wasm_bindgen_futures::JsFuture;
 
-    use super::{DENIED, Permission, SAFARI, UNANSWERED, local_page, probe_url};
+    use futures_util::future::{Either, select};
+
+    use super::{
+        DENIED, NO_ANSWER, Permission, UNANSWERED, local_page, probe_timeout, probe_url, refused,
+    };
 
     /// The page's `loopback-network` permission, read so that an unknown name counts as
     /// [`Permission::Unknown`] rather than failing. Never the legacy `local-network-access`
@@ -206,8 +237,12 @@ mod browser {
             return Err(DENIED.to_owned());
         }
         // Safari throws a SecurityError here: loopback from an https page is mixed content.
-        let probe = web_sys::WebSocket::new(&probe_url()).map_err(|_| SAFARI.to_owned())?;
-        if before == Permission::Prompt {
+        let probe = web_sys::WebSocket::new(&probe_url()).map_err(|_| {
+            let agent = web_sys::window().and_then(|window| window.navigator().user_agent().ok());
+            refused(&agent.unwrap_or_default()).to_owned()
+        })?;
+        let asks = before == Permission::Prompt;
+        if asks {
             asking();
         }
         let (closed, wait) = futures_channel::oneshot::channel::<()>();
@@ -218,9 +253,16 @@ mod browser {
             }
         });
         probe.set_onclose(Some(on_close.as_ref().unchecked_ref()));
-        let _ = wait.await;
+        // Whatever holds the port may never close it: the page stops waiting, so the person
+        // can try again.
+        let timeout = gloo_timers::future::sleep(probe_timeout(asks));
+        let closed = matches!(select(wait, std::pin::pin!(timeout)).await, Either::Left(_));
         probe.set_onclose(None);
         drop(on_close);
+        if !closed {
+            let _ = probe.close();
+            return Err(NO_ANSWER.to_owned());
+        }
         // Allowed only once the browser asks nothing more: a question closed unanswered would
         // come back with the client's next dial, outside any click.
         match permission().await {
@@ -252,6 +294,28 @@ mod tests {
         // Nothing to name the machine by but the bridge.
         let alone = FleetMachine::at(vec![url(HUB).unwrap()], HUB.into());
         assert_eq!(app_link(&alone, "K7Q-4PD"), None);
+    }
+
+    #[test]
+    fn only_a_webkit_browser_is_told_to_open_the_page_in_another() {
+        let safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 \
+                      (KHTML, like Gecko) Version/26.1 Safari/605.1.15";
+        let chrome = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 \
+                      (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36";
+        let edge = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like \
+                    Gecko) Chrome/147.0.0.0 Safari/537.36 Edg/147.0.0.0";
+        let firefox = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:153.0) Gecko/20100101 \
+                       Firefox/153.0";
+        assert_eq!(refused(safari), SAFARI);
+        for other in [chrome, edge, firefox, ""] {
+            assert_eq!(refused(other), REFUSED, "{other}");
+        }
+    }
+
+    #[test]
+    fn the_page_waits_for_its_first_connection_only_while_the_person_may_answer() {
+        assert_eq!(probe_timeout(false), std::time::Duration::from_secs(10));
+        assert_eq!(probe_timeout(true), std::time::Duration::from_secs(120));
     }
 
     #[test]

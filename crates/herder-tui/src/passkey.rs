@@ -41,7 +41,7 @@ use serde::{Deserialize, Serialize};
 const FILE: &str = "passkey.json";
 
 /// The origin the daemon expects assertions to be made for.
-const ORIGIN: &str = "https://herder.sh";
+const ORIGIN: &str = "https://app.herder.sh";
 
 /// User present and user verified, in the authenticator data's flags: the passphrase was
 /// typed for this signature. Not backup eligible: the key is in one file.
@@ -1127,12 +1127,12 @@ mod tests {
         };
         let stream = || {
             Ok(CommandResult::BridgeStream {
-                origin: "https://herder.sh".into(),
+                origin: "https://app.herder.sh".into(),
                 opened_at: "2026-10-03T12:00:00Z".parse().unwrap(),
             })
         };
         let (through, asked) = check(own(), told(Some("192.0.2.4:51234")), stream());
-        assert_eq!(through.as_deref(), Some("https://herder.sh"));
+        assert_eq!(through.as_deref(), Some("https://app.herder.sh"));
         // The machine's fingerprint and its word for the socket, asked of this device's daemon.
         assert_eq!(
             asked,
@@ -1181,7 +1181,7 @@ mod tests {
         let said = login_prompt(
             "K7Q-4PD",
             told(Some("192.0.2.4:51234")),
-            Some("https://herder.sh"),
+            Some("https://app.herder.sh"),
             now,
             &TimeZone::UTC,
         )
@@ -1189,7 +1189,7 @@ mod tests {
         assert!(
             said.starts_with(
                 "A sign-in through herder on this computer, with the code K7Q-4PD:\n  \
-                 from a page that says it is https://herder.sh\n  calls itself  \"herder-web\""
+                 from a page that says it is https://app.herder.sh\n  calls itself  \"herder-web\""
             ),
             "{said}"
         );
