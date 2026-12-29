@@ -1,3 +1,6 @@
+#if os(macOS)
+import AppKit
+#endif
 import Foundation
 
 /// Where the reader of a transcript is, by the rows they read: what keeps their place while
@@ -33,6 +36,16 @@ import Foundation
         held = rows.isEmpty ? nil : Held(rows: rows, viewTop: visible.minY)
     }
 
+    /// Under a moving reader: how far the rows they read moved in the content, where the view did
+    /// not move with them. A card above that got its preview grew by 200 points. What the view
+    /// moved besides is the reader's own.
+    func rowsMovedUnder(_ visible: CGRect) -> CGFloat? {
+        guard let held, let row = held.rows.first(where: { frames[$0.id] != nil }), let frame = frames[row.id] else { return nil }
+        let rowsMoved = frame.minY - row.top
+        guard abs(rowsMoved) >= 1 else { return nil }
+        return abs(visible.minY - held.viewTop - rowsMoved) < abs(rowsMoved) / 2 ? nil : rowsMoved
+    }
+
     /// The last row in view when the place was held.
     var lastRead: String? { held?.rows.last?.id }
 
@@ -49,13 +62,25 @@ import Foundation
     /// as pushed away, and the view taken back to them.
     var cameAbove = false
 
+    /// The first row laid out as a page is on its way in above it; `nil` when none is.
+    var pushed: PushedRow?
+
+    #if os(macOS)
+    /// A view in the transcript's content, to find its scroll view by.
+    weak var probe: NSView?
+    #endif
+
     /// Forgets the reader's place, for a jump of the app's own: the place is where it lands.
-    func letGo() { held = nil }
+    func letGo() {
+        held = nil
+        pushed = nil
+    }
 
     /// Forgets the reader's place, for another session. Not the rows: the layout tells all of
     /// them at once, and can have told the other session's before this.
     func reset() {
         held = nil
+        pushed = nil
         cameAbove = false
     }
 
@@ -83,5 +108,50 @@ import Foundation
         guard abs(rowsMoved) >= 1 else { return .kept }
         let drift = rowsMoved - viewMoved
         return abs(drift) < 1 ? .kept : .moved(drift)
+    }
+}
+
+/// The first row laid out, as a page of rows comes in above it: whether the view moved down with
+/// it. Told again of the same layout it says the same, whichever of the rows and the view
+/// reports first.
+struct PushedRow {
+    let id: String
+    /// Its top in the content, and the content's height, before the page.
+    private let top: CGFloat
+    private let height: CGFloat
+    /// Where the reader last had the view, by the content before the page.
+    private var read: CGFloat
+    /// The page is laid out.
+    private(set) var landed = false
+    /// And the view is with it: from then on `rowsMovedUnder` keeps the place.
+    var settled: Bool { settledTop != nil }
+    /// The row's top as it did. Moved since, a row above it grew.
+    private var settledTop: CGFloat?
+
+    init(id: String, top: CGFloat, height: CGFloat, offset: CGFloat) {
+        self.id = id
+        self.top = top
+        self.height = height
+        read = offset
+    }
+
+    /// With its top now at `top`, in content `height` tall with the view at `offset`: the offset
+    /// for the view, if it stayed as the page came, or moved twice as far. What it moved besides,
+    /// less than half the page, is the reader's own and kept.
+    mutating func offsetToKeep(top now: CGFloat, height: CGFloat, offset: CGFloat) -> CGFloat? {
+        let page = now - top
+        guard page >= 1 else {
+            // The page can show in the view's offset before it does in the rows.
+            if height == self.height { read = offset }
+            return nil
+        }
+        if let settledTop, abs(now - settledTop) >= 1 { return nil }
+        landed = true
+        let moved = offset - read
+        if moved < page / 2 { return offset + page }
+        if moved > page * 1.5 { return offset - page }
+        read = offset - page
+        settledTop = now
+        return nil
     }
 }

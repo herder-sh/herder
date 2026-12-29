@@ -163,6 +163,9 @@ private struct SessionPane: View {
                     }
                     // The bottom margin is the stack's spacing above this row.
                     Color.clear.frame(height: 1).id(TranscriptEnd.id)
+                        #if os(macOS)
+                        .background(ScrollProbe(place: place))
+                        #endif
                 }
                 .scrollTargetLayout()
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -787,8 +790,11 @@ private struct FollowsEnd: ViewModifier {
     /// following the end.
     private func scroll(toOffset y: CGFloat) {
         position.scrollTo(y: y)
+        latest.scrolls += 1
+        let scroll = latest.scrolls
         onMainRunLoop(after: 0) {
-            if position.y != nil { position = ScrollPosition() }
+            // Not a later one's, which it kept from ever moving the view.
+            if scroll == latest.scrolls, position.y != nil { position = ScrollPosition() }
         }
     }
 
@@ -925,9 +931,18 @@ private struct FollowsEnd: ViewModifier {
         #endif
         let readerMoves = scrolling || moving.now || handJustMoved || wheeled
         guard !follows, !readerMoves || place.cameAbove else {
-            place.hold(state.visible)
+            let now = whereItIs(state)
+            #if os(macOS)
+            // Until a page coming in has settled, `keepPushedRow` does this.
+            let settled = place.pushed?.settled ?? !growsAbove
+            let moved = follows || !settled ? nil : place.rowsMovedUnder(now.visible)
+            place.hold(now.visible)
+            if let moved { return move(toOffset: now.offsetY + moved) }
+            #else
+            place.hold(now.visible)
+            #endif
             if !follows {
-                extendWindow(state, readerMoves: true)
+                extendWindow(now, readerMoves: true)
                 extendOnceStill()
             }
             return
@@ -985,15 +1000,15 @@ private struct FollowsEnd: ViewModifier {
         let blocks = latest.blocks
         let screen = state.container.height
         let range = window.range(in: blocks)
-        if range.lowerBound > 0, state.offsetY < (readerMoves ? 0.25 : 5) * screen {
+        if range.lowerBound > 0, state.offsetY < (readerMoves ? Self.aheadInMotion : 5) * screen {
             latest.extended = state
             growsAbove = true
-            window.extendUp(in: blocks)
-            // Once they are laid out, in this turn of the run loop.
-            onMainRunLoop(after: 0.1) {
-                growsAbove = false
-                checkPlaceSoon()
+            let first = blocks[range.lowerBound].id
+            place.pushed = place.frames[first].map {
+                PushedRow(id: first, top: $0.minY, height: state.contentHeight, offset: state.offsetY)
             }
+            window.extendUp(in: blocks)
+            endGrowth()
         } else if !readerMoves, range.count > TranscriptWindow.most, state.endOffset - state.offsetY > 10 * screen,
                   let read = place.lastRead {
             latest.extended = state
@@ -1003,6 +1018,75 @@ private struct FollowsEnd: ViewModifier {
             window.extendDown(in: blocks)
         }
     }
+
+    /// How many screens from the first row laid out more come in above while the view moves. On
+    /// the Mac before a flick can get there, where it would stop short.
+    #if os(macOS)
+    private static let aheadInMotion: CGFloat = 1
+    #else
+    private static let aheadInMotion: CGFloat = 0.25
+    #endif
+
+    /// Lets go of the end once the rows coming in above are laid out and the view has moved with
+    /// them. Not after a set time: a page of tall rows took the Mac longer.
+    private func endGrowth(tries: Int = 20) {
+        onMainRunLoop(after: 0.1) {
+            // Another session's view may have taken this one's place, and `place` with it.
+            guard latest.shown else { return growsAbove = false }
+            let landed = place.pushed?.landed ?? true
+            let moves = keepPushedRow()
+            // A row no longer laid out, in a turn that folded, never lands.
+            let gone = place.pushed.map { place.frames[$0.id] == nil } ?? true
+            guard landed && !moves || gone || tries == 0 else { return endGrowth(tries: tries - 1) }
+            growsAbove = false
+            place.pushed = nil
+            checkPlaceSoon()
+        }
+    }
+
+    /// Under the reader's hand on the Mac, moves the view with the row that was the first as
+    /// others come in above it; whether it had to. A flick that had reached that row stayed at
+    /// the top as they came, so more did, and it went on to the session's start. Standing still,
+    /// or with the session's history coming in above, `checkPlace` keeps the place; on the iPhone
+    /// the scroll view does, and setting it would end a flick.
+    @discardableResult private func keepPushedRow() -> Bool {
+        guard let state = latest.state.map(whereItIs), let top = place.pushed.flatMap({ place.frames[$0.id]?.minY }),
+              let offset = place.pushed?.offsetToKeep(top: top, height: state.contentHeight, offset: state.offsetY) else { return false }
+        #if os(macOS)
+        guard !follows, scrolling || moving.now || handJustMoved || wheeled, !place.cameAbove else { return false }
+        move(toOffset: offset)
+        return true
+        #else
+        return false
+        #endif
+    }
+
+    /// `state` with the view where the Mac's scroll view has it now: a tick of the wheel moves
+    /// that before the geometry tells.
+    private func whereItIs(_ state: TranscriptScrollState) -> TranscriptScrollState {
+        var state = state
+        #if os(macOS)
+        if let clip = place.probe?.enclosingScrollView?.contentView {
+            state.visible.origin.y += clip.bounds.minY - state.offsetY
+            state.offsetY = clip.bounds.minY
+        }
+        #endif
+        return state
+    }
+
+    #if os(macOS)
+    /// Moves the view to `y` at once, under the reader's hand. A `ScrollPosition` applies at the
+    /// next layout, and took back the tick of the wheel that came before it: a flick stopped up
+    /// to 60 points short. By it all the same once the scroll is over, as macOS 27 then takes a
+    /// scroll view moved itself back as content comes, and where the content's view is not yet
+    /// tall enough to go there.
+    private func move(toOffset y: CGFloat) {
+        guard scrolling, let view = place.probe?.enclosingScrollView, let content = view.documentView,
+              y + view.contentView.bounds.height <= content.frame.height else { return scroll(toOffset: y) }
+        view.contentView.scroll(to: NSPoint(x: view.contentView.bounds.minX, y: y))
+        view.reflectScrolledClipView(view.contentView)
+    }
+    #endif
 
     private func scrollPhaseChanged(_ phase: ScrollPhase, state: TranscriptScrollState?) {
         // Not `tracking`, a finger resting on it before any scroll: a long press to
@@ -1064,6 +1148,7 @@ private struct FollowsEnd: ViewModifier {
                 latest.state = state
                 // A clamp has moved the view: let go of its offset.
                 if position.y != nil { position = ScrollPosition() }
+                keepPushedRow()
                 checkPlaceSoon()
                 guard !scrolling else { return }
                 #if os(macOS)
@@ -1112,6 +1197,9 @@ private struct FollowsEnd: ViewModifier {
                 // which looks like a tap on the status bar.
                 movedAt = .now
                 latest.shown = true
+                // Left from a page that came in as the transcript was hidden: these rows are laid
+                // out anew.
+                place.pushed = nil
                 log.appeared(key, blocks: blocks.count)
                 latest.blocks = blocks
                 place.rowsMoved = { checkPlaceSoon() }
@@ -1191,7 +1279,24 @@ private struct FollowsEnd: ViewModifier {
     var waiting = false
     /// The transcript is on screen.
     var shown = false
+    /// How many times it has been scrolled to an offset.
+    var scrolls = 0
 }
+
+#if os(macOS)
+/// Gives the transcript's `place` a view in its content.
+private struct ScrollProbe: NSViewRepresentable {
+    let place: TranscriptPlace
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        place.probe = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) { place.probe = view }
+}
+#endif
 
 /// The transcript's last row: its bottom margin, under the last block by the stack's spacing.
 /// Following the end scrolls to it.
