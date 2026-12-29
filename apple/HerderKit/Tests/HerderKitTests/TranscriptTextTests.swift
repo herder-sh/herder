@@ -143,4 +143,23 @@ struct TranscriptTextTests {
         return (0..<context.bytesPerRow * height).count { pixels[$0] > 128 }
     }
 }
+
+/// A stack asks each row for its size several times a layout: the text is measured once a width.
+@MainActor struct TextSizesTests {
+    @Test func aTextIsMeasuredOnceForAWidth() {
+        let sizes = TextSizes()
+        let font = [NSAttributedString.Key.font: PlatformFont.systemFont(ofSize: 13)]
+        let text = NSAttributedString(string: String(repeating: "word ", count: 80), attributes: font)
+        let narrow = sizes.fit(text, in: ProposedViewSize(width: 200, height: nil), lineLimit: nil)
+        let wide = sizes.fit(text, in: ProposedViewSize(width: 400, height: nil), lineLimit: nil)
+        #expect(narrow.height > wide.height)
+        // Built again, as a row is on an update.
+        #expect(sizes.fit(NSAttributedString(string: text.string, attributes: font), in: ProposedViewSize(width: 200, height: 50), lineLimit: nil) == narrow)
+        #expect(sizes.measured == 2)
+        let cut = sizes.fit(text, in: ProposedViewSize(width: 200, height: nil), lineLimit: 1)
+        #expect(cut.height < narrow.height)
+        #expect(sizes.fit(NSAttributedString(string: "word"), in: ProposedViewSize(width: 200, height: nil), lineLimit: nil).height < narrow.height)
+        #expect(sizes.measured == 4)
+    }
+}
 #endif

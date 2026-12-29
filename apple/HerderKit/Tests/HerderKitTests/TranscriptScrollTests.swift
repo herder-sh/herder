@@ -138,6 +138,8 @@ final class TranscriptScrollTests {
                           backing: .buffered, defer: false)
     let started = Date()
     private let transcriptScroll = TranscriptScrollProbe()
+    /// The session is shown as in the agent's chat over a page.
+    private var inAgentPanel = false
 
     init() throws {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
@@ -146,11 +148,41 @@ final class TranscriptScrollTests {
         self.fleet = fleet
     }
 
+    /// The composer growing a line, or the queue over it, takes that much off the transcript's
+    /// view. AppKit took it back to where it was, short of the end by as much, while SwiftUI
+    /// had it at the end.
+    ///
+    /// The last shape is the agent's chat over a page: the session view, narrow and with no header.
+    @Test(arguments: ["long", "sent", "coordinator", "agent's chat"])
+    func theViewStaysAtTheEndAsTheComposerGrows(_ shape: String) async throws {
+        if shape == "coordinator" { loadCoordinator() } else { load() }
+        let size = shape == "agent's chat" ? AgentPanel.size : CGSize(width: 900, height: 700)
+        if shape == "agent's chat" {
+            window.setContentSize(size)
+            inAgentPanel = true
+        }
+        let scroll = try await open()
+        if shape == "agent's chat" {
+            #expect(scroll.atEnd, "opened: \(scroll.position)\n\(transcriptLog())")
+            await reply(turn: "n1", words: 200)
+            #expect(scroll.atEnd, "a reply came: \(scroll.position)\n\(transcriptLog())")
+        }
+        if shape == "sent" { for i in 0..<4 { await reply(turn: "s\(i)", words: 5 + i * 9) } }
+        let tall = scroll.contentView.bounds.height
+        for line in Array(1...6) + [12, 0, 1] {
+            window.setContentSize(NSSize(width: size.width, height: size.height - 16 * CGFloat(line)))
+            await Self.settle(scroll)
+            await Self.spin(0.3)
+            #expect(abs(tall - scroll.contentView.bounds.height - 16 * CGFloat(line)) <= 1, "line \(line) took no room")
+            #expect(drawn(scroll) && scroll.atEnd, "line \(line): \(scroll.position)\n\(transcriptLog())")
+        }
+    }
+
     @Test func aLongSessionOpensAtItsEndAndFollowsWhatComes() async throws {
         load()
         let scroll = try await open()
         #expect(scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
-        #expect(scroll.top > 10_000)
+        #expect(scroll.top > 2000)
         await reply(turn: "n1", words: 200)
         #expect(scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
     }
@@ -159,7 +191,7 @@ final class TranscriptScrollTests {
         show()
         load()
         let scroll = try await open()
-        #expect(scroll.top > 10_000)
+        #expect(scroll.top > 2000)
         #expect(scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
     }
 
@@ -222,9 +254,62 @@ final class TranscriptScrollTests {
     @Test func scrollingUpMovesAsFarAsScrolled() async throws {
         load()
         let scroll = try await open()
-        let top = scroll.top
+        // By the distance from the end, which the rows laid out above do not change.
+        let fromEnd = scroll.fromEnd
         await Self.wheel(scroll, 3000)
-        #expect(abs(scroll.top - (top - 3000)) < 1)
+        #expect(abs(scroll.fromEnd - fromEnd - 3000) < 1, "\(scroll.position)\n\(transcriptLog())")
+    }
+
+    /// Far up a long session the rows far below go. They went as more came in above, and the view,
+    /// keeping its distance from the end meanwhile, moved the reader by their height.
+    @Test func farUpALongSessionTheRowsThatGoBelowMoveNothing() async throws {
+        fleet.applyForTesting(SessionUpdate(events: longSession(&script, turns: 140), streaming: []), to: script.key)
+        let scroll = try await open()
+        var step = 0, went = false
+        while !went, step < 200, textSpot(scroll, "Next step 0.") == nil {
+            step += 1
+            let (text, spot) = try #require(Self.texts(in: scroll).first { $0.0.hasPrefix("Next step") || $0.1 >= 0 })
+            await Self.wheel(scroll, 200)
+            if let now = textSpot(scroll, text), text.hasPrefix("Next step") {
+                #expect(abs(now - spot - 200) < 20, "step \(step): \(scroll.position)\n\(transcriptLog())")
+            }
+            guard step % 10 == 0 else { continue }
+            // Standing still, more rows come in above and those far below go.
+            let still = Self.texts(in: scroll).first { $0.0.hasPrefix("Next step") }
+            let fromEnd = scroll.fromEnd
+            // For as long as they do: on a busy Mac they came after a set time was over.
+            var height = scroll.height, quiet = 0
+            await Self.wait {
+                quiet = scroll.height == height ? quiet + 1 : 0
+                height = scroll.height
+                return quiet >= 75
+            }
+            if let still { #expect(textSpot(scroll, still.0) == still.1, "standing still: \(scroll.position)\n\(transcriptLog())") }
+            went = scroll.fromEnd < fromEnd - 1000
+        }
+        #expect(went, "no rows went below: \(scroll.position)")
+    }
+
+    /// The turn a reader is up in ends and folds all they read, the first row laid out with it.
+    /// The place they had is gone, and looking for it kept the rows above from coming in.
+    @Test func aTurnThatFoldsAroundTheReaderLeavesTheSessionsStartInReach() async throws {
+        fleet.applyForTesting(SessionUpdate(events: longSession(&script, turns: 50) + [script.event(.turnStarted(turnId: "n"))]
+            + (0..<130).map { round in
+                script.event(.itemAdded(item: Item(agentMessage: nil, parentCallId: nil, id: "m\(round)", turnId: "n",
+                                                   body: .assistantMessage(text: "Part \(round) of a long turn."))))
+            }, streaming: []), to: script.key)
+        let scroll = try await open()
+        await Self.wheel(scroll, 1000)
+        try #require(Self.texts(in: scroll).allSatisfy { $0.0.hasPrefix("Part ") }, "\(scroll.position)")
+        fleet.applyForTesting(SessionUpdate(events: [script.event(.turnCompleted(turnId: "n", usage: nil))], streaming: []),
+                              to: script.key)
+        await Self.settle(scroll)
+        var step = 0
+        while Self.texts(in: scroll).allSatisfy({ $0.0 != "Next step 0." }), step < 60 {
+            step += 1
+            await Self.wheel(scroll, 500)
+        }
+        #expect(textSpot(scroll, "Next step 0.") != nil, "the start is out of reach: \(scroll.position)\n\(transcriptLog())")
     }
 
     /// The owner's session went blank on the Mac: rows resizing as they appear (a page's card
@@ -275,13 +360,13 @@ final class TranscriptScrollTests {
         let scroll = try await open()
         #expect(scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
         for flick in 0..<8 {
-            let before = scroll.top
+            let before = scroll.fromEnd
             let moved = await Self.flick(scroll, up: true) { await expectDrawn(scroll, "mid-flick \(flick) up, \($0)") }
             #expect(drawn(scroll), "blank after flick \(flick) at \(scroll.top) of \(scroll.height)")
             // Rows above measured as they land shift the offset a point or so; the jump the owner
             // saw went thousands of points, into the middle of the transcript.
-            #expect(abs((before - scroll.top) - moved) < 20 || scroll.top < 1,
-                    "flick \(flick) of \(moved) moved \(before - scroll.top), to \(scroll.top) of \(scroll.height)")
+            #expect(abs((scroll.fromEnd - before) - moved) < 20 || scroll.top < 1,
+                    "flick \(flick) of \(moved) moved \(scroll.fromEnd - before), to \(scroll.top) of \(scroll.height)")
         }
         while scroll.fromEnd > 1 {
             let before = scroll.top
@@ -330,7 +415,7 @@ final class TranscriptScrollTests {
         fleet.observe(script.key, before: .idle, wasLoaded: true)
         #expect(!fleet.loadingEarlier(script.key))
         await Self.settle(scroll)
-        #expect(scroll.top > 5000, "back at the start: \(scroll.position)")
+        #expect(scroll.top > 1000, "back at the start: \(scroll.position)")
         #expect(textSpot(scroll, read) == spot, "\(scroll.position)\n\(transcriptLog())")
     }
 
@@ -635,6 +720,7 @@ final class TranscriptScrollTests {
     private func show() {
         guard window.contentView?.subviews.isEmpty != false else { return }
         window.contentView = NSHostingView(rootView: NavigationStack { SessionView(fleet: fleet, key: script.key) }
+            .environment(\.inAgentPanel, inAgentPanel)
             .environment(\.observeTranscriptScroll) { [weak transcriptScroll] gesture, isAwayFromEnd in
                 transcriptScroll?.gesture = gesture
                 transcriptScroll?.isAwayFromEnd = isAwayFromEnd
