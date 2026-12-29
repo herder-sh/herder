@@ -1,0 +1,32 @@
+# Temporary: builds and screenshots P44.4 on Linux from a Mac; removed before review.
+name: p44-4-linux
+on:
+  push:
+    branches: [p44-4-workload-linux]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup show active-toolchain || rustup toolchain install
+      - run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libgtk-4-dev libadwaita-1-dev xvfb
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: false
+      - run: cargo clippy -p herder-gtk --all-targets -- -D warnings
+      - name: Screenshots
+        continue-on-error: true
+        run: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" cargo test -p herder-gtk workload_screenshots -- --ignored
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: p44-4
+          path: docs/screenshots/p44-4
+          if-no-files-found: warn
+      - name: herder-gtk tests
+        run: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" cargo test -p herder-gtk
