@@ -270,6 +270,13 @@ struct FleetView: View {
         })
     }
 
+    #if os(iOS)
+    /// Whether a sheet is over the card that shows what is said to the agent.
+    private var coversCard: Bool {
+        sheet != nil || actionRequest != nil || compact && draft != nil || nearbyCard.wrappedValue
+    }
+    #endif
+
     private var presenting: some View {
         content
         .onChange(of: listensNearby, initial: true) { _, listens in nearby.foreground(listens) }
@@ -329,13 +336,24 @@ struct FleetView: View {
             // Its session opened in full another way, as from a link: two of it would show.
             .onChange(observing: { agentInFull }) { _, full in if full { agentOpen = false } }
             // With the line gone, it would come back by itself with the hub.
-            .onChange(observing: { AgentLine.shows(fleet) }) { _, shows in if !shows { agentOpen = false } }
+            .onChange(observing: { AgentLine.shows(fleet) }) { _, shows in
+                if !shows { agentOpen = false }
+                // Talk to your agent waits for one, opened cold.
+                performPending()
+            }
             // A page taken off the agent's messages stays off until another shows, chat open or not.
             .onChange(observing: { agentPageDropped == nil ? nil : agentAccess.page() }) { _, shown in
                 if shown != agentPageDropped { agentPageDropped = nil }
             }
             // The iPhone shows one sheet at a time, and what opens under the chat is not seen.
             .onChange(of: sheet != nil || actionRequest != nil || draft != nil) { _, over in if over { leaveAgentSheet() } }
+            #if os(iOS)
+            // Nor is the card that shows what is being said: that ends there and is kept.
+            .onChange(of: coversCard) { _, over in
+                guard AgentVoice.shared.fleet === fleet else { return }
+                if over { _ = AgentVoice.shared.leaves(.covered) } else { AgentVoice.shared.returns(.covered) }
+            }
+            #endif
             // What is said to the agent names the page on screen, while herder is in front, unless
             // the person took it off the agent's messages.
             .onChange(observing: { agentAccess.page() == agentPageDropped ? nil : agentAccess.page() }, initial: true) { _, page in
@@ -344,7 +362,10 @@ struct FleetView: View {
             .onAppear { AppCommands.shared.windows += 1 }
             .onDisappear {
                 AppCommands.shared.windows -= 1
-                if AgentVoice.shared.fleet === fleet { AgentVoice.shared.pageBehind = nil }
+                if AgentVoice.shared.fleet === fleet {
+                    AgentVoice.shared.pageBehind = nil
+                    AgentVoice.shared.returns(.covered)
+                }
             }
             .onChange(observing: { fleet.machines.filter { $0.connection == .connected }.map(\.hostId) }) { _, _ in
                 performPending()
@@ -354,7 +375,7 @@ struct FleetView: View {
                       let command = AppCommands.shared.take() else { return }
                 // Still waiting: no machine connected in time.
                 let route = CommandRoute(command, fleet: fleet, item: item)
-                follow(route == .wait ? .problem("No machine is connected to chat on") : route)
+                follow(route != .wait ? route : command == .talkToAgent ? .talk : .problem("No machine is connected to chat on"))
             }
     }
 
@@ -487,6 +508,7 @@ struct FleetView: View {
             }
             #else
             .onChange(of: scenePhase) { old, new in
+                if new == .background { AppCommands.shared.forgetTalk() }
                 if new == .active {
                     closeStaleSession()
                 } else if old == .active {
@@ -570,6 +592,11 @@ struct FleetView: View {
     private var shell: some View {
         DesktopShell(fleet: fleet, sheet: $sheet, item: selection, pages: $pages, session: $session, draft: $draft,
                      people: people, opened: opened, perform: perform, agent: agentAccess)
+            #if os(iOS)
+            .overlay(alignment: .bottom) {
+                AgentVoiceCard(fleet: fleet) { perform(.openAgentChat) }.padding(.bottom, 56)
+            }
+            #endif
     }
 
     private var agentAccess: AgentAccess {
@@ -672,6 +699,8 @@ struct FleetView: View {
             } else {
                 agentOpen = !agentInFull && !covered
             }
+        case .talk:
+            talk()
         case .reconnect:
             fleet.wake()
         case .wait:
@@ -679,6 +708,33 @@ struct FleetView: View {
         case .problem(let text):
             fleet.toast = Toast(text: text, failed: true)
         }
+    }
+
+    /// Listens for the agent, with nothing over the card that shows it.
+    private func talk() {
+        let voice = AgentVoice.shared
+        guard voice.state != .listening else { return }
+        // The key that talks also ends a composer's dictation, whose words are then in its draft.
+        if AppCommands.shared.stopDictating() || Dictation.isActive { return }
+        guard welcome == nil, voice.fleet === fleet else {
+            fleet.toast = Toast(text: "Your agent needs a hub.", failed: true)
+            return
+        }
+        #if os(iOS)
+        sheet = nil
+        if compact { draft = nil }
+        if let shown = actionRequest {
+            putOff.insert(shown.id)
+            actionRequest = nil
+        }
+        // Those of the views below too, but not the agent's chat, which has a card of its own.
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            var under = scene.keyWindow?.rootViewController
+            if compact, agentOpen { under = under?.presentedViewController }
+            if let under, under.presentedViewController != nil { under.dismiss(animated: true) }
+        }
+        #endif
+        voice.start()
     }
 
     /// Shows a session just created from a draft: beside the Board or Chats it
@@ -793,8 +849,12 @@ struct FleetView: View {
             }
         }
         .modifier(AgentAccessory(fleet: fleet, inSession: inSession) { agentOpen = true })
+        // Above the tabs and the line over them.
+        .overlay(alignment: .bottom) {
+            if !agentOpen { AgentVoiceCard(fleet: fleet) { agentOpen = !agentInFull }.padding(.bottom, 116) }
+        }
         .sheet(isPresented: $agentOpen) {
-            AgentPanel(fleet: fleet, access: compactAgentAccess)
+            AgentPanel(fleet: fleet, access: compactAgentAccess, inSheet: true)
                 .presentationDetents([.large])
                 .layer(.sheet)
                 .presentationBackground(Theme.sheet)

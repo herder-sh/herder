@@ -125,14 +125,27 @@ final class AgentVoice {
     @ObservationIgnored private var heard = ""
     /// The recording under way ran for `longest`: what it heard is kept, not sent.
     @ObservationIgnored private var tooLong = false
+    /// What `keepAll` kept of the recording under way, before all of it was written down.
+    @ObservationIgnored private var early: String?
+    /// What the person was at when herder left the screen, with the recording under way.
+    private enum Left { case talking, sending }
+    @ObservationIgnored private var left: Left?
+    /// Why nobody sees what shows: herder is off the screen, or a sheet is over the card.
+    enum Unseen { case offScreen, covered }
+    @ObservationIgnored private var unseen: Set<Unseen> = []
     @ObservationIgnored private var withKey = false
     /// Sent once the two seconds are over.
     @ObservationIgnored private var waiting: Said?
     @ObservationIgnored private var undoing: Task<Void, Never>?
     /// On the way to the agent's machine, which has not taken them yet.
-    @ObservationIgnored private var underway: [UUID: Said] = [:]
+    @ObservationIgnored private var underway: [Said] = []
+    /// Those of them that are in the draft meanwhile, where they stay only if they do not go.
+    @ObservationIgnored private var drafted: Set<UUID> = []
     @ObservationIgnored private var leaving: Task<Void, Never>?
     @ObservationIgnored private var answering: Task<Void, Never>?
+    #if os(iOS)
+    @ObservationIgnored private var awake = UIBackgroundTaskIdentifier.invalid
+    #endif
 
     init(dictation: Dictation = Dictation(), undoTime: Duration = AgentVoice.undoTime,
          longest: Duration = AgentVoice.longest) {
@@ -189,6 +202,11 @@ final class AgentVoice {
         }
     }
 
+    /// Starts listening, as an action from outside herder asks; already listening, it goes on.
+    func start() {
+        if state != .listening { toggle() }
+    }
+
     // MARK: Listening
 
     private func listen() {
@@ -215,9 +233,11 @@ final class AgentVoice {
         let id = UUID()
         recording = id
         tooLong = false
+        left = nil
         state = .listening
         let choice = Speech.chosen()
         heard = ""
+        early = nil
         let job = dictation.start(language: choice.language, engine: choice.engine, preferred: choice.preferred,
                                   whisperModel: choice.model, opensFirst: true) { [weak self] in self?.heard = $0 }
         Task { [weak self] in
@@ -243,6 +263,8 @@ final class AgentVoice {
     func cancel() {
         guard state == .listening || state == .finishing else { return }
         recording = nil
+        if let early { drafts.remove(early, from: PromptDrafts.agentKey) }
+        early = nil
         dictation.cancel()
         show(.cancelled)
     }
@@ -252,27 +274,27 @@ final class AgentVoice {
     private func ended(_ id: UUID) {
         guard recording == id else { return }
         recording = nil
-        let finished = state == .finishing && !tooLong
+        let finished = state == .finishing && !tooLong && left != .talking
         // What the preview had, when the recording ended without its words.
         let words = heard.isEmpty ? dictation.lastPartial : heard
         switch dictation.failure {
         case .access: show(.problem(.microphoneRefused))
         case .microphone:
-            keep(words)
+            keepHeard(words)
             show(.problem(.microphone(dictation.error ?? "")))
         case .recognition:
-            keep(words)
+            keepHeard(words)
             show(.problem(.recognition(dictation.error ?? "")))
         case .silence where words.isEmpty: show(.silent)
         case .silence, nil:
             if !heard.isEmpty, finished {
-                send(Said(words: heard, question: question, page: page))
+                send(Said(words: heard, question: question, page: page), now: left == .sending)
             } else if words.isEmpty {
                 show(.silent)
             } else {
                 // The recording ended while the person still talked, as when headphones come or go
                 // or another dictation starts; or its words came to nothing at the end.
-                keep(words)
+                keepHeard(words)
                 show(.problem(.notSent))
             }
         }
@@ -280,13 +302,18 @@ final class AgentVoice {
 
     // MARK: Sending
 
-    private func send(_ said: Said) {
+    /// Sends `said` once it can no longer be taken back; `now` when nobody is there to.
+    private func send(_ said: Said, now: Bool) {
         guard let fleet, fleet.lists.agent != nil else {
             keep(said.words)
             return show(.problem(.away))
         }
-        waiting = said
         leaving?.cancel()
+        if now {
+            state = .idle
+            return deliver(said)
+        }
+        waiting = said
         state = .sent(answered: said.question.map { Self.asks($0, in: fleet) } ?? false)
         undoing = Task { [weak self, undoTime] in
             guard (try? await Task.sleep(for: undoTime)) != nil, let self, let said = self.takeWaiting() else { return }
@@ -309,14 +336,18 @@ final class AgentVoice {
     }
 
     private func deliver(_ said: Said) {
-        underway[said.id] = said
+        underway.append(said)
+        if unseen.contains(.offScreen) { draftUnderway() }
         let withKey = withKey
         Task { [weak self] in
             guard let self else { return }
             let sent = await arrives(said)
-            guard underway.removeValue(forKey: said.id) != nil else { return }
-            if !sent {
-                keep(said.words)
+            underway.removeAll { $0.id == said.id }
+            let kept = drafted.remove(said.id) != nil
+            if sent, kept {
+                drafts.remove(said.words, from: PromptDrafts.agentKey)
+            } else if !sent {
+                if !kept { keep(said.words) }
                 let away = fleet?.lists.agent == nil
                 // Listening anew by then: the chat has the words, and says so on its own.
                 if recording == nil, waiting == nil { show(.problem(away ? .away : .notSent)) }
@@ -356,14 +387,106 @@ final class AgentVoice {
         if !words.isEmpty { drafts.append(words, to: PromptDrafts.agentKey) }
     }
 
-    /// herder quits: what is not with the agent's machine goes to the draft.
+    /// Keeps the `words` of the recording that ended, in place of what was kept of it before.
+    private func keepHeard(_ words: String) {
+        defer { early = nil }
+        if words.isEmpty || words == early { return }
+        drafts.append(words, to: PromptDrafts.agentKey, instead: early ?? "")
+    }
+
+    /// Puts what is on its way in the draft until it has arrived.
+    private func draftUnderway() {
+        for said in underway where drafted.insert(said.id).inserted { keep(said.words) }
+    }
+
+    /// herder quits, or iOS puts it to sleep: what is not with the agent's machine goes to the
+    /// draft. A recording still being written down is kept as far as it is, and whole, but not
+    /// sent, if herder lives on to finish it.
     func keepAll() {
         if let said = takeWaiting() { keep(said.words) }
-        for said in underway.values { keep(said.words) }
-        underway = [:]
-        if recording != nil { keep(dictation.partial) }
-        recording = nil
+        draftUnderway()
+        if recording != nil, early == nil {
+            left = .talking
+            early = dictation.partial
+            keep(dictation.partial)
+        }
     }
+
+    /// herder leaves the screen. What is being said ends there and is kept, not sent; what was sent
+    /// goes at once, with nobody there to take it back. Whether any of it is still on its way.
+    func leaves(_ why: Unseen = .offScreen) -> Bool {
+        unseen.insert(why)
+        if recording != nil, left == nil {
+            left = state == .finishing ? .sending : .talking
+            finish()
+        }
+        if let said = takeWaiting() {
+            state = .idle
+            deliver(said)
+        }
+        // The person can end herder from here, which it is not told of.
+        if why == .offScreen { draftUnderway() }
+        return pending
+    }
+
+    /// herder is on the screen again: what came meanwhile shows for its whole time.
+    func returns(_ why: Unseen = .offScreen) {
+        guard unseen.remove(why) != nil else { return }
+        if why == .offScreen {
+            // Still on its way: out of the composer, which the person would send again.
+            for said in underway.reversed() where drafted.remove(said.id) != nil {
+                drafts.remove(said.words, from: PromptDrafts.agentKey)
+            }
+        }
+        guard unseen.isEmpty else { return }
+        if Self.tells(state) { show(state) }
+    }
+
+    /// Whether `state` says what the person has to know, and so waits for them.
+    private static func tells(_ state: State) -> Bool {
+        switch state {
+        case .problem, .answer: true
+        default: false
+        }
+    }
+
+    /// Whether words are still being written down or on their way.
+    private var pending: Bool { recording != nil || !underway.isEmpty }
+
+    #if os(iOS)
+    /// Leaves the screen, then lets the client sleep: at once, or when the words that are on their
+    /// way have arrived, for which iOS gives the app a moment more.
+    func background(then suspend: @escaping @MainActor () -> Void) {
+        guard leaves() else { return suspend() }
+        guard awake == .invalid else { return }
+        awake = UIApplication.shared.beginBackgroundTask(withName: "agent-voice") { [weak self] in
+            // iOS calls it on the main thread, and ends the app unless the task ends now.
+            MainActor.assumeIsolated {
+                self?.keepAll()
+                if UIApplication.shared.applicationState == .background { suspend() }
+                self?.endBackground()
+            }
+        }
+        guard awake != .invalid else {
+            // iOS gives no time.
+            keepAll()
+            return suspend()
+        }
+        Task {
+            while pending, (try? await Task.sleep(for: .milliseconds(100))) != nil {}
+            // Unless iOS ended the wait, and with it this.
+            guard awake != .invalid else { return }
+            if UIApplication.shared.applicationState == .background { suspend() }
+            endBackground()
+        }
+    }
+
+    private func endBackground() {
+        guard awake != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(awake)
+        awake = .invalid
+    }
+    #endif
 
     // MARK: Questions
 
@@ -414,7 +537,7 @@ final class AgentVoice {
         }
     }
 
-    /// Shows `next` for its time, longer while the pointer is on it.
+    /// Shows `next` for its time, longer while the pointer is on it or nobody sees it.
     private func show(_ next: State) {
         state = next
         leaving?.cancel()
@@ -425,13 +548,15 @@ final class AgentVoice {
         }
         leaving = Task { [weak self] in
             guard (try? await Task.sleep(for: time)) != nil else { return }
-            while self?.hovered == true {
+            while self?.stays(next) == true {
                 guard (try? await Task.sleep(for: .milliseconds(500))) != nil else { return }
             }
             guard let self, self.state == next else { return }
             self.state = .idle
         }
     }
+
+    private func stays(_ state: State) -> Bool { hovered || !unseen.isEmpty && Self.tells(state) }
 
     /// A button of what shows was used, or the question answered.
     func dismiss() {
@@ -485,14 +610,9 @@ extension AgentVoice {
 
 extension AgentVoice.Problem {
     /// The headline, and what helps under it.
-    func text(name: String) -> (title: String, detail: String?) {
-        #if os(macOS)
-        let settings = "System Settings"
-        #else
-        let settings = "Settings"
-        #endif
-        return switch self {
-        case .microphoneRefused: ("herder can’t use the microphone", "Allow it once in \(settings), or type to \(name).")
+    func text(name: String, inApp: Bool) -> (title: String, detail: String?) {
+        switch self {
+        case .microphoneRefused: ("herder can’t use the microphone", "Allow it once in \(inApp ? "Settings" : "System Settings"), or type to \(name).")
         case .microphone(let why): (why, nil)
         case .recognition(let why): ("Speech recognition failed", why)
         case .away: ("\(name) isn’t running. Your words are kept in the chat.", nil)

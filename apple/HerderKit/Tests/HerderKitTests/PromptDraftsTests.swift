@@ -100,6 +100,14 @@ struct PromptDraftsTests {
             #expect(drafts.unsent == listed)
             #expect(drafts.sent.isEmpty)
         }
+
+        // Arrived after all, they leave it as it was.
+        drafts.remove("and merge it.", from: PromptDrafts.agentKey)
+        none.remove("Merge it.", from: PromptDrafts.agentKey)
+        #expect(drafts.load(PromptDrafts.agentKey)?.text == "Look at this")
+        #expect(drafts.load(PromptDrafts.agentKey)?.herderImages == [image])
+        #expect(drafts.unsent == listed)
+        #expect(none.load(PromptDrafts.agentKey) == nil)
     }
 
     /// The agent's open composer shows more than what was kept a moment ago: the words go after
@@ -108,7 +116,7 @@ struct PromptDraftsTests {
         let id = UUID()
         var shown = "Look at"
         drafts.save(.init(text: shown, images: []), for: PromptDrafts.agentKey)
-        drafts.composer(id, of: PromptDrafts.agentKey) { shown = Dictation.appending($0, to: shown) }
+        drafts.composer(id, of: PromptDrafts.agentKey) { shown = PromptDrafts.putting($0, to: shown, instead: $1) }
         shown += " the release"
         drafts.append("and merge it.", to: PromptDrafts.agentKey)
         #expect(shown == "Look at the release and merge it.")

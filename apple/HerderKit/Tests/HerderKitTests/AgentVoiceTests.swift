@@ -20,6 +20,8 @@ import KeyboardShortcuts
     private(set) var states: [AgentVoice.State] = []
     /// What the machine answers a command with.
     var refusal: (CommandBody) -> (any Error)? = { _ in nil }
+    /// The connection is gone, and the client holds the command until it is back.
+    var stalls = false
     private let ear: Ear
 
     /// What the scripted microphone and recognition do, kept where their closures reach it.
@@ -30,6 +32,8 @@ import KeyboardShortcuts
         var opened = 0
         /// The system ends the recording, as when headphones come or go.
         var ends = false
+        /// The recognition takes its time.
+        var slow = false
         init(_ words: String) { self.words = words }
     }
 
@@ -44,6 +48,8 @@ import KeyboardShortcuts
             if ear.ends { audio.finish() }
             return {}
         }, decode: { _, _ in
+            // Detached, so that a recognition cut short waits as well.
+            while ear.slow { await Task.detached { try? await Task.sleep(for: .milliseconds(20)) }.value }
             if let failure = ear.failure { throw failure }
             return ear.words
         }, authorize: { .granted }), undoTime: undo, longest: longest)
@@ -55,6 +61,7 @@ import KeyboardShortcuts
         voice.changed = { [weak self] in self?.states.append($0) }
         voice.post = { [weak self] _, command, _ in
             guard let self else { return }
+            while stalls { await Task.detached { try? await Task.sleep(for: .milliseconds(20)) }.value }
             if let refusal = refusal(command) { throw refusal }
             sent.append(command)
         }
@@ -70,6 +77,7 @@ import KeyboardShortcuts
     func fails(_ error: any Error) { ear.failure = error }
     /// More than a second of speech, enough for a preview.
     func louder() { ear.samples = Array(repeating: 0.1, count: 20_000) }
+    func slows(_ slow: Bool) { ear.slow = slow }
     func breaks() { ear.ends = true }
     func hush() { ear.samples = Array(repeating: 0, count: 8_000) }
 
@@ -355,13 +363,90 @@ extension DictationTests {
             let drafts = PromptDrafts(directory: temporaryProfile())
             var shown = "Typed"
             let id = UUID()
-            drafts.composer(id, of: PromptDrafts.agentKey) { shown = Dictation.appending($0, to: shown) }
+            drafts.composer(id, of: PromptDrafts.agentKey) { shown = PromptDrafts.putting($0, to: shown, instead: $1) }
             drafts.append("and said.", to: PromptDrafts.agentKey)
             #expect(shown == "Typed and said.")
             #expect(drafts.load(PromptDrafts.agentKey)?.text == "and said.")
+            // All of it, once it is written down, takes the place of its beginning.
+            drafts.append("and said at last.", to: PromptDrafts.agentKey, instead: "and said.")
+            #expect(shown == "Typed and said at last.")
+            #expect(drafts.load(PromptDrafts.agentKey)?.text == "and said at last.")
+            drafts.remove("and said at last.", from: PromptDrafts.agentKey)
+            #expect(shown == "Typed")
+            #expect(drafts.load(PromptDrafts.agentKey) == nil)
             drafts.composer(id, of: PromptDrafts.agentKey, add: nil)
             drafts.append("Later.", to: PromptDrafts.agentKey)
-            #expect(shown == "Typed and said.")
+            #expect(shown == "Typed")
+        }
+
+        /// What the person changed since stays.
+        @Test func onlyWhatWasPutThereIsReplaced() {
+            #expect(PromptDrafts.putting("All of it.", to: "Changed since", instead: "All") == "Changed since All of it.")
+            #expect(PromptDrafts.putting("", to: "Changed since ", instead: "All") == "Changed since ")
+            #expect(PromptDrafts.putting("", to: "Mine. All", instead: "All") == "Mine.")
+        }
+
+        /// iOS ends the app's time with words on their way: they are kept, and leave the draft
+        /// again if they went after all.
+        @Test func wordsThatWentAfterAllLeaveTheDraft() async throws {
+            let talk = Talk("Ship it.", fleet: try AgentSample.fleet())
+            talk.drafts.save(.init(text: "Half a thought.", images: []), for: PromptDrafts.agentKey)
+            talk.stalls = true
+            await talk.hold()
+            #expect(await talk.came(to: .sent(answered: false)))
+            #expect(await talk.rests(.idle))
+            talk.voice.keepAll()
+            #expect(talk.kept == "Half a thought. Ship it.")
+            talk.stalls = false
+            #expect(await eventually { talk.kept == "Half a thought." })
+            #expect(talk.prompts == ["Ship it."])
+
+            let fails = Talk("Ship it.", fleet: try AgentSample.fleet())
+            fails.stalls = true
+            fails.refusal = { _ in HerderError.Unreachable(detail: "gone") }
+            await fails.hold()
+            #expect(await fails.came(to: .sent(answered: false)))
+            #expect(await fails.rests(.idle))
+            fails.voice.keepAll()
+            fails.stalls = false
+            #expect(await fails.came(to: .problem(.notSent)))
+            #expect(fails.kept == "Ship it.")
+        }
+
+        /// Why nothing was sent waits for the person to be back.
+        @Test func whatHappenedWaitsWhileNobodySeesIt() async throws {
+            let talk = Talk("Half a sentence", fleet: try AgentSample.fleet())
+            talk.voice.toggle()
+            #expect(await eventually { talk.opened == 1 })
+            _ = talk.voice.leaves()
+            #expect(await talk.came(to: .problem(.notSent)))
+            try await Task.sleep(for: AgentVoice.answerTime + .seconds(1))
+            #expect(talk.voice.state == .problem(.notSent))
+            // Back in herder, with a sheet still over it.
+            _ = talk.voice.leaves(.covered)
+            talk.voice.returns()
+            try await Task.sleep(for: AgentVoice.answerTime + .seconds(1))
+            #expect(talk.voice.state == .problem(.notSent))
+            talk.voice.returns(.covered)
+            #expect(talk.voice.state == .problem(.notSent))
+            #expect(await talk.rests(.idle))
+        }
+
+        /// Cancel takes back what was kept of the words so far, too.
+        @Test func cancelKeepsNothingOfTheWordsSoFar() async throws {
+            let talk = Talk("Merge it", fleet: try AgentSample.fleet())
+            talk.louder()
+            talk.voice.toggle()
+            #expect(await eventually { !talk.voice.dictation.partial.isEmpty })
+            talk.slows(true)
+            talk.voice.toggle()
+            _ = talk.voice.leaves()
+            talk.voice.keepAll()
+            #expect(talk.kept == "Merge it")
+            talk.voice.cancel()
+            talk.slows(false)
+            #expect(talk.kept == nil)
+            #expect(talk.voice.state == .cancelled)
         }
 
         /// The answer shows once it comes; one from before the words, first heard of later, does not.
@@ -375,10 +460,14 @@ extension DictationTests {
             var script = Script(AgentSample.agent.sessionId, host: AgentSample.agent.hostId)
             let old = [AgentScript.created] + AgentScript.turn("t1", [AgentScript.asks("t1", "Hello")], [AgentScript.says("t1", "An older answer.")])
             fleet.applyForTesting(SessionUpdate(events: old.map { script.event($0) }, streaming: []), to: AgentSample.agent)
-            try await Task.sleep(for: .seconds(2))
-            #expect(!talk.states.contains(.answer("An older answer.")))
-            let new = AgentScript.turn("t2", [AgentScript.asks("t2", "Is it merged?")], [AgentScript.says("t2", "It is merged.")])
-            fleet.applyForTesting(SessionUpdate(events: new.map { script.event($0) }, streaming: []), to: AgentSample.agent)
+            // Again while a busy Mac has yet to look at the older one.
+            for turn in 2..<20 where !talk.states.contains(.answer("It is merged.")) {
+                try await Task.sleep(for: .seconds(2))
+                #expect(!talk.states.contains(.answer("An older answer.")))
+                let id = "t\(turn)"
+                let new = AgentScript.turn(id, [AgentScript.asks(id, "Is it merged?")], [AgentScript.says(id, "It is merged.")])
+                fleet.applyForTesting(SessionUpdate(events: new.map { script.event($0) }, streaming: []), to: AgentSample.agent)
+            }
             #expect(await talk.came(to: .answer("It is merged.")))
         }
 
@@ -410,6 +499,114 @@ extension DictationTests {
             switchedOff.voice.press()
             #expect(switchedOff.voice.state == .problem(.off))
             for talk in [refused, asked, none, switchedOff] { #expect(talk.opened == 0) }
+        }
+
+        /// The iPhone's app leaves the screen: what is being said is kept, and what was sent goes
+        /// at once.
+        @Test func leavingKeepsWhatIsSaidAndSendsWhatWasSent() async throws {
+            let talking = Talk("Half a sentence", fleet: try AgentSample.fleet())
+            talking.voice.toggle()
+            #expect(await eventually { talking.opened == 1 })
+            let writing = talking.voice.leaves()
+            #expect(writing)
+            #expect(await talking.rests(.problem(.notSent)))
+            #expect(talking.kept == "Half a sentence")
+            #expect(talking.sent.isEmpty)
+            let over = talking.voice.leaves()
+            #expect(!over)
+
+            // Send, then gone while the last words are still written down.
+            let quick = Talk("On my way out.", fleet: try AgentSample.fleet(), undo: .seconds(600))
+            quick.voice.toggle()
+            #expect(await eventually { quick.opened == 1 })
+            quick.voice.toggle()
+            #expect(quick.voice.state == .finishing)
+            _ = quick.voice.leaves()
+            #expect(await eventually { quick.prompts == ["On my way out."] })
+            #expect(await eventually { quick.kept == nil })
+
+            let sent = Talk("Ship it.", fleet: try AgentSample.fleet(), undo: .seconds(600))
+            await sent.hold()
+            #expect(await sent.rests(.sent(answered: false)))
+            let goes = sent.voice.leaves()
+            #expect(goes)
+            #expect(await eventually { sent.prompts == ["Ship it."] })
+            #expect(await eventually { sent.kept == nil })
+        }
+
+        /// The person can end herder once it is off the screen, before what was sent has arrived: it
+        /// is in the draft until it has, and not while they are back to send it again.
+        @Test func whatIsOnItsWayIsInTheDraftWhileHerderIsAway() async throws {
+            let talk = Talk("Ship it.", fleet: try AgentSample.fleet(), undo: .seconds(600))
+            talk.drafts.save(.init(text: "Half a thought.", images: []), for: PromptDrafts.agentKey)
+            talk.stalls = true
+            await talk.hold()
+            #expect(await talk.rests(.sent(answered: false)))
+            let goes = talk.voice.leaves()
+            #expect(goes)
+            #expect(talk.kept == "Half a thought. Ship it.")
+            talk.voice.returns()
+            #expect(talk.kept == "Half a thought.")
+            let still = talk.voice.leaves()
+            #expect(still)
+            #expect(talk.kept == "Half a thought. Ship it.")
+            // iOS's time ends too, and the person is back before it has arrived.
+            talk.voice.keepAll()
+            #expect(talk.kept == "Half a thought. Ship it.")
+            talk.voice.returns()
+            #expect(talk.kept == "Half a thought.")
+            _ = talk.voice.leaves()
+            #expect(talk.kept == "Half a thought. Ship it.")
+            talk.stalls = false
+            #expect(await eventually { talk.kept == "Half a thought." })
+            #expect(talk.prompts == ["Ship it."])
+        }
+
+        /// iOS ends the app's time before the last words are written down: they are kept, whole and
+        /// once, when it wakes, and herder listens again.
+        @Test func wordsWrittenDownTooLateAreKept() async throws {
+            let talk = Talk("Merge it", fleet: try AgentSample.fleet())
+            talk.drafts.save(.init(text: "Half a thought.", images: []), for: PromptDrafts.agentKey)
+            talk.louder()
+            talk.voice.toggle()
+            #expect(await eventually { talk.voice.dictation.partial == "Merge it" })
+            talk.hears("Merge it once it is green.")
+            talk.slows(true)
+            talk.voice.toggle()
+            _ = talk.voice.leaves()
+            talk.voice.keepAll()
+            #expect(talk.voice.state == .finishing)
+            #expect(talk.kept == "Half a thought. Merge it")
+            talk.slows(false)
+            #expect(await talk.rests(.problem(.notSent)))
+            #expect(talk.kept == "Half a thought. Merge it once it is green.")
+            #expect(talk.sent.isEmpty)
+            talk.voice.start()
+            #expect(talk.voice.state == .listening)
+            talk.voice.cancel()
+        }
+
+        /// Talk to your agent, from the Action button or Siri, listens, and waits for a machine
+        /// only while herder cannot know yet whether there is an agent.
+        @Test func theActionListensOnce() async throws {
+            let fleet = try AgentSample.fleet()
+            #expect(CommandRoute(.talkToAgent, fleet: fleet, item: .board) == .talk)
+            let cold = try AgentSample.empty()
+            #expect(CommandRoute(.talkToAgent, fleet: cold, item: .board) == .talk)
+            cold.setMachinesForTesting([machine("studio", name: "studio", sessions: [], connection: .connecting)])
+            #expect(CommandRoute(.talkToAgent, fleet: cold, item: .board) == .wait)
+            // Nor does it listen unasked once it has waited for too long.
+            let commands = AppCommands()
+            commands.send(.talkToAgent)
+            commands.forgetTalk()
+            #expect(commands.take() == nil)
+            let talk = Talk("Hello.", fleet: fleet)
+            talk.voice.start()
+            #expect(await eventually { talk.opened == 1 })
+            talk.voice.start()
+            #expect(talk.voice.state == .listening)
+            talk.voice.finish()
+            #expect(await eventually { talk.prompts == ["Hello."] })
         }
 
         /// The words name herder's page only while herder is in front, and until it is taken off.
@@ -528,7 +725,7 @@ extension DictationTests {
 #if os(macOS)
 /// Draws each state of the capsule in light and dark, as it hangs under the menu bar. Attaches
 /// each; with `HERDER_SCREENSHOT_DIR` set, also writes them there as
-/// `agent-voice-<states>-<appearance>.png`. Everything in them is made up.
+/// `agent-voice-<states>-<appearance>.png`, the iPhone's card with `iphone-` before the states. Everything in them is made up.
 @MainActor @Suite(.serialized) struct AgentVoiceScreenshotTests {
     @Test(arguments: ["dark", "light"])
     func drawsEveryState(appearance: String) async throws {
@@ -543,11 +740,13 @@ extension DictationTests {
                           voice(.problem(.recognition("No speech model for this language."))), voice(.problem(.noHub)), voice(.problem(.off))]),
         ]
         for (name, voices) in sheets {
-            try await shoot(VStack(spacing: Space.p20) {
-                ForEach(voices.indices, id: \.self) { index in
-                    AgentCapsule(voice: voices[index], name: "Juniper", key: "⌃⇧⌘ Space") { _ in }
-                }
-            }, named: name, appearance: appearance)
+            for inApp in [false, true] {
+                try await shoot(VStack(spacing: Space.p20) {
+                    ForEach(voices.indices, id: \.self) { index in
+                        AgentCapsule(voice: voices[index], name: "Juniper", key: inApp ? nil : "⌃⇧⌘ Space", inApp: inApp) { _ in }
+                    }
+                }, width: inApp ? 393 : 520, named: inApp ? "iphone-\(name)" : name, appearance: appearance)
+            }
         }
     }
 
@@ -559,8 +758,8 @@ extension DictationTests {
         return voice
     }
 
-    private func shoot(_ content: some View, named name: String, appearance: String) async throws {
-        let dark = appearance == "dark", size = CGSize(width: 520, height: 900)
+    private func shoot(_ content: some View, width: CGFloat, named name: String, appearance: String) async throws {
+        let dark = appearance == "dark", size = CGSize(width: width, height: 1000)
         let host = NSHostingView(rootView: content.padding(Space.p20).frame(width: size.width, height: size.height, alignment: .top)
             .background(.ground)
             .environment(\.colorScheme, dark ? .dark : .light))

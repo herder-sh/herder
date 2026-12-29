@@ -3,7 +3,8 @@ import Herder
 
 /// What Siri and the Shortcuts app do in herder, for the intents in apple/App: on the fleet the
 /// app's window shows, through the same commands as its menu bar. Nothing here approves a
-/// tool call, answers a question or opens a terminal; those stay in the app, in front of you.
+/// tool call or opens a terminal; those stay in the app, in front of you. Only what you say after
+/// `talkToAgent` may answer a question, your agent's own, which the app shows as you speak.
 @MainActor
 public enum ShortcutActions {
     /// A project, as Shortcuts lists it.
@@ -51,6 +52,21 @@ public enum ShortcutActions {
     /// Opens a new chat with dictation listening.
     public static func speakToChat() {
         AppCommands.shared.send(.speakToChat)
+    }
+
+    /// Listens for your agent.
+    public static func talkToAgent() {
+        #if os(macOS)
+        // Its capsule needs no window; the window that takes the command may open much later.
+        if let fleet = AgentVoice.shared.fleet, fleet.lists.agent != nil || fleet.agentHub != nil {
+            return AgentVoice.shared.start()
+        }
+        Task {
+            try? await Task.sleep(for: patience + .seconds(1))
+            AppCommands.shared.forgetTalk()
+        }
+        #endif
+        AppCommands.shared.send(.talkToAgent)
     }
 
     /// Starts a chat with `prompt` on the machine New Chat picks, and opens it; returns the

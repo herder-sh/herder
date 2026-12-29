@@ -3,7 +3,8 @@ import HerderKit
 
 // herder in Siri, Spotlight, the Shortcuts app, and the iPhone's Action button: thin intents
 // over `ShortcutActions`, which carries each out in the app's window. None approves a tool
-// call, answers a question or opens a terminal.
+// call or opens a terminal, and only what you say after Talk to your agent may answer a
+// question, your agent's own.
 
 /// A new chat with dictation listening: talk, then press again or Return.
 struct SpeakToChatIntent: AppIntent {
@@ -16,6 +17,22 @@ struct SpeakToChatIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         ShortcutActions.speakToChat()
+        return .result()
+    }
+}
+
+/// herder opens listening for your personal agent. Opening it asks for Face ID or the passcode on
+/// a locked iPhone, so nothing is recorded before.
+struct TalkToAgentIntent: AppIntent {
+    static var title: LocalizedStringResource { "Talk to your agent" }
+    static var description: IntentDescription {
+        IntentDescription("Opens herder, listening for your personal agent.")
+    }
+    static var openAppWhenRun: Bool { true }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        ShortcutActions.talkToAgent()
         return .result()
     }
 }
@@ -206,6 +223,14 @@ struct HerderShortcuts: AppShortcutsProvider {
             ],
             shortTitle: "Speak to chat",
             systemImageName: "mic")
+        AppShortcut(
+            intent: TalkToAgentIntent(),
+            phrases: [
+                "Talk to my agent in \(.applicationName)",
+                "Talk to my \(.applicationName) agent",
+            ],
+            shortTitle: "Talk to your agent",
+            systemImageName: "waveform")
         AppShortcut(
             intent: AskIntent(),
             phrases: [

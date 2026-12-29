@@ -276,9 +276,7 @@ struct AgentLineBar: View {
                     .accessibilityLabel("\(fleet.agentName), your agent, \(line.text)")
                     .accessibilityIdentifier("agent-line")
                     AgentLineAnswers(fleet: fleet, line: line, open: open)
-                    #if os(macOS)
                     AgentTalkButton(fleet: fleet)
-                    #endif
                 }
                 .padding(.horizontal, Space.p12)
                 .frame(height: touch ? 44 : 36)
@@ -334,6 +332,8 @@ struct AgentPanel: View {
     let fleet: Fleet
     let access: AgentAccess
     var drafts: PromptDrafts = .shared
+    /// Whether it is the iPhone's sheet, over everything else.
+    var inSheet = false
     /// The page behind, followed apart from this view's body: a session's name changes with
     /// everything that session streams.
     @State private var page: String?
@@ -362,6 +362,13 @@ struct AgentPanel: View {
         }
         .background(.ground)
         .onChange(observing: access.page, initial: true) { _, shown in page = shown }
+        #if os(iOS)
+        // Over the composer, which the words go to when they cannot be sent. Where the chat floats
+        // over the page, the page's own card shows.
+        .overlay(alignment: .bottom) {
+            if inSheet { AgentVoiceCard(fleet: fleet) {}.padding(.bottom, Space.p12) }
+        }
+        #endif
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("agent-chat")
     }
@@ -385,6 +392,9 @@ struct AgentPanel: View {
                     .help("Open in full")
                     .accessibilityLabel("Open in full")
             }
+            #if os(iOS)
+            AgentTalkButton(fleet: fleet)
+            #endif
             HeaderButton(symbol: "xmark") { access.open = false }
                 .keyboardShortcut(.cancelAction)
                 .help("Close", shortcut: .agentChat)
@@ -437,7 +447,7 @@ private struct AgentAway: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             if let content = drafts.load(PromptDrafts.agentKey) { kept = content }
-            drafts.composer(id, of: PromptDrafts.agentKey) { kept.text = Dictation.appending($0, to: kept.text) }
+            drafts.composer(id, of: PromptDrafts.agentKey) { kept.text = PromptDrafts.putting($0, to: kept.text, instead: $1) }
         }
         .onDisappear { drafts.composer(id, of: PromptDrafts.agentKey, add: nil) }
         // At once: the agent's own composer reads it as soon as one runs.
@@ -453,20 +463,25 @@ struct AgentPill: View {
 
     var body: some View {
         if let line = AgentLine.now(fleet) {
-            Button(action: open) {
-                HStack(spacing: Space.p8) {
-                    AgentStateMark(name: fleet.agentName, size: 28, state: line.badge)
-                    Text(line.text).font(Theme.label).foregroundStyle(line.tone.color)
-                        .lineLimit(1).truncationMode(.tail)
-                    Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                Button(action: open) {
+                    HStack(spacing: Space.p8) {
+                        AgentStateMark(name: fleet.agentName, size: 28, state: line.badge)
+                        Text(line.text).font(Theme.label).foregroundStyle(line.tone.color)
+                            .lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, Space.p12)
+                    .frame(maxHeight: .infinity)
+                    .contentShape(.rect)
                 }
-                .padding(.horizontal, Space.p12)
-                .frame(maxHeight: .infinity)
-                .contentShape(.rect)
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(fleet.agentName), your agent, \(line.text)")
+                .accessibilityIdentifier("agent-line")
+                #if os(iOS)
+                AgentTalkButton(fleet: fleet).padding(.trailing, Space.p8)
+                #endif
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("\(fleet.agentName), your agent, \(line.text)")
-            .accessibilityIdentifier("agent-line")
         }
     }
 }

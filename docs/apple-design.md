@@ -789,6 +789,16 @@ The words and rules are in `docs/specs/personal-agent.md` ("Voice on the Mac" of
 - Screenshots: `agent-voice-*.png` (HerderKit's tests, every state in light and dark). The key, the
   microphone and the login item cannot be tried in CI.
 
+#### 4.8.3 Talking to the personal agent on the iPhone (`AgentVoiceCard`, `TalkToAgentIntent`)
+
+- The microphone (`AgentTalkButton`) ends the line and the chat's header; the iPad's line has it too.
+- **Talk to your agent** is an App Intent for the Action button, the Shortcuts app and Siri. It opens
+  herder listening, so a locked iPhone asks for Face ID or the passcode first.
+- `AgentVoiceCard` is the capsule over the page, above the tabs, or in the chat's sheet, with
+  **Cancel** and **Send** in place of the Mac's keys.
+- Leaving the app keeps what is being said in the chat's draft and sends at once what was sent.
+- Screenshots: `agent-voice-iphone-*.png` (HerderKit's tests).
+
 ### 4.9 Activity (`Activity`, `ActivityChip`, `ActivityPanel`)
 
 One place for everything long-running this device started: CLI installs and updates, account
