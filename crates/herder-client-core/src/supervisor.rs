@@ -3579,7 +3579,7 @@ mod tests {
     #[test]
     fn a_hubs_pending_asks_are_live_values_each_list_replacing_the_last() {
         let ask = |id: &str| herder_protocol::PendingAsk {
-            host_id: HostId::new("h1"),
+            host_id: herder_protocol::HostId::new("h1"),
             session_id: SessionId::new(id),
             parent: None,
             project_id: herder_protocol::ProjectId::new("herder"),
