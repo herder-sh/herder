@@ -84,16 +84,17 @@ import Testing
         // Their own events say when each turn on trash-can-01 started, and on which provider.
         for (index, session) in trashSessions.enumerated() {
             let key = SessionKey(hostId: "trash", sessionId: session.0)
-            let started = now.addingTimeInterval(-Double([47 * 60 + 12, 8 * 60 + 40, 95][index]))
-            let bodies: [EventBody] = [
-                .sessionCreated(repo: "/src/herder", worktree: "/wt/herder", branch: "herder/x", provider: session.2,
-                                accountId: "main", model: "default", permissionMode: .ask, parent: nil, parentHost: nil,
-                                task: nil, failoverPin: nil, chat: false, origin: nil, personalAgent: nil, scheduleRun: nil),
-                .titleChanged(title: session.1, source: .auto),
-                .turnStarted(turnId: "t1"),
-            ]
-            let events = bodies.enumerated().map { seq, body in
-                Event(sessionId: session.0, seq: UInt64(seq + 1), at: started.ISO8601Format(), by: nil, body: body)
+            let ago: [TimeInterval] = [47 * 60 + 12, 8 * 60 + 40, 95]
+            let at = now.addingTimeInterval(-ago[index]).ISO8601Format()
+            let created = EventBody.sessionCreated(
+                repo: "/src/herder", worktree: "/wt/herder", branch: "herder/x", provider: session.2,
+                accountId: "main", model: "default", permissionMode: .ask, parent: nil, parentHost: nil,
+                task: nil, failoverPin: nil, chat: false, origin: nil, personalAgent: nil, scheduleRun: nil)
+            let titled = EventBody.titleChanged(title: session.1, source: .auto)
+            let bodies: [EventBody] = [created, titled, .sessionStatusChanged(status: .running, retryAt: nil), .turnStarted(turnId: "t1")]
+            var events: [Event] = []
+            for (seq, body) in bodies.enumerated() {
+                events.append(Event(sessionId: session.0, seq: UInt64(seq + 1), at: at, by: nil, body: body))
             }
             fleet.applyForTesting(SessionUpdate(events: events, streaming: []), to: key)
         }
