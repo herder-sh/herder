@@ -247,7 +247,7 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
                 .map_or_else(|| "Machine".to_owned(), |place| place.name.clone())
         }),
     };
-    // The page behind the agent's chat, as the agent is told of it: none on the Board and the
+    // The page behind the agent's chat, as its attach menu offers it: none on the Board and the
     // chats, which list everything, nor in the sidebar a narrow window folds to.
     let on_screen = Memo::new(move |_| match page.get() {
         _ if !content.get() && narrow.get() => None,
@@ -260,15 +260,6 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
         }),
         _ => Some(title()),
     });
-    // Taken off, it stays off until another page shows.
-    let off = RwSignal::new(false);
-    Effect::new(move |_| {
-        page.track();
-        content.track();
-        off.set(false);
-    });
-    let about = Signal::derive(move || on_screen.get().filter(|_| !off.get()));
-    let about_off = Callback::new(move |()| off.set(true));
     let body = move || {
         match page.get() {
         Page::Add => view! {
@@ -510,7 +501,7 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
             </main>
             </div>
             <AgentLine agent=agent />
-            <AgentChat ctx=ctx_chat.clone() agent=agent about=about about_off=about_off open=open_session />
+            <AgentChat ctx=ctx_chat.clone() agent=agent behind=on_screen open=open_session />
             <ActionRequests ctx=requests />
         </div>
     }

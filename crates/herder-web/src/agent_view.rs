@@ -16,7 +16,7 @@ use wasm_bindgen::JsCast as _;
 
 use crate::agent_line::{self, Key};
 use crate::app::Ctx;
-use crate::composer::Attached;
+use crate::composer::{Attached, Thumbnails, catch_images};
 use crate::fleet::{Place, SessionRow};
 use crate::lists;
 use crate::session::Session;
@@ -26,6 +26,8 @@ use crate::session_view::{InChat, Opened, SessionView};
 /// it that are not sent.
 const SEEN: &str = "herder.agentSeen";
 const DRAFT: &str = "herder.agentDraft";
+/// Where its chat was moved to: how far its right and its bottom are from the window's.
+const PLACE_KEPT: &str = "herder.agentChatPlace";
 
 /// What shows over the window, and takes the keys.
 const OVER: &str = ".sheet-backdrop, .viewer, .dialog";
@@ -59,6 +61,12 @@ pub struct MyAgent {
     /// The one unsent prompt to it, whichever session it runs in, also while it runs in none.
     pub text: RwSignal<String>,
     pub images: RwSignal<Vec<Attached>>,
+    /// The page the person added to the next message from its chat.
+    page: RwSignal<Option<String>>,
+    /// Where its chat was moved to: how far its right and its bottom are from the window's.
+    place: RwSignal<Option<(f64, f64)>>,
+    /// Whether this browser keeps the place.
+    keeps: bool,
     /// Why the answer given in the line did not go.
     refused: RwSignal<Option<String>>,
     /// Whether an answer given in the line is on its way.
@@ -161,6 +169,14 @@ impl MyAgent {
             }
         });
 
+        // Closing its chat takes the page off.
+        let page = RwSignal::new(None);
+        Effect::new(move |_| {
+            if !open.get() {
+                page.set(None);
+            }
+        });
+
         let refused = RwSignal::new(None);
         // Why an answer did not go is about the question the line asked then.
         let asks = Memo::new(move |_| line.with(|line| Some(line.as_ref()?.answers.clone())));
@@ -181,6 +197,9 @@ impl MyAgent {
             full,
             text,
             images: RwSignal::new(Vec::new()),
+            page,
+            place: RwSignal::new(kept(PLACE_KEPT).and_then(|kept| read_place(&kept))),
+            keeps,
             refused,
             answering: RwSignal::new(false),
         }
@@ -228,6 +247,16 @@ impl MyAgent {
         self.open.set(false);
         if had {
             focus(".agent-line-open");
+        }
+    }
+
+    /// Keeps where its chat was moved to.
+    fn keep_place(&self) {
+        if let Some((right, bottom)) = self.place.get_untracked()
+            && self.keeps
+            && let Some(storage) = storage()
+        {
+            let _ = storage.set_item(PLACE_KEPT, &format!("{right} {bottom}"));
         }
     }
 
@@ -576,16 +605,14 @@ pub fn AgentLine(agent: MyAgent) -> impl IntoView {
 }
 
 /// The chat: over the page from the line, a sheet in a narrow window. The agent's session as
-/// anywhere else under a header of its own; while none runs, why, and a box that keeps what is
-/// written. `about` names the page behind it, which `about_off` takes off; `open` opens a
-/// session in full.
+/// anywhere else under a header of its own, which moves it; while none runs, why, and a box that
+/// keeps what is written. `behind` names the page behind it; `open` opens a session in full.
 // screen: personal-agent-chat
 #[component]
 pub fn AgentChat(
     ctx: Ctx,
     agent: MyAgent,
-    about: Signal<Option<String>>,
-    about_off: Callback<()>,
+    behind: Memo<Option<String>>,
     open: Callback<Opened>,
 ) -> impl IntoView {
     let root = NodeRef::<leptos::html::Section>::new();
@@ -624,17 +651,83 @@ pub fn AgentChat(
                 agent=agent
                 back=Callback::new(move |()| agent.close())
                 open=show
-                chat=InChat { about, about_off }
+                chat=InChat { behind, added: agent.page }
             />
         }
         .into_any(),
         None => view! { <NoAgent agent=agent /> }.into_any(),
     };
+    // Dragging the header moves it. The styles hold it whole in the window, whatever its size.
+    let grabbed = StoredValue::new(None::<Grabbed>);
+    let grab = move |ev: web_sys::PointerEvent| {
+        let on_button = ev
+            .target()
+            .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+            .is_some_and(|on| on.closest("button").ok().flatten().is_some());
+        let Some(chat) = root
+            .get_untracked()
+            .filter(|_| ev.button() == 0 && !on_button)
+        else {
+            return;
+        };
+        let sheet = web_sys::window()
+            .and_then(|window| window.match_media("(max-width: 720px)").ok().flatten())
+            .is_some_and(|narrow| narrow.matches());
+        let Some(within) = chat.offset_parent().filter(|_| !sheet) else {
+            return;
+        };
+        if let Some(header) = ev.current_target() {
+            let header: web_sys::Element = header.unchecked_into();
+            let _ = header.set_pointer_capture(ev.pointer_id());
+        }
+        let (at, within) = (
+            chat.get_bounding_client_rect(),
+            within.get_bounding_client_rect(),
+        );
+        grabbed.set_value(Some(Grabbed {
+            pointer: (f64::from(ev.client_x()), f64::from(ev.client_y())),
+            place: (within.right() - at.right(), within.bottom() - at.bottom()),
+            room: (within.width() - at.width(), within.height() - at.height()),
+        }));
+    };
+    let drag = move |ev: web_sys::PointerEvent| {
+        // Closed while it was dragged, the chat never heard the button go up.
+        if ev.buttons() == 0 {
+            grabbed.set_value(None);
+        }
+        if let Some(from) = grabbed.get_value() {
+            let to = from.moved(f64::from(ev.client_x()), f64::from(ev.client_y()));
+            if to != from.place {
+                agent.place.set(Some(to));
+            }
+        }
+    };
+    let drop_it = move |_: web_sys::PointerEvent| {
+        if grabbed.get_value().is_some() {
+            grabbed.set_value(None);
+            agent.keep_place();
+        }
+    };
+    let away = move |of: fn((f64, f64)) -> f64| {
+        move || agent.place.get().map(|place| format!("{}px", of(place)))
+    };
     view! {
         <Show when=move || agent.open.get()>
             <div class="agent-scrim" on:click=move |_| agent.close()></div>
-            <section class="agent-chat" node_ref=root aria-label=move || format!("{}, your agent", name.get())>
-                <header class="pane-header agent-header">
+            <section
+                class="agent-chat"
+                node_ref=root
+                aria-label=move || format!("{}, your agent", name.get())
+                style:--agent-right=away(|place| place.0)
+                style:--agent-bottom=away(|place| place.1)
+            >
+                <header
+                    class="pane-header agent-header"
+                    on:pointerdown=grab
+                    on:pointermove=drag
+                    on:pointerup=drop_it
+                    on:pointercancel=drop_it
+                >
                     <AgentMark name=name />
                     <div class="session-heading">
                         <h1>{name}</h1>
@@ -669,6 +762,37 @@ pub fn AgentChat(
     }
 }
 
+/// The chat's header under the pointer, as it was taken.
+#[derive(Clone, Copy)]
+struct Grabbed {
+    pointer: (f64, f64),
+    /// How far the chat's right and bottom were from the window's.
+    place: (f64, f64),
+    /// The furthest they can be.
+    room: (f64, f64),
+}
+
+impl Grabbed {
+    /// Where the chat is with the pointer at `x`, `y`.
+    fn moved(&self, x: f64, y: f64) -> (f64, f64) {
+        (
+            (self.place.0 + self.pointer.0 - x)
+                .min(self.room.0)
+                .max(0.0),
+            (self.place.1 + self.pointer.1 - y)
+                .min(self.room.1)
+                .max(0.0),
+        )
+    }
+}
+
+/// The place `kept` says, if it says one.
+fn read_place(kept: &str) -> Option<(f64, f64)> {
+    let (right, bottom) = kept.split_once(' ')?;
+    let far = |text: &str| text.parse::<f64>().ok().filter(|far| far.is_finite());
+    Some((far(right)?, far(bottom)?))
+}
+
 /// Gives the first element `selector` matches the keyboard.
 fn focus(selector: &str) {
     let found = document().query_selector(selector).ok().flatten();
@@ -689,13 +813,18 @@ fn NoAgent(agent: MyAgent) -> impl IntoView {
             })
         })
     };
+    let root = NodeRef::<leptos::html::Div>::new();
+    let error = RwSignal::new(None::<String>);
+    catch_images(root, agent.images, error);
     view! {
         <div class="no-agent">
             {says}
             <p class="secondary-text">{move || herder_agent_line::kept_words(&name())}</p>
         </div>
         <div class="session-foot">
-            <div class="composer">
+            <div class="composer" node_ref=root>
+                {move || error.get().map(|error| view! { <p class="composer-error error">{error}</p> })}
+                <Thumbnails images=agent.images />
                 <textarea
                     class="prompt"
                     rows="3"
