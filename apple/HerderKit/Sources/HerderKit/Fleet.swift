@@ -539,8 +539,9 @@ public final class Fleet {
     @ObservationIgnored private var following: Task<Void, Never>?
 
     /// Follows the client's changes for as long as the app runs, with or without a window.
+    /// What the client has saved shows at once, however busy the main thread is.
     func keepFollowing() {
-        if following == nil { following = Task { await followChanges() } }
+        if following == nil { following = Task.immediate { await followChanges() } }
     }
 
     /// Follows the client's changes until it stops.
