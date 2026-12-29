@@ -340,7 +340,7 @@ extension DictationTests {
         @Test func wordsOnTheirWayAreNotInTheOpenChat() async throws {
             let test = Control("Merge it.", fleet: try AgentSample.fleet())
             var composer = ""
-            test.drafts.composer(UUID(), of: PromptDrafts.agentKey) { composer = PromptDrafts.putting($0, to: composer, instead: $1) }
+            test.drafts.composer(UUID(), of: PromptDrafts.agentKey) { words, instead, _ in composer = PromptDrafts.putting(words, to: composer, instead: instead) }
             test.stalled = [1]
             try await test.control.press()
             try await test.control.press()

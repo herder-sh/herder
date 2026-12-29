@@ -152,7 +152,7 @@ final class Dictation {
                 guard generation == id else { return }
             }
             let words = Self.joined(heardWords)
-            if words.isEmpty { error = "No speech heard." } else { heard(words) }
+            if words.isEmpty { fail(.silence, "No speech heard.") } else { heard(words) }
         }
         self.job = job
         return job
@@ -272,6 +272,13 @@ final class Dictation {
             close()
             audio.finish()
         }
+    }
+
+    /// Forgets that nothing was heard, which asks nothing of the person.
+    func forgetSilence() {
+        guard failure == .silence else { return }
+        failure = nil
+        error = nil
     }
 
     private func fail(_ failure: Failure, _ error: String) {

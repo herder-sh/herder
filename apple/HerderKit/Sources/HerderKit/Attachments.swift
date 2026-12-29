@@ -392,13 +392,15 @@ struct Picture: View {
 /// The images about to go with a prompt, each removable.
 struct AttachmentStrip: View {
     let images: [Herder.Image]
+    /// Smaller, and with no margin of its own: among other things rather than atop a composer.
+    var inline = false
     let remove: (Int) -> Void
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: Space.p8) {
                 ForEach(Array(images.enumerated()), id: \.offset) { index, image in
-                    Picture(data: image.data, height: 64)
+                    Picture(data: image.data, height: inline ? 44 : 64)
                         .overlay(alignment: .topTrailing) {
                             Button { remove(index) } label: {
                                 SwiftUI.Image(systemName: "xmark.circle.fill")
@@ -411,8 +413,8 @@ struct AttachmentStrip: View {
                         }
                 }
             }
-            .padding(.horizontal, Space.p16)
-            .padding(.top, Space.p12)
+            .padding(.horizontal, inline ? 0 : Space.p16)
+            .padding(.top, inline ? 0 : Space.p12)
         }
         .accessibilityIdentifier("attachment-strip")
     }

@@ -60,6 +60,8 @@ struct ComposerBox<Footer: View>: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.underAgentPanel) private var underAgentPanel
     @Environment(\.inAgentPanel) private var inAgentPanel
+    @Environment(\.agentPage) private var agentPage
+    @Environment(\.composerIntake) private var intake
     /// Who this composer is to `AppCommands`, which stops its dictation.
     @State private var composerId = UUID()
     #if os(iOS)
@@ -95,6 +97,8 @@ struct ComposerBox<Footer: View>: View {
                 if let passageComments, !passageComments.items.isEmpty { PassageCommentChips(comments: passageComments) }
                 if !files.isEmpty { FileStrip(files: files) { files.remove(at: $0) } }
                 #if os(macOS)
+                // The agent's chat is too narrow for chips alone to tell its images apart.
+                if inAgentPanel, !images.isEmpty { AttachmentStrip(images: images, remove: remove) }
                 PromptEditor(
                     text: $text, focused: $editing, images: images, pastes: pastes, skills: skills,
                     addImages: add, addFiles: attach, addPaste: addPaste, submit: submit,
@@ -132,13 +136,20 @@ struct ComposerBox<Footer: View>: View {
                         .accessibilityLabel("Live dictation: \(dictation.partial)")
                 }
                 // On a line of its own, so it reads whole on a phone.
-                if let problem = imageError ?? dictation.error {
-                    Label(problem, systemImage: "exclamationmark.triangle.fill")
-                        .font(Theme.meta).foregroundStyle(Theme.failure)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, compact ? Space.p12 : Space.p16)
-                        .padding(.bottom, Space.p4)
-                        .accessibilityIdentifier("composer-problem")
+                if imageError != nil || dictation.error != nil {
+                    Group {
+                        if let imageError {
+                            Label(imageError, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.failure)
+                        } else if let error = dictation.error {
+                            DictationNotice(failure: dictation.failure, error: error, key: agentKey)
+                        }
+                    }
+                    .font(Theme.meta)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, compact ? Space.p12 : Space.p16)
+                    .padding(.bottom, Space.p4)
+                    .accessibilityIdentifier("composer-problem")
+                    .transition(.opacity)
                 }
                 toolbar
                 .padding(.horizontal, Space.p8)
@@ -147,21 +158,7 @@ struct ComposerBox<Footer: View>: View {
             .surface(radius: Radius.xl, border: edge)
             .contentShape(.rect)
             .onTapGesture { focus() }
-            .onDrop(of: [.fileURL, .image], isTargeted: nil) { providers in
-                loading += 1
-                Task {
-                    // A file on this device goes by its URL, as picked; an image dragged out of
-                    // an app, by its bytes.
-                    let urls = await FileAttachment.urls(providers)
-                    if urls.isEmpty {
-                        text += add(await ImageAttachment.load(providers))
-                    } else {
-                        attach(urls)
-                    }
-                    loading -= 1
-                }
-                return true
-            }
+            .onDrop(of: [.fileURL, .image], isTargeted: nil, perform: drop)
             // Where it runs, as plain text under the box, lined up with the prompt's text.
             HStack(spacing: compact ? Space.p12 : Space.p16) {
                 HStack(spacing: compact ? Space.p12 : Space.p16) { footer }
@@ -222,6 +219,11 @@ struct ComposerBox<Footer: View>: View {
         // Dictate in the menu bar.
         .focusedSceneValue(\.dictationCommand, takesKeys
             ? DictationCommand(listening: dictation.listening, toggle: toggleDictation) : nil)
+        // That nothing was heard is said, and goes.
+        .task(id: dictation.error) {
+            guard dictation.failure == .silence, (try? await Task.sleep(for: DictationNotice.silenceTime)) != nil else { return }
+            withAnimation(Motion.standard) { dictation.forgetSilence() }
+        }
         // Speak to Chat: it listens once this draft shows, after the draft's kept text is in.
         .onChange(observing: { AppCommands.shared.listening }, initial: true) { _, _ in
             guard AppCommands.shared.takeListening(for: draftKey) else { return }
@@ -230,6 +232,14 @@ struct ComposerBox<Footer: View>: View {
         // So Speak to Chat's key stops what it started.
         .onChange(of: dictation.listening) { _, listening in
             AppCommands.shared.dictation(composerId, stop: listening ? { [dictation] in dictation.stop() } : nil)
+        }
+        // What is dropped or pasted anywhere in the agent's chat comes here.
+        .onAppear {
+            intake?.composer = composerId
+            intake?.drop = drop
+            #if os(macOS)
+            intake?.paste = take
+            #endif
         }
         // So Speak to Chat dictates here while this shows, rather than opening a chat.
         .onAppear { AppCommands.shared.composer(composerId, toggle: toggleDictation) }
@@ -250,6 +260,14 @@ struct ComposerBox<Footer: View>: View {
             if editing { commands.typing = composerId } else if commands.typing == composerId { commands.typing = nil }
         }
         .onDisappear {
+            // Unless the next one is here already.
+            if let intake, intake.composer == composerId {
+                intake.composer = nil
+                intake.drop = nil
+                #if os(macOS)
+                intake.paste = nil
+                #endif
+            }
             if AppCommands.shared.typing == composerId { AppCommands.shared.typing = nil }
             dictation.cancel()
             AppCommands.shared.dictation(composerId, stop: nil)
@@ -378,11 +396,23 @@ struct ComposerBox<Footer: View>: View {
     /// files.
     @ViewBuilder private var attachControl: some View {
         #if os(macOS)
-        Button(action: attach) { attachLabel }
-            .buttonStyle(IconButtonStyle())
-            .help("Attach files and images (or paste or drop them)")
-            .accessibilityLabel("Attach")
-            .accessibilityIdentifier("attach")
+        Group {
+            if let page = agentPage?.offered {
+                Menu {
+                    Button(action: attach) { Label("Files and images…", systemImage: "folder") }
+                    addPage(page)
+                } label: {
+                    attachLabel
+                }
+                .menuStyle(.button).menuIndicator(.hidden)
+            } else {
+                Button(action: attach) { attachLabel }
+            }
+        }
+        .buttonStyle(IconButtonStyle())
+        .help("Attach files and images (or paste or drop them)")
+        .accessibilityLabel("Attach")
+        .accessibilityIdentifier("attach")
         #else
         Menu {
             if CameraPicker.available {
@@ -394,12 +424,28 @@ struct ComposerBox<Footer: View>: View {
                 .accessibilityIdentifier("attach-images")
             Button { importing = true } label: { Label("Choose files", systemImage: "folder") }
                 .accessibilityIdentifier("attach-files")
+            if let page = agentPage?.offered { addPage(page) }
         } label: {
             attachLabel
         }
         .menuStyle(.button).buttonStyle(IconButtonStyle()).menuIndicator(.hidden)
         .accessibilityLabel("Attach")
         .accessibilityIdentifier("attach")
+        #endif
+    }
+
+    /// Adds the page behind the agent's chat to the next message.
+    private func addPage(_ page: String) -> some View {
+        Button { agentPage?.add(page) } label: { Label(AgentPage.title(page), systemImage: "macwindow") }
+            .accessibilityIdentifier("attach-page")
+    }
+
+    /// The key that talks to the agent, in its own chat: from another composer it would not write there.
+    private var agentKey: String? {
+        #if os(macOS)
+        inAgentPanel ? AgentVoiceMac.shared.key : nil
+        #else
+        nil
         #endif
     }
 
@@ -552,6 +598,37 @@ struct ComposerBox<Footer: View>: View {
         .joined()
     }
 
+    /// Attaches what was dropped, once it is read.
+    private func drop(_ providers: [NSItemProvider]) -> Bool {
+        loading += 1
+        Task {
+            // A file on this device goes by its URL, as picked; an image dragged out of
+            // an app, by its bytes.
+            let urls = await FileAttachment.urls(providers)
+            if urls.isEmpty {
+                text += add(await ImageAttachment.load(providers))
+            } else {
+                attach(urls)
+            }
+            loading -= 1
+        }
+        return true
+    }
+
+    #if os(macOS)
+    /// Attaches a pasteboard's images and files; whether it held any.
+    private func take(_ board: NSPasteboard) -> Bool {
+        let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        if !urls.isEmpty {
+            attach(urls)
+            return true
+        }
+        let added = ImageAttachment.from(board)
+        text += add(added)
+        return !added.isEmpty
+    }
+    #endif
+
     /// Attaches files picked, imported or dropped: pictures as images, with their markers at
     /// the end of the text, anything else as files. Says why one could not go.
     private func attach(_ urls: [URL]) {
@@ -607,6 +684,32 @@ struct ComposerBox<Footer: View>: View {
         }
     }
     #endif
+}
+
+/// Why a dictation brought no words, under the prompt: calm, and red only when nothing works until
+/// the person allows the microphone.
+struct DictationNotice: View {
+    let failure: Dictation.Failure?
+    let error: String
+    /// The key that would try again.
+    var key: String?
+
+    static let silenceTime = Duration.seconds(4)
+
+    var body: some View { Text(text).foregroundStyle(color) }
+
+    var text: String {
+        guard failure == .silence else { return error }
+        return "Didn’t catch that. " + (key.map { "Hold \($0) to try again." } ?? "Try again.")
+    }
+
+    var color: Color {
+        switch failure {
+        case .silence: Theme.tertiary
+        case .access: Theme.failure
+        case .microphone, .recognition, nil: Theme.secondary
+        }
+    }
 }
 
 extension View {

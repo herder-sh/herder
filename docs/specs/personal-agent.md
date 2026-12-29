@@ -641,21 +641,25 @@ and browsers keep Ctrl's, it is J, outside a text field; Escape closes the chat 
 
 - Wide, it rises from the line at the left, 356 × 580 points and never taller than the window,
   over the session list rather than the open session. Narrow, it is a sheet of nearly the full
-  height.
+  height. (On the Mac and iPad, since P39.29, it opens at the window's bottom right, where the owner
+  looks for it. Its header moves it, and it opens where it was left, always whole in the window.)
 - Its header is the agent's tinted one (P39.17), with **Open in full**, which opens the session
   as before, and **Close**. Under it is the session view: transcript, requests with their
   buttons, and composer.
+- Images and files dropped anywhere on the chat go to its composer, and on the Mac so does an image pasted
+  while no text has the keyboard (P39.29). There its images also show as thumbnails, each with a remove button.
 - The composer says `Message Collie`, and what any session's says while a question waits or a
   turn runs.
 - **Its draft** is one, whichever session the agent runs in and also while none runs, so what is
   typed stays when the agent moves to another machine.
-- **The page on screen.** Above the composer a removable label says `About: ` and the name of
-  the herder page behind the chat: a session's title, a project's name, or the page's title. No
-  label shows on the Board or on Chats, or while a question waits. A message sent with it ends
-  with a blank line and `(On screen in herder: <name>)`, so the person sees exactly what was sent.
-  An answer to a question and a message that starts with `/` never carry it. Taking the label off
-  lasts until another page shows. The agent is told only this name, and nothing at all of other
-  apps.
+- **The page on screen.** (Changed in P39.29: it used to go with every message unless taken off,
+  which nobody had asked for. Linux and the web still do that, until #1662.) A message names no page by itself. The attach
+  menu offers the herder page behind the chat, `This page: ` and its name: a session's title, a
+  project's name, or the page's title. It offers none on the Board or on Chats, or while a question
+  waits. Once added, a removable label above the composer says `About: ` and the name. That one message ends
+  with a blank line and `(On screen in herder: <name>)`, so the person sees exactly what was sent,
+  and the next names none. A message that starts with `/` never carries it. Closing the chat takes
+  it off. The agent is told only this name, and nothing at all of other apps.
 - **No agent running.** The chat still opens. It says the line's text, and
   `What you write is kept until Collie runs.` A text box keeps the words on this device and cannot
   send. They are in the agent's composer once one runs; the person sends them.
@@ -694,6 +698,14 @@ is.
 | No hub | `Your agent needs a hub.` | `Open herder` |
 | The integration is off, with no agent | `Your agent is off. A hub’s owner turns it on in Integrations.` | `Open herder` |
 
+- **Images** go with the words (P39.29). While herder listens, the capsule takes them pasted with ⌘V,
+  dropped on it, or picked with its **+**, and shows each as a thumbnail with a remove button. ⌘V, or
+  V while the key is held, is taken from the app in front only while herder listens and an image is on
+  the clipboard; the capsule then says `⌘V adds the image you copied`. Picking goes on listening once the
+  key is up. They are sent as the chat's composer sends them, with an answer too, and alone when
+  nothing was said. What is kept, undone or stopped below is kept, undone or stopped with its images.
+  Other files go in the chat. The iPhone's card takes no images: a picker over it would end the
+  recording.
 - **The microphone opens with the key**, before the speech model has loaded, so the first words
   are heard. The very first press asks for the microphone instead; nothing is recorded until the
   person has answered.
@@ -710,11 +722,10 @@ is.
   that part is kept. If herder quits within the two seconds, they are kept too.
 - **A spoken answer** settles a question of the agent's own session, when that is its only one
   and the capsule showed it as the person spoke: a choice said by its name picks it, anything
-  else is the answer in the person's words, without the page's name. If it is answered meanwhile
+  else is the answer in the person's words. If it is answered meanwhile
   the words go as a message. Speech never answers an approval, or a helper's question: the words
   go to the agent as a message, and the approval stays a button.
-- **The page on screen** goes with speech only while herder is the app in front, shown in the
-  capsule as the same removable label.
+- **The page on screen** never goes with speech (P39.29).
 - **Speech recognition** follows the dictation settings on this Mac and needs none of them:
   until someone chooses there it is Apple's own, on the device. A Whisper model that is chosen
   but not downloaded does not stop it: it uses Apple's.
@@ -942,6 +953,7 @@ Each layer lands on a product that already works end to end.
     button, Siri, and the controls.
 18. **[P39.24](https://github.com/herder-sh/herder/issues/1560) The agent's line and chat in the Linux app.**
 19. **[P39.25](https://github.com/herder-sh/herder/issues/1561) The agent's line and chat in the web app.**
+20. **[P39.29](https://github.com/herder-sh/herder/issues/1660) Images with what is said on the Mac.** After P39.22.
 
 ## Done when
 
