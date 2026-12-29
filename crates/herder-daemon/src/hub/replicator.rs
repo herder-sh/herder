@@ -10,7 +10,8 @@
 //! too ([`HostSecrets`]), its schedule commands ([`HubCommands`]) and the skill library
 //! ([`super::host_skills`]), and, unless `[hub] relay` is off, opens this host's end of every
 //! relay stream the hub asks for, so clients reach the host through the hub
-//! (`docs/hub-relay.md`).
+//! (`docs/hub-relay.md`). It tells the hub the host's workload after the hub's hello and after
+//! each sample ([`super::host_stats`]).
 //!
 //! The `[hub]` table's switches say which of the two it does: with `backup` off it sends the
 //! hub nothing of the journal, and with `secrets` off it carries no secret requests.
@@ -25,14 +26,14 @@ use futures_util::{SinkExt, StreamExt};
 use herder_client_core::auth::{DeviceKey, client_config};
 use herder_protocol::{
     Account, ArtifactEditId, ArtifactEditStatus, Attachment, AttachmentData, Batch, DeviceId,
-    Event, FetchedSecret, HostFacts, HostHello, HostMessage, HostSecretFetch, HubHello, HubMessage,
-    Item, ItemId, JournalRecord, MAX_BATCH_EVENTS, PersonId, PersonalAgentCommand,
+    Event, FetchedSecret, HostFacts, HostHello, HostMessage, HostSecretFetch, HostStats, HubHello,
+    HubMessage, Item, ItemId, JournalRecord, MAX_BATCH_EVENTS, PersonId, PersonalAgentCommand,
     PersonalAgentOutcome, PlacedSessionOutcome, PlacedSessionResult, REPLICATION_VERSION,
     RejectReason, RelayGrant, RunOffer, ScheduleCommand, ScheduleCommandOutcome, SecretError,
     SecretFetch, SecretInfo, Seq, SessionHead, SessionId, SessionStatus, SessionSummary,
 };
 use tokio::sync::mpsc::{Receiver, UnboundedReceiver, UnboundedSender};
-use tokio::sync::{Notify, oneshot};
+use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::Instant;
 use tokio_rustls::TlsConnector;
 use tokio_tungstenite::tungstenite::Message;
@@ -43,6 +44,7 @@ use super::artifacts::Upload;
 use super::client::{self, LastHeard, Ws};
 use super::host_secrets::{Ask, HostSecrets};
 use super::host_skills::{self, FromHub};
+use super::host_stats;
 use super::hub_commands::{self, HubCommands};
 use super::pin;
 use super::route::HubRoute;
@@ -178,9 +180,11 @@ impl Replicator {
         // Pair exactly once, then let each socket retry without dropping its sibling.
         let ready = Notify::new();
         let (child_messages, received) = tokio::sync::mpsc::unbounded_channel();
+        // Sampled across connections, so a new one has the latest sample to send at once.
+        let stats = host_stats::watch(self.sessions.worktrees_root().to_owned());
         tokio::select! {
             () = shutdown.cancelled() => {},
-            () = self.control(&connector, &grants, &ready, &child_messages) => {},
+            () = self.control(&connector, &grants, &ready, &child_messages, &stats) => {},
             () = self.take_child_messages(received) => {},
             () = self.backups(&connector, &ready), if self.hub.backup => {},
         }
@@ -192,12 +196,20 @@ impl Replicator {
         grants: &tokio::sync::watch::Sender<Option<RelayGrant>>,
         ready: &Notify,
         child_messages: &UnboundedSender<HubMessage>,
+        stats: &watch::Receiver<Option<HostStats>>,
     ) {
         let mut attempt = 0;
         loop {
             let mut connected = false;
             let result = self
-                .connection(connector, &mut connected, grants, ready, child_messages)
+                .connection(
+                    connector,
+                    &mut connected,
+                    grants,
+                    ready,
+                    child_messages,
+                    stats,
+                )
                 .await;
             if connected {
                 attempt = 0;
@@ -238,6 +250,7 @@ impl Replicator {
         grants: &tokio::sync::watch::Sender<Option<RelayGrant>>,
         ready: &Notify,
         child_messages: &UnboundedSender<HubMessage>,
+        stats: &watch::Receiver<Option<HostStats>>,
     ) -> Result<()> {
         let (mut ws, hello) =
             tokio::time::timeout(CONNECT_TIMEOUT, self.connect(connector, false)).await??;
@@ -294,6 +307,9 @@ impl Replicator {
         let mut carrying = None;
         let mut child_news = children.subscribe();
         child_news.mark_changed();
+        // The latest sample goes at once, if there is one yet, then each one as it comes.
+        let mut stats = stats.clone();
+        stats.mark_changed();
         let mut keepalive = tokio::time::interval_at(Instant::now() + KEEPALIVE, KEEPALIVE);
 
         let mut heard = Instant::now();
@@ -347,6 +363,12 @@ impl Replicator {
                     Some(facts) = facts.recv() => {
                         if let Some(working) = &mut working {
                             working.send_facts(facts, &mut ws).await?;
+                        }
+                    }
+                    Ok(()) = stats.changed() => {
+                        let sample = stats.borrow_and_update().clone();
+                        if let Some(sample) = sample {
+                            send(&mut ws, HostMessage::HostStats(sample)).await?;
                         }
                     }
                     Ok(()) = child_news.changed(), if known => {
@@ -1489,8 +1511,19 @@ mod tests {
         ws.send(Message::text(text)).await.unwrap();
     }
 
-    /// The host's next message, or `None` for a keepalive.
+    /// The host's next message besides its workload, which it sends on its own every
+    /// [`HostStats::INTERVAL_SECS`], or `None` for a keepalive.
     async fn hear(ws: &mut HubSide) -> Option<HostMessage> {
+        loop {
+            match hear_all(ws).await {
+                Some(HostMessage::HostStats(_)) => {}
+                heard => return heard,
+            }
+        }
+    }
+
+    /// The host's next message, or `None` for a keepalive.
+    async fn hear_all(ws: &mut HubSide) -> Option<HostMessage> {
         loop {
             // Longer than a keepalive, shorter than the silence that ends a connection.
             let frame = tokio::time::timeout(Duration::from_secs(12), ws.next())
@@ -1500,6 +1533,17 @@ mod tests {
                 Message::Text(text) => return Some(serde_json::from_str(&text).unwrap()),
                 Message::Ping(_) => return None,
                 _ => {}
+            }
+        }
+    }
+
+    /// The host's next workload sample, skipping keepalives.
+    async fn next_stats(ws: &mut HubSide) -> HostStats {
+        loop {
+            match hear_all(ws).await {
+                Some(HostMessage::HostStats(stats)) => return stats,
+                Some(other) => panic!("unexpected: {other:?}"),
+                None => {}
             }
         }
     }
@@ -1604,6 +1648,34 @@ mod tests {
             })
             .unwrap();
         store
+    }
+
+    /// The host samples its workload one interval in and sends the sample, and sends the
+    /// latest at once on a new connection, before sampling again.
+    #[tokio::test]
+    async fn the_host_sends_its_workload_after_the_hubs_hello_and_each_sample() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let shutdown = CancellationToken::new();
+        let store = herder_store::Store::open(dir.join("herder.db")).unwrap();
+        let sessions = sessions(dir, store, &Arc::default(), &shutdown).await;
+        let (mut ws, mut connections) = linked(dir, &sessions, Arc::default(), &shutdown).await;
+
+        let first = next_stats(&mut ws).await;
+        assert!(first.cpu_cores > 0, "{first:?}");
+        assert!(first.disk_total_bytes > 0, "{first:?}");
+
+        // The hub drops the connection; the host dials again and says the latest first.
+        drop(ws);
+        let mut ws = tokio::time::timeout(CONNECT_TIMEOUT, connections.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let resent = tokio::time::timeout(Duration::from_secs(2), next_stats(&mut ws))
+            .await
+            .expect("the latest sample goes at once");
+        assert!(resent.sampled_at >= first.sampled_at, "{resent:?}");
+        shutdown.cancel();
     }
 
     /// A message that takes a slow link longer than the silence that ends a connection to

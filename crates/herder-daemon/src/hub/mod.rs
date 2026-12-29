@@ -69,6 +69,7 @@ pub(crate) mod edits;
 mod fleet;
 mod host_secrets;
 mod host_skills;
+mod host_stats;
 mod hub_commands;
 mod hub_sessions;
 mod icons;
@@ -476,6 +477,11 @@ impl Server {
             let fleet = self.shared.fleet.clone();
             let shutdown = shutdown.clone();
             async move { fleet.publish_status(shutdown).await }
+        });
+        tokio::spawn({
+            let fleet = self.shared.fleet.clone();
+            let shutdown = shutdown.clone();
+            async move { fleet.publish_stats(shutdown).await }
         });
         tokio::spawn(Arc::clone(&self.shared.schedules).run(shutdown.child_token()));
         tokio::spawn(Arc::clone(&self.shared.placements).run(shutdown.child_token()));

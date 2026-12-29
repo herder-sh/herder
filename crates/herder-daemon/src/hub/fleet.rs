@@ -3,8 +3,9 @@
 //! Clients pair with the hub and connect to it as to a daemon, on the port hosts replicate
 //! to. They get the session list, and replay and follow each session's journal as its host
 //! replicates it, the host list with each host's liveness, which the hub tells from its
-//! replication connection ([`Presence`]), and the hub's status: what it holds of each host
-//! and how far behind it is, at most every [`STATUS_INTERVAL`]. `get_attachment` answers from
+//! replication connection ([`Presence`]), with the workload each host last reported, and the
+//! hub's status: what it holds of each host and how far behind it is, at most every
+//! [`STATUS_INTERVAL`]. `get_attachment` answers from
 //! the images hosts replicated; every other command on a session is refused as `read_only`: a
 //! session is driven on its host, which the error names.
 //!
@@ -23,9 +24,9 @@ use std::time::Duration;
 
 use herder_protocol::{
     Account, AttachmentId, Batch, CommandBody, CommandId, CommandResult, DeviceId, ErrorCode,
-    ErrorInfo, Event, EventBody, FleetHost, HostId, HostUsage, HubVolume, IMAGE_NOT_BACKED_UP,
-    RemoteAccess, Role, Seq, SessionHead, SessionId, Timestamp, UsagePeriod, UserId,
-    WireGuardEnrollment,
+    ErrorInfo, Event, EventBody, FleetHost, HostId, HostStats, HostUsage, HubVolume,
+    IMAGE_NOT_BACKED_UP, RemoteAccess, Role, Seq, SessionHead, SessionId, Timestamp, UsagePeriod,
+    UserId, WireGuardEnrollment,
 };
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
@@ -55,6 +56,8 @@ pub(crate) struct Fleet {
     sending_hosts: Arc<tokio::sync::Mutex<()>>,
     /// Woken when what the hub holds changed, for [`Fleet::publish_status`].
     status_changed: Arc<Notify>,
+    /// Woken when a host reported its workload, for [`Fleet::publish_stats`].
+    stats_reported: Arc<Notify>,
     /// Encrypts secrets' values; without it, secret commands are refused.
     secrets_key: Option<Arc<SecretsKey>>,
     /// The CLIProxyAPI next to the hub, whose provider logins owners manage; set once.
@@ -79,6 +82,9 @@ pub(crate) struct Fleet {
 
 /// How often at most clients get the hub's status.
 pub(crate) const STATUS_INTERVAL: Duration = Duration::from_secs(2);
+
+/// How often at most clients get the host list again for hosts' workloads.
+const STATS_INTERVAL: Duration = Duration::from_secs(HostStats::INTERVAL_SECS);
 
 impl Fleet {
     pub(crate) fn new(
@@ -119,6 +125,7 @@ impl Fleet {
             listed: Arc::default(),
             sending_hosts: Arc::default(),
             status_changed: Arc::default(),
+            stats_reported: Arc::default(),
             secrets_key,
             cliproxyapi: Arc::default(),
             remote_access: Arc::default(),
@@ -344,6 +351,30 @@ impl Fleet {
         }
     }
 
+    /// Keeps `stats`, `host`'s workload, as the latest it reported, for
+    /// [`Fleet::publish_stats`] to send on.
+    pub(crate) fn stats_reported(&self, host: &HostId, stats: HostStats) {
+        self.presence.reported(host, stats);
+        self.stats_reported.notify_one();
+    }
+
+    /// Sends clients the host list again when hosts reported their workloads, at most every
+    /// [`STATS_INTERVAL`] whatever the number of hosts, until `shutdown`: the reports that come
+    /// meanwhile go together, each host's latest.
+    pub(crate) async fn publish_stats(&self, shutdown: CancellationToken) {
+        loop {
+            tokio::select! {
+                () = shutdown.cancelled() => return,
+                () = self.stats_reported.notified() => {}
+            }
+            self.refresh_hosts().await;
+            tokio::select! {
+                () = shutdown.cancelled() => return,
+                () = tokio::time::sleep(STATS_INTERVAL) => {}
+            }
+        }
+    }
+
     /// A short turn can start and finish between two coalesced refreshes. Include the
     /// durable head even when the status returned to idle, so clients can hand it off.
     pub(crate) async fn refresh(&self) {
@@ -373,6 +404,7 @@ impl Fleet {
             .into_iter()
             .map(|host| {
                 let card = self.presence.card(&host.host_id);
+                let stats = self.presence.stats(&host.host_id);
                 FleetHost {
                     online: self.presence.online(&host.host_id),
                     last_seen: self
@@ -389,7 +421,7 @@ impl Fleet {
                     addresses: card.map(|(_, addresses)| addresses).unwrap_or_default(),
                     host_id: host.host_id,
                     host_name: host.host_name,
-                    stats: None,
+                    stats,
                 }
             })
             .collect();
@@ -1051,8 +1083,8 @@ fn error(code: ErrorCode, message: String) -> ErrorInfo {
     ErrorInfo { code, message }
 }
 
-/// Which hosts have a replication connection open, and when the others were last heard from
-/// since the hub started.
+/// Which hosts have a replication connection open, when the others were last heard from, and
+/// each one's latest workload, since the hub started.
 #[derive(Debug, Default)]
 pub(crate) struct Presence(Mutex<HashMap<HostId, Seen>>);
 
@@ -1066,6 +1098,8 @@ struct Seen {
     lag: Option<Duration>,
     /// Its daemon's certificate fingerprint and addresses, as its latest hello said.
     card: Option<(String, Vec<String>)>,
+    /// Its latest workload, kept while it is offline.
+    stats: Option<HostStats>,
 }
 
 impl Presence {
@@ -1078,6 +1112,7 @@ impl Presence {
             at: Timestamp::now(),
             lag: None,
             card: None,
+            stats: None,
         });
         seen.connections += 1;
         seen.at = Timestamp::now();
@@ -1090,6 +1125,18 @@ impl Presence {
     /// named them said, since the hub started.
     pub(crate) fn card(&self, host: &HostId) -> Option<(String, Vec<String>)> {
         self.lock().get(host)?.card.clone()
+    }
+
+    /// Keeps `stats` as `host`'s latest workload, from one of its connections.
+    pub(crate) fn reported(&self, host: &HostId, stats: HostStats) {
+        if let Some(seen) = self.lock().get_mut(host) {
+            seen.stats = Some(stats);
+        }
+    }
+
+    /// `host`'s latest workload since the hub started, also once it went offline.
+    pub(crate) fn stats(&self, host: &HostId) -> Option<HostStats> {
+        self.lock().get(host)?.stats.clone()
     }
 
     pub(crate) fn heard(&self, host: &HostId) {

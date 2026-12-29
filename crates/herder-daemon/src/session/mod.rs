@@ -2330,6 +2330,11 @@ impl SessionManager {
         Ok(PathBuf::from(session.worktree))
     }
 
+    /// The folder new sessions' worktrees go under; it may not exist yet.
+    pub(crate) fn worktrees_root(&self) -> &Path {
+        self.inner.worktrees.root()
+    }
+
     /// Every session's worktree, archived ones included: what they started there outlives them.
     pub async fn worktrees(&self) -> anyhow::Result<Vec<(SessionId, PathBuf)>> {
         Ok(self
