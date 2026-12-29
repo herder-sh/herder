@@ -14,7 +14,7 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 use herder_client_core::{ConnectionState, FleetMachine, Machine, RouteKind, route_kind};
 use herder_protocol::{
-    CommandBody, CommandResult, HostId, PersonInfo, RemoteAccess, Role, SessionStatus, UpdateWhen,
+    CommandBody, CommandResult, HostId, PersonInfo, RemoteAccess, Role, UpdateWhen,
     WireGuardSettings,
 };
 
@@ -56,7 +56,7 @@ pub struct HubEntry {
 }
 
 /// A machine that runs sessions: its name, how this device reaches it, whether you are a
-/// member there, and how many sessions run on it.
+/// member there, and its workload: its figures, its agents working and what overloads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MachineRow {
     pub host_id: HostId,
@@ -66,7 +66,10 @@ pub struct MachineRow {
     /// route through its hub failed.
     pub dot: &'static str,
     pub member: bool,
-    pub running: usize,
+    /// Its workload: "CPU 34% · 12.1 / 32 GB · 3 agents"; only its agents without stats.
+    pub workload: Option<String>,
+    /// What overloads it: "High load · Disk almost full".
+    pub warning: Option<String>,
 }
 
 /// Whether `machine` is a hub, which keeps its machines' sessions rather than running any.
@@ -104,17 +107,23 @@ impl Structure {
         let mut rows: Vec<MachineRow> = machines
             .iter()
             .filter(|m| !is_hub(m))
-            .map(|machine| MachineRow {
-                host_id: machine.host_id.clone(),
-                name: machine.name.clone(),
-                reach: reach(machine, heard.contains(&&machine.host_id), machines),
-                dot: dot(machine, machines),
-                member: machine.role == Some(Role::Member),
-                running: machine
-                    .sessions
-                    .iter()
-                    .filter(|head| head.status == SessionStatus::Running)
-                    .count(),
+            .map(|machine| {
+                // An offline machine's figures are stale: its page shows them, labelled.
+                let stats = crate::workload::host(&machine.host_id, machines)
+                    .filter(|host| host.online)
+                    .and_then(|host| host.stats.as_ref());
+                MachineRow {
+                    host_id: machine.host_id.clone(),
+                    name: machine.name.clone(),
+                    reach: reach(machine, heard.contains(&&machine.host_id), machines),
+                    dot: dot(machine, machines),
+                    member: machine.role == Some(Role::Member),
+                    workload: crate::workload::row_line(
+                        stats,
+                        crate::workload::running(machine).len(),
+                    ),
+                    warning: stats.and_then(|stats| crate::workload::warnings(&stats.warnings)),
+                }
             })
             .collect();
         rows.sort_by_key(|row| row.name.to_lowercase());
@@ -696,6 +705,17 @@ impl HubPage {
     pub fn set_ops(&self, ops: Rc<dyn MachineOps>) {
         self.sections.set_ops(Rc::clone(&ops));
         self.machines.set_ops(ops);
+    }
+
+    /// What a machine's Agents working opens a session with, and where it learns how long
+    /// each has run.
+    pub fn set_sessions(
+        &self,
+        open: crate::machine_page::OpenSession,
+        started: crate::machine_page::TurnStarted,
+    ) {
+        self.sections.set_open_session(open);
+        self.sections.set_turn_started(started);
     }
 
     /// What a hub's page tells of the person's agent once the hub answers.
@@ -1449,14 +1469,18 @@ impl HubPage {
     }
 
     fn machine_row(&self, machine: &MachineRow) -> adw::ActionRow {
-        let subtitle = if machine.member {
+        let mut subtitle = if machine.member {
             format!("{} · Member", machine.reach)
         } else {
             machine.reach.clone()
         };
+        if let Some(workload) = &machine.workload {
+            subtitle = format!("{subtitle}\n{workload}");
+        }
         let row = adw::ActionRow::builder()
             .title(glib::markup_escape_text(&machine.name))
             .subtitle(glib::markup_escape_text(&subtitle))
+            .subtitle_lines(0)
             .activatable(true)
             .build();
         let dot = gtk::Box::builder().valign(gtk::Align::Center).build();
@@ -1471,10 +1495,15 @@ impl HubPage {
         dot.set_margin_start(12);
         slot.append(&dot);
         row.add_prefix(&slot);
-        if machine.running > 0 {
-            let running = gtk::Label::new(Some(&format!("{} running", machine.running)));
-            running.add_css_class("dim-label");
-            row.add_suffix(&running);
+        if let Some(warning) = &machine.warning {
+            let sign = gtk::Box::builder()
+                .spacing(6)
+                .valign(gtk::Align::Center)
+                .build();
+            sign.add_css_class("workload-warning");
+            sign.append(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
+            sign.append(&gtk::Label::new(Some(warning)));
+            row.add_suffix(&sign);
         }
         row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
         let page = self.clone();

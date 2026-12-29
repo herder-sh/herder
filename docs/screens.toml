@@ -563,6 +563,20 @@ linux = "linux/src/machines.rs:card"
 web = "crates/herder-web/src/machine_view.rs:MachinePage"
 
 [[screen]]
+id = "machine-workload"
+name = "Machine page: Workload"
+apple = { todo = "P44.3" }
+linux = "linux/src/workload.rs:group"
+web = { todo = "P44.5" }
+
+[[screen]]
+id = "machine-agents"
+name = "Machine page: Agents working"
+apple = { todo = "P44.3" }
+linux = "linux/src/workload.rs:agents_group"
+web = { todo = "P44.5" }
+
+[[screen]]
 id = "connection-card"
 name = "Connection card"
 apple = "ConnectionCard"

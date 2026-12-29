@@ -705,6 +705,21 @@ impl MainWindow {
             .set_open_session(Rc::new(move |host_id, session_id| {
                 opener.open_run(host_id, session_id);
             }));
+        // A machine's Agents working opens a session, and says how long its turn has run.
+        let opener = this.clone();
+        let weak = Rc::downgrade(&this.state);
+        this.hub.set_sessions(
+            Rc::new(move |host_id, session_id| opener.open_run(host_id, session_id)),
+            Rc::new(move |host_id, session_id| {
+                let state = weak.upgrade()?;
+                let state = state.try_borrow().ok()?;
+                let key = SessionKey {
+                    host_id: host_id.clone(),
+                    session_id: session_id.clone(),
+                };
+                state.sessions.get(&key)?.turn_started
+            }),
+        );
         let counted = this.clone();
         this.tasks
             .set_changed(Rc::new(move || counted.show_project_tasks()));
