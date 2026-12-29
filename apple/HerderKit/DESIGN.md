@@ -158,7 +158,9 @@ tertiary text beside its title.
 width:, alignment:, truncation:, value:, cell:)`. `DataRow(title:subtitle:titleTruncation:
 open:leading:accessories:menu:)` for short lists of objects, in a `SettingsGroup` with
 `RowDivider`s. That full init takes every part at once (a leading mark, accessories and a ⋯
-menu); shorter inits leave out what a row doesn't use.
+menu); shorter inits leave out what a row doesn't use. `.detailLine(Text)` adds a line under
+the subtitle for a fact the row keeps current (a machine's workload); only a warning's glyph
+and words in it take a colour.
 - Truncation: one line per cell; names cut at the end, ids, emails and paths in the middle;
   commands at the end (their start says what runs); numbers trailing with
   `monospacedDigit()`. Too narrow, the table scrolls sideways.

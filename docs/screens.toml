@@ -565,14 +565,14 @@ web = "crates/herder-web/src/machine_view.rs:MachinePage"
 [[screen]]
 id = "machine-workload"
 name = "Machine page: Workload"
-apple = { todo = "P44.3" }
+apple = "WorkloadSection"
 linux = "linux/src/workload.rs:group"
 web = "crates/herder-web/src/machine_view.rs:Workload"
 
 [[screen]]
 id = "machine-agents"
 name = "Machine page: Agents working"
-apple = { todo = "P44.3" }
+apple = "AgentsWorkingSection"
 linux = "linux/src/workload.rs:agents_group"
 web = "crates/herder-web/src/machine_view.rs:AgentsWorking"
 

@@ -87,7 +87,8 @@ struct MachineAttention: Equatable {
     }
 }
 
-/// A machine's page: what needs fixing there first, then its accounts, provider CLIs, MCP
+/// A machine's page: what needs fixing there first, then its workload and the agents working
+/// there, its accounts, provider CLIs, MCP
 /// servers, turn limit, backup, hub work, secrets, people, public addresses and connection, its identifiers, and forgetting it. Each section
 /// is its own view below, listed once in `body`.
 // screen: machine-page
@@ -124,6 +125,10 @@ struct MachinePage: View {
                 let runsSessions = machine.hosts.isEmpty
                 if runsSessions { attention(machine) }
                 if runsSessions {
+                    if let workload = MachineWorkload.of(hostId, among: fleet.machines), workload.stats != nil || !workload.online {
+                        WorkloadSection(workload: workload).detailSection("Workload")
+                    }
+                    AgentsWorkingSection(sessions: fleet.lists.working[hostId] ?? []).detailSection("Agents working")
                     accounts(machine).detailSection("Accounts")
                     clis(machine)
                     McpMachineSettings(fleet: fleet, machine: machine).detailSection("MCP servers")
@@ -199,11 +204,11 @@ struct MachinePage: View {
                           urgency: urgency)
     }
 
-    /// "owner · 2 running": the user's role and what runs there.
+    /// "Owner · 2 agents": the user's role and the agents working there.
     private func status(_ machine: Machine) -> String {
-        let running = fleet.lists.machines.first { $0.hostId == hostId }?.running ?? 0
+        let working = fleet.lists.working[hostId]?.count ?? 0
         let role = machine.role.map { $0 == .owner ? "Owner" : "Member" }
-        return [role, running > 0 ? "\(running) running" : nil].compactMap(\.self).joined(separator: " · ")
+        return [role, working > 0 ? MachineWorkload.agents(working) : nil].compactMap(\.self).joined(separator: " · ")
     }
 
     // MARK: Needs attention
