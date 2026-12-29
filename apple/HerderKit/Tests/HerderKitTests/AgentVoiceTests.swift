@@ -523,7 +523,7 @@ extension DictationTests {
             #expect(quick.voice.state == .finishing)
             _ = quick.voice.leaves()
             #expect(await eventually(within: 20) { quick.prompts == ["On my way out."] })
-            #expect(quick.kept == nil)
+            #expect(await eventually(within: 20) { quick.kept == nil })
 
             let sent = Talk("Ship it.", fleet: try AgentSample.fleet(), undo: .seconds(60))
             await sent.hold()
@@ -531,7 +531,28 @@ extension DictationTests {
             let goes = sent.voice.leaves()
             #expect(goes)
             #expect(await eventually(within: 20) { sent.prompts == ["Ship it."] })
-            #expect(sent.kept == nil)
+            #expect(await eventually(within: 20) { sent.kept == nil })
+        }
+
+        /// The person can end herder once it is off the screen, before what was sent has arrived: it
+        /// is in the draft until it has, and not while they are back to send it again.
+        @Test func whatIsOnItsWayIsInTheDraftWhileHerderIsAway() async throws {
+            let talk = Talk("Ship it.", fleet: try AgentSample.fleet(), undo: .seconds(60))
+            talk.drafts.save(.init(text: "Half a thought.", images: []), for: PromptDrafts.agentKey)
+            talk.stalls = true
+            await talk.hold()
+            #expect(await talk.rests(.sent(answered: false)))
+            let goes = talk.voice.leaves()
+            #expect(goes)
+            #expect(talk.kept == "Half a thought. Ship it.")
+            talk.voice.returns()
+            #expect(talk.kept == "Half a thought.")
+            let still = talk.voice.leaves()
+            #expect(still)
+            #expect(talk.kept == "Half a thought. Ship it.")
+            talk.stalls = false
+            #expect(await eventually(within: 20) { talk.kept == "Half a thought." })
+            #expect(talk.prompts == ["Ship it."])
         }
 
         /// iOS ends the app's time before the last words are written down: they are kept, whole and

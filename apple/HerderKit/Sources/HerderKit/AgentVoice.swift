@@ -138,7 +138,9 @@ final class AgentVoice {
     @ObservationIgnored private var waiting: Said?
     @ObservationIgnored private var undoing: Task<Void, Never>?
     /// On the way to the agent's machine, which has not taken them yet.
-    @ObservationIgnored private var underway: [UUID: Said] = [:]
+    @ObservationIgnored private var underway: [Said] = []
+    /// Those of them that are in the draft meanwhile, where they stay only if they do not go.
+    @ObservationIgnored private var drafted: Set<UUID> = []
     @ObservationIgnored private var leaving: Task<Void, Never>?
     @ObservationIgnored private var answering: Task<Void, Never>?
     #if os(iOS)
@@ -334,13 +336,14 @@ final class AgentVoice {
     }
 
     private func deliver(_ said: Said) {
-        underway[said.id] = said
+        underway.append(said)
+        if unseen.contains(.offScreen) { draftUnderway() }
         let withKey = withKey
         Task { [weak self] in
             guard let self else { return }
             let sent = await arrives(said)
-            // `keepAll` put them in the draft meanwhile: there they stay only if they did not go.
-            let kept = underway.removeValue(forKey: said.id) == nil
+            underway.removeAll { $0.id == said.id }
+            let kept = drafted.remove(said.id) != nil
             if sent, kept {
                 drafts.remove(said.words, from: PromptDrafts.agentKey)
             } else if !sent {
@@ -391,13 +394,18 @@ final class AgentVoice {
         drafts.append(words, to: PromptDrafts.agentKey, instead: early ?? "")
     }
 
+    /// Puts what is on its way in the draft until it has arrived.
+    private func draftUnderway() {
+        for said in underway where drafted.insert(said.id).inserted { keep(said.words) }
+    }
+
     /// herder quits, or iOS puts it to sleep: what is not with the agent's machine goes to the
     /// draft. A recording still being written down is kept as far as it is, and whole, but not
     /// sent, if herder lives on to finish it.
     func keepAll() {
         if let said = takeWaiting() { keep(said.words) }
-        for said in underway.values { keep(said.words) }
-        underway = [:]
+        draftUnderway()
+        underway = []
         if recording != nil, early == nil {
             left = .talking
             early = dictation.partial
@@ -417,12 +425,21 @@ final class AgentVoice {
             state = .idle
             deliver(said)
         }
+        // The person can end herder from here, which it is not told of.
+        if why == .offScreen { draftUnderway() }
         return pending
     }
 
     /// herder is on the screen again: what came meanwhile shows for its whole time.
     func returns(_ why: Unseen = .offScreen) {
-        guard unseen.remove(why) != nil, unseen.isEmpty else { return }
+        guard unseen.remove(why) != nil else { return }
+        if why == .offScreen {
+            // Still on its way: out of the composer, which the person would send again.
+            for said in underway.reversed() where drafted.remove(said.id) != nil {
+                drafts.remove(said.words, from: PromptDrafts.agentKey)
+            }
+        }
+        guard unseen.isEmpty else { return }
         if Self.tells(state) { show(state) }
     }
 
