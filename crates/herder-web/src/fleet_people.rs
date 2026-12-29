@@ -493,12 +493,18 @@ pub async fn waiting_login(ctx: &Ctx, host: &HostId, code: &str) -> Result<Waiti
     Waiting::read(look_up(ctx, host.clone(), inspect).await).map_err(describe)
 }
 
-/// Signs in the terminal waiting with `code` on `host` as you.
-pub async fn approve_login(ctx: &Ctx, host: &HostId, code: &str) -> Result<(), String> {
+/// Signs in the terminal waiting with `code` on `host` as you: with `device`, only if that is
+/// still the device that waits.
+pub async fn approve_login(
+    ctx: &Ctx,
+    host: &HostId,
+    code: &str,
+    device: Option<String>,
+) -> Result<(), String> {
     signed(ctx, host, |assertion| CommandBody::ApproveLogin {
         code: code.to_owned(),
         assertion,
-        device: None,
+        device,
     })
     .await
     .map(drop)

@@ -94,12 +94,12 @@ enum Command {
         #[arg(long, value_name = "PATH", env = "HERDER_CONFIG")]
         config: Option<PathBuf>,
     },
-    /// Replace this binary with a herder release.
+    /// Replace this binary with a herder release, or update the herder app it comes with.
     Update {
         /// Install this version instead of the latest release.
         #[arg(long, value_name = "VERSION")]
         version: Option<String>,
-        /// Restart the running service without asking.
+        /// Restart the running service, or quit and reopen the herder app, without asking.
         #[arg(long, short)]
         yes: bool,
         /// Allow installing a version older than this one.

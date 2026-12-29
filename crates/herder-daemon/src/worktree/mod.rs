@@ -32,15 +32,22 @@
 //!
 //! [`Worktrees::remove`] removes the worktree, whatever it holds, and keeps its branches. A
 //! worktree git no longer knows, such as one whose `.git` link is gone, is deleted as a folder.
-//! Archive does not remove it: the session manager does, days later ([`crate::session`]).
+//! Files the daemon may not delete, such as ones a container wrote as root, stay; the rest goes.
+//! Archive does not remove it: the session manager does, days later ([`crate::session`]), and
+//! only once [`unsaved`] finds nothing in it to lose.
 
 pub mod checkpoint;
 
 use std::collections::HashSet;
 use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use herder_protocol::SessionId;
+use nix::dir::{Dir, Type};
+use nix::fcntl::OFlag;
+use nix::sys::stat::Mode;
+use nix::unistd::{UnlinkatFlags, unlinkat};
 use tokio::process::Command;
 
 /// Why a worktree operation failed.
@@ -304,11 +311,66 @@ async fn is_worktree(path: &Path) -> bool {
     }
 }
 
-/// Deletes the folder at `path` and everything in it.
+/// Deletes the folder at `path` and everything in it that can be deleted; the error names the
+/// first that cannot, such as a file a container wrote as root.
 async fn delete(path: &Path) -> Result<(), Error> {
-    tokio::fs::remove_dir_all(path)
-        .await
-        .map_err(|err| Error::Git(format!("deleting {}: {err}", path.display())))
+    let dir = path.to_owned();
+    let deleted = tokio::task::spawn_blocking(move || delete_all(&dir)).await;
+    match deleted {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err((at, err))) => Err(Error::Git(format!("deleting {}: {err}", at.display()))),
+        Err(err) => Err(Error::Git(format!("deleting {}: {err}", path.display()))),
+    }
+}
+
+/// Deletes the folder `dir`, going on past what cannot be deleted; the first of that and why.
+fn delete_all(dir: &Path) -> Result<(), (PathBuf, std::io::Error)> {
+    // It stops at the first entry it cannot delete.
+    if std::fs::remove_dir_all(dir).is_ok() {
+        return Ok(());
+    }
+    let mut left = None;
+    match Dir::open(dir, FOLDER, Mode::empty()) {
+        Ok(open) => delete_in(open, dir, &mut left),
+        Err(err) => return Err((dir.to_owned(), err.into())),
+    }
+    match left {
+        Some(left) => Err(left),
+        None => std::fs::remove_dir(dir).map_err(|err| (dir.to_owned(), err)),
+    }
+}
+
+/// How [`delete_in`] opens a folder: never through a link.
+const FOLDER: OFlag = OFlag::O_DIRECTORY
+    .union(OFlag::O_NOFOLLOW)
+    .union(OFlag::O_CLOEXEC);
+
+/// Deletes what it can in `dir`, the open folder at `path`, and puts the first entry it cannot
+/// in `left`. Each entry is reached from the open folder it is in, so a folder that something
+/// swaps for a link meanwhile leads nowhere else.
+fn delete_in(mut dir: Dir, path: &Path, left: &mut Option<(PathBuf, std::io::Error)>) {
+    // Up to an error, which would come again and again; what is left keeps the folder.
+    let entries: Vec<_> = dir.iter().map_while(Result::ok).collect();
+    for entry in entries {
+        let name = entry.file_name();
+        if matches!(name.to_bytes(), b"." | b"..") {
+            continue;
+        }
+        let at = path.join(OsStr::from_bytes(name.to_bytes()));
+        // Fails for anything but a folder, links to one among them.
+        let deleted = if let Ok(folder) = Dir::openat(&dir, name, FOLDER, Mode::empty()) {
+            delete_in(folder, &at, left);
+            unlinkat(&dir, name, UnlinkatFlags::RemoveDir)
+        } else if entry.file_type() == Some(Type::Directory) {
+            // One it may not read may still be empty.
+            unlinkat(&dir, name, UnlinkatFlags::RemoveDir)
+        } else {
+            unlinkat(&dir, name, UnlinkatFlags::NoRemoveDir)
+        };
+        if let Err(err) = deleted {
+            left.get_or_insert((at, err.into()));
+        }
+    }
 }
 
 /// Puts the fresh worktree at `path` where the commit `checkpoint` (see [`checkpoint`]) left
@@ -343,19 +405,83 @@ pub async fn in_place(repo: &Path) -> bool {
         .is_err()
 }
 
-/// Whether the worktree at `path` has uncommitted or untracked changes. One that is gone, or
-/// is no longer a checkout of its own, has none: there is nothing in it to keep, and asking
-/// git there would fail, or ask about whatever repository encloses it.
-pub async fn dirty(path: &Path) -> Result<bool, Error> {
-    if !is_checkout(path) {
-        return Ok(false);
+/// Work in a worktree that removing it would lose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unsaved {
+    /// Changes to tracked files, staged or not.
+    Uncommitted,
+    /// Files git does not track and does not ignore.
+    Untracked,
+    /// Commits on `HEAD` that no remote-tracking branch, no other local branch and no pull
+    /// request head holds.
+    Unpushed,
+}
+
+impl std::fmt::Display for Unsaved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Uncommitted => "it has uncommitted changes",
+            Self::Untracked => "it has untracked files",
+            Self::Unpushed => "it has commits not pushed anywhere",
+        })
     }
-    Ok(!git(path, ["status", "--porcelain"]).await?.is_empty())
+}
+
+/// What the worktree at `path` holds that removing it would lose, if anything; see
+/// [`Unsaved`]. `pushed` are commits known to be pushed elsewhere, such as the head commits of
+/// the session's pull requests: a squash-merged branch is on no remote-tracking branch any
+/// more. Ignored files, such as build output, are not work. One that is gone, or is no longer
+/// a checkout of its own, holds nothing: asking git there would fail, or ask about whatever
+/// repository encloses it.
+pub async fn unsaved(path: &Path, pushed: &[String]) -> Result<Option<Unsaved>, Error> {
+    if !is_checkout(path) {
+        return Ok(None);
+    }
+    // Explicit, so a user's `status.showUntrackedFiles` or submodule `ignore` cannot hide work.
+    let status = git(
+        path,
+        [
+            "status",
+            "--porcelain",
+            "--untracked-files=normal",
+            "--ignore-submodules=none",
+        ],
+    )
+    .await?;
+    if status.lines().any(|line| !line.starts_with("??")) {
+        return Ok(Some(Unsaved::Uncommitted));
+    }
+    if !status.is_empty() {
+        return Ok(Some(Unsaved::Untracked));
+    }
+    let Ok(head) = git(path, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).await else {
+        return Ok(None);
+    };
+    if pushed.contains(&head) {
+        return Ok(None);
+    }
+    // Every other local branch counts, so a repository without a remote does not keep every
+    // worktree: the commits of those branches are not lost with this worktree either.
+    let mut args = vec![
+        "rev-list".to_owned(),
+        "-1".into(),
+        "HEAD".into(),
+        "--not".into(),
+    ];
+    let current = git(path, ["branch", "--show-current"]).await?;
+    if !current.is_empty() {
+        args.push(format!("--exclude={current}"));
+    }
+    args.extend(["--branches".into(), "--remotes".into()]);
+    if !git(path, &args).await?.is_empty() {
+        return Ok(Some(Unsaved::Unpushed));
+    }
+    Ok(None)
 }
 
 /// Whether `path` is the top of a checkout: a worktree has a `.git` file there, a repository a
 /// `.git` dir.
-fn is_checkout(path: &Path) -> bool {
+pub(crate) fn is_checkout(path: &Path) -> bool {
     path.join(".git").exists()
 }
 

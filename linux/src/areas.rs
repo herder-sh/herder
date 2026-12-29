@@ -345,6 +345,7 @@ impl AreasSheet {
         row.add_controller(drop);
     }
 
+    // screen: area-new
     /// Pushes the page of a new area: its name, and Add.
     pub fn add_area(&self) {
         let name = adw::EntryRow::builder().title("Name").build();
@@ -562,6 +563,7 @@ impl AreasSheet {
         }
     }
 
+    // screen: area-link
     /// Pushes the page that adds a link to `area`.
     fn open_new_link(&self, area: &AreaId) {
         let kind = adw::ComboRow::builder()

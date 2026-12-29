@@ -118,7 +118,7 @@ pub fn expires(link: &FleetLink) -> Option<Timestamp> {
 /// `ws://` (or `http://`) one, as `trunk serve` has. A `host:port`, a WireGuard route, the
 /// Durable Object relay (its upgrade needs a header, which a browser can't send) and a route
 /// through a hub (`hub://`) are not; [`reachable`] follows the last.
-fn browser_opens(address: &str) -> bool {
+pub(crate) fn browser_opens(address: &str) -> bool {
     let Ok(url) = url::Url::parse(address) else {
         return false;
     };
@@ -276,6 +276,13 @@ impl Pasted {
                 .collect(),
         };
         (!reachable(&machines, held)).then(|| out_of_reach_words(&machines))
+    }
+
+    /// Whether signing in with what was pasted may reach its machines through herder on this
+    /// computer when a browser can't reach them itself (docs/specs/web-local-bridge.md): a
+    /// fleet link or a terminal's login link, which sign in. Claiming and invites don't try.
+    pub fn through_this_computer(&self) -> bool {
+        matches!(self, Pasted::Fleet(_) | Pasted::Login(_))
     }
 
     /// Whether the pasted text names its machines' fingerprints, so none is asked for.
@@ -560,6 +567,7 @@ mod tests {
             "Your hub, vault, has no address a browser can reach. Give it a wss:// address \
              (remote access), or sign in from the herder app."
         );
+        assert!(pasted.through_this_computer());
         // A plain ws:// address away from this computer is no better.
         assert!(
             fleet(&["ws://vault.invalid:7447"], None)
@@ -664,11 +672,13 @@ mod tests {
             "herder://own?host=10.0.0.2%3A7447&fp={FP}&code=ABC-DEF&name=devbox"
         ))
         .unwrap();
-        assert!(
-            own.out_of_reach(&[])
-                .unwrap()
-                .starts_with("devbox has no address a browser can reach.")
+        // Claiming doesn't try herder on this computer, so it says to sign in from the app.
+        assert_eq!(
+            own.out_of_reach(&[]).unwrap(),
+            "devbox has no address a browser can reach. Give it a wss:// address (remote \
+             access), or sign in from the herder app."
         );
+        assert!(!own.through_this_computer());
         let login = read(&format!(
             "herder://login?host=10.0.0.2%3A7447&fp={FP}&code=ABC-DEF"
         ))
@@ -679,6 +689,7 @@ mod tests {
                 .unwrap()
                 .starts_with("This machine has no address")
         );
+        assert!(login.through_this_computer());
         let invite = read(&format!(
             "herder://invite?host=10.0.0.2%3A7447&fp={FP}&invite=t1\
              &host=10.0.0.3%3A7447&fp={FP}&invite=t2"
@@ -690,6 +701,7 @@ mod tests {
                 .unwrap()
                 .starts_with("None of these machines")
         );
+        assert!(!invite.through_this_computer());
         // One wss:// machine is enough, and a pasted address is checked as it is read.
         let invite = read(&format!(
             "herder://invite?host=10.0.0.2%3A7447&fp={FP}&invite=t1\

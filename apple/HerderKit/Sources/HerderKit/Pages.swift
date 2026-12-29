@@ -53,6 +53,12 @@ enum Page: Hashable {
     /// Tasks, filtered to a herder project when given: from the Projects tab on iPhone, or a
     /// project's count of its agent tasks.
     case tasks(projectId: ProjectId?)
+    /// A task's page, by its `BoardCard.id`: pushed from Tasks on iPhone.
+    case task(id: String)
+    /// The tasks that need their person, from Tasks' Needs you row on iPhone.
+    case tasksNeedsYou(projectId: ProjectId?)
+    /// A project's areas, one of them, or adding a link to one, pushed on iPhone.
+    case taskAreas(AreaRoute)
 }
 
 extension Page {
@@ -120,6 +126,12 @@ extension Page {
             return tracker.name
         case .projectTasks, .tasks:
             return "Tasks"
+        case .task(let id):
+            return TaskLookup(fleet: fleet, model: .shared).card(id)?.title ?? "Task"
+        case .tasksNeedsYou:
+            return "Needs you"
+        case .taskAreas(let route):
+            return AreaScreen.title(route, model: .shared, projectName: fleet.projectName)
         case .personalAgent:
             return "Personal agent"
         }
@@ -150,6 +162,9 @@ extension Page {
         case .projectTasks(let hub, let projectId): ProjectTasksPage(fleet: fleet, hub: hub, projectId: projectId)
         case .personalAgent: PersonalAgentPage(fleet: fleet)
         case .tasks(let projectId): TasksView(fleet: fleet, only: projectId)
+        case .task(let id): TaskPage(fleet: fleet, id: id)
+        case .tasksNeedsYou(let projectId): TasksNeedsYouPage(fleet: fleet, projectId: projectId)
+        case .taskAreas(let route): TaskAreasPage(fleet: fleet, route: route)
         }
     }
 }

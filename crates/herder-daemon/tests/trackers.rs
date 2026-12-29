@@ -23,8 +23,8 @@ use herder_daemon::Fanout;
 use herder_daemon::auth::{Auth, PAIRING_TTL, authenticator};
 use herder_daemon::config::{HubConfig, HubWorkConfig, Retention};
 use herder_daemon::hub::{
-    HubCommands, HubStore, LIVENESS_TIMEOUT, Replicator, SecretsKey, Server, TrackerLink,
-    WakeOnEvent,
+    HubCommands, HubStore, LIVENESS_TIMEOUT, PickedTask, Replicator, SecretsKey, Server,
+    TaskRunSpec, TrackerLink, WakeOnEvent,
 };
 use herder_daemon::session::hub_work::HubWork;
 use herder_daemon::session::{AccountConfig, Accounts, Adapters, EventSink, SessionManager, Setup};
@@ -32,10 +32,10 @@ use herder_daemon::worktree::Worktrees;
 use herder_daemon::ws::{Host, Tls};
 use herder_protocol::{
     AccountId, CommandBody, CommandResult, ConnectionMethod, ConnectionScope, ErrorCode, HostId,
-    LedgerRefRole, LedgerRefTarget, LedgerStatus, PersonId, Project, ProjectId,
-    ProjectTaskSettings, Provider, Role, SecretRef, SecretValue, SessionId, SessionStatus,
-    TaskSection, TaskSource, TaskState, Timestamp, Tracker, TrackerIntegration, TrackerList,
-    TrackerProject, TrackerTask, TurnId, UserId,
+    LedgerRefRole, LedgerRefTarget, LedgerStatus, PermissionMode, PersonId, Project, ProjectId,
+    ProjectTaskSettings, Provider, Role, RunFor, RunId, RunState, ScheduleRun, SecretRef,
+    SecretValue, SessionId, SessionStatus, TaskRef, TaskSection, TaskSource, TaskState, Timestamp,
+    Tracker, TrackerIntegration, TrackerList, TrackerProject, TrackerTask, TurnId, UserId,
 };
 use herder_store::Store;
 use serde_json::{Value, json};
@@ -724,10 +724,12 @@ impl Hub {
         (person, client)
     }
 
-    /// Links `source` to the project, running `at_once` of its tasks at once with `template`.
+    /// Links `source` to the project, picking up its tasks on their own, running `at_once` of
+    /// them at once with `template`.
     async fn link(&self, source: TaskSource, at_once: u32, template: &str) {
         let settings = ProjectTaskSettings {
             sources: vec![source],
+            auto_pickup: true,
             template: Some(template.into()),
             at_once,
             provider: Some(fake()),
@@ -1159,6 +1161,7 @@ async fn a_project_runs_no_more_agent_tasks_at_once_than_it_allows() {
     // Room for a third, it starts.
     let settings = ProjectTaskSettings {
         sources: vec![jira_source()],
+        auto_pickup: true,
         template: Some("Hold the machine.".into()),
         at_once: 3,
         provider: Some(fake()),
@@ -2047,4 +2050,207 @@ async fn an_owner_lists_the_tracker_projects_to_pick_sources_from() {
             },
         ]
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_source_picks_up_nothing_until_its_project_turns_auto_pickup_on() {
+    let tmp = tempfile::tempdir().unwrap();
+    let basecamp = FakeBasecamp::start();
+    basecamp.add(11, "Fix the login redirect");
+    let hub = Hub::start(&tmp.path().join("hub"), &basecamp.base).await;
+    let devbox = HostDaemon::start(
+        &tmp.path().join("devbox"),
+        "devbox",
+        &["alice"],
+        "task_pr.jsonl",
+        hub.host_config("devbox"),
+    )
+    .await;
+    hub.online("devbox").await;
+    hub.connect(
+        Tracker::Basecamp,
+        ConnectionMethod::Oauth,
+        &basecamp_secret(),
+        basecamp_link(),
+    )
+    .await;
+
+    // Linked as a source, saved as an app that knows no `auto_pickup` sends it: off.
+    let settings = ProjectTaskSettings {
+        sources: vec![basecamp_source()],
+        template: Some("{tracker}: {title}".into()),
+        provider: Some(fake()),
+        ..ProjectTaskSettings::new(project())
+    };
+    let mut older = serde_json::to_value(&settings).unwrap();
+    older.as_object_mut().unwrap().remove("auto_pickup");
+    let older: ProjectTaskSettings = serde_json::from_value(older).unwrap();
+    let set = hub
+        .send(CommandBody::SetTaskSettings { settings: older })
+        .await;
+    let CommandResult::TaskSettings { settings: saved } = set else {
+        panic!("not task settings: {set:?}");
+    };
+    assert!(!saved.auto_pickup);
+    assert_eq!(saved.sources, [basecamp_source()]);
+
+    // Several polls later, nothing is picked up, queued or run.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(hub.tasks().await.is_empty());
+    {
+        let store = hub.store.lock().unwrap();
+        assert!(store.picked_tasks().unwrap().is_empty());
+        assert!(store.task_runs(Tracker::Basecamp, "11").unwrap().is_empty());
+    }
+    assert!(basecamp.comments(11).is_empty());
+    assert_eq!(hub.integration(Tracker::Basecamp).await.error, None);
+
+    // Turned on, the task runs as before.
+    hub.link(basecamp_source(), 2, "{tracker}: {title}").await;
+    hub.tasks_when(|tasks| state_of(tasks, "11") == Some(TaskState::PrOpen))
+        .await;
+    drop(devbox);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_project_connection_on_a_persons_own_account_picks_up_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let basecamp = FakeBasecamp::start();
+    basecamp.add_in(BASECAMP_PROJECT, 11, "Bob's own to-do", vec![BOB]);
+    let hub = Hub::start(&tmp.path().join("hub"), &basecamp.base).await;
+    let (bob, _) = hub.member(tmp.path(), "bob").await;
+    // As a hub made before P42.9 may have it: Bob's own account is also the project
+    // connection.
+    hub.connect_yours(
+        &bob,
+        Tracker::Basecamp,
+        &basecamp_secret_with("bob-token"),
+        bob_link(),
+    );
+    hub.connect(
+        Tracker::Basecamp,
+        ConnectionMethod::Oauth,
+        &basecamp_secret_with("bob-token"),
+        bob_link(),
+    )
+    .await;
+    hub.link(basecamp_source(), 2, "Do the task.").await;
+
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    let error = loop {
+        if let Some(error) = hub.integration(Tracker::Basecamp).await.error {
+            break error;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "no error shown");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert!(
+        error.contains("the project connection uses Bob Example's own Basecamp account"),
+        "{error}"
+    );
+    assert!(error.contains("separate bot account"), "{error}");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let store = hub.store.lock().unwrap();
+    assert!(store.picked_tasks().unwrap().is_empty());
+    assert!(store.task_runs(Tracker::Basecamp, "11").unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_run_waiting_from_before_the_upgrade_is_held_and_start_replaces_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let basecamp = FakeBasecamp::start();
+    basecamp.add(11, "Fix the login redirect");
+    let hub = Hub::start(&tmp.path().join("hub"), &basecamp.base).await;
+    hub.connect(
+        Tracker::Basecamp,
+        ConnectionMethod::Oauth,
+        &basecamp_secret(),
+        basecamp_link(),
+    )
+    .await;
+    let settings = ProjectTaskSettings {
+        sources: vec![basecamp_source()],
+        template: Some("{tracker}: {title}".into()),
+        provider: Some(fake()),
+        ..ProjectTaskSettings::new(project())
+    };
+    hub.send(CommandBody::SetTaskSettings { settings }).await;
+    // The agent's run, picked up and made before P42.9, still waits for a machine.
+    let run_id = RunId::new("01OLDRUN");
+    let now = Timestamp::now();
+    {
+        let mut store = hub.store.lock().unwrap();
+        store
+            .pick_task(&PickedTask {
+                tracker: Tracker::Basecamp,
+                task_id: "11".into(),
+                tracker_project: BASECAMP_PROJECT.to_string(),
+                project_id: project(),
+                url: "https://3.basecamp.com/11".into(),
+                title: "Fix the login redirect".into(),
+                picked_up_at: now,
+                place: Default::default(),
+            })
+            .unwrap();
+        store
+            .put_task_run(&TaskRunSpec {
+                run_id: run_id.clone(),
+                project_id: project(),
+                title: "Fix the login redirect".into(),
+                prompt: "Basecamp: Fix the login redirect".into(),
+                provider: Some(fake()),
+                model: None,
+                account_id: None,
+                permission: PermissionMode::FullAccess,
+                person_id: hub.alice.clone(),
+                by_hand: false,
+                retry_of: None,
+                pr_url: None,
+            })
+            .unwrap();
+        store
+            .put_run(&ScheduleRun {
+                run_id: run_id.clone(),
+                run_for: RunFor::Task(TaskRef {
+                    tracker: Tracker::Basecamp,
+                    task_id: "11".into(),
+                    url: "https://3.basecamp.com/11".into(),
+                }),
+                fired_at: now,
+                state: RunState::Pending,
+                host_id: None,
+                session_id: None,
+                lease_until: None,
+                ended_at: None,
+                message: None,
+            })
+            .unwrap();
+    }
+    let devbox = HostDaemon::start(
+        &tmp.path().join("devbox"),
+        "devbox",
+        &["alice"],
+        "task_pr.jsonl",
+        hub.host_config("devbox"),
+    )
+    .await;
+    hub.online("devbox").await;
+
+    // A machine is free, but the project has not opted in: the run is not offered.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let run = hub.store.lock().unwrap().run(&run_id).unwrap().unwrap();
+    assert_eq!(run.state, RunState::Pending, "{run:?}");
+    assert_eq!(run.host_id, None);
+    assert!(basecamp.comments(11).is_empty());
+
+    // Start by hand is not refused as already running: the held run is skipped for it.
+    let started = start(&hub.client, Tracker::Basecamp, "11", None)
+        .await
+        .expect("Start replaces the held run");
+    assert_ne!(started.state, TaskState::Running);
+    let held = hub.store.lock().unwrap().run(&run_id).unwrap().unwrap();
+    assert_eq!(held.state, RunState::Skipped, "{held:?}");
+    hub.tasks_when(|tasks| state_of(tasks, "11") == Some(TaskState::PrOpen))
+        .await;
+    drop(devbox);
 }

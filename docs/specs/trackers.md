@@ -63,8 +63,9 @@ Each herder project can take its work from Basecamp, from Jira, or from both.
 - Every task becomes a **hub work run** (P36), placed, leased, taken over and failed over as
   job runs are. A task run belongs to no job: the run says which task it is for (tracker, task
   id, URL) and is shown on the task, not in a job's history.
-- **Auto pickup:** each new agent task in a source becomes a run in that source's herder
-  project. Each project sets:
+- **Auto pickup:** once a project turns it on (off by default; decided in P42.9, below), each
+  new agent task in a source becomes a run in that source's herder project. Each project
+  sets:
   - **At once:** how many of its agent tasks may run at the same time. The default is **2**,
     and further tasks wait as queued.
   - **Provider, model and account:** the project's defaults unless set.
@@ -372,6 +373,49 @@ The owner has not reviewed these yet. Change them here before they are built:
 - **A project's count** is its agent tasks that are new, queued or running, shown in its
   header only when there are some; it opens Tasks filtered to the project, with **Show all**.
 
+### Decided in P42.9
+
+The owner approved these after the production hub's Basecamp project connection, which was the
+owner's own account, started a run and a pull request for every to-do assigned to them in a
+linked project. They replace **Auto pickup** in Running a task, above, where each new agent task
+in a source became a run.
+
+- **Automatic pickup is a project's opt-in.** `ProjectTaskSettings` has `auto_pickup`, off by
+  default (`#[serde(default)]`), and the hub store's `task_settings` an `auto_pickup` column,
+  which the migration adds as off for every project set before. A source alone picks up
+  nothing. While a project's `auto_pickup` is off, the poll does not list its sources, records
+  no pickup, and neither queues nor starts a run of its tasks; a task it picked up while on
+  stays queued and starts only once it is on again. An agent's run already waiting for a
+  machine, such as one made before the upgrade or one being taken over, is not offered to
+  any machine while its project is off or its project connection is a person's own account
+  (below); it waits, and runs once both are right. Start by hand, or handing the task to a
+  person's agent, skips such a waiting run rather than refusing the task as under way. The
+  agent's retry of a failed run is a run
+  that starts on its own too, so it is made only while both are right; otherwise the failure
+  is reported and the task handed back, as after a failed retry. Start by hand
+  (P42.6) is unchanged and needs no opt-in.
+- **An older app turns pickup off, never on.** An app from before P42.9 sends
+  `set_task_settings` without `auto_pickup`, which the hub reads as off. The hub does not
+  keep the stored value in that case: telling "absent" from "off" would need the field to be
+  optional on the wire, and the app saved what it showed, a project with no automatic pickup.
+  Off is the safe direction. An owner turns it back on from an updated app.
+- **A person's own account is never the project connection.** A connection's account is its
+  `account_id` on its `site`, for the same tracker. `connect_tracker` with `scope: project`,
+  by OAuth or API token, is refused with `bad_request` when the account is any person's own
+  connection, and with `scope: yours` when it is the project connection. Nothing of the
+  refused connection is kept. For OAuth the refusal is checked once the tracker says who
+  signed in, so the browser's page says why.
+- **A hub that already has one picks up nothing through it.** While the project connection's
+  account is a person's own, the poll lists nothing and starts no queued task through it,
+  and the integration's `error` says "the project connection uses <name>'s own <tracker>
+  account; connect a separate bot account", `<name>` being that connection's account name.
+  Runs that were going still write back through it.
+- **Apps.** The project's tasks page has an **Automatic pickup** group with a **Start tasks on
+  their own** switch, saying it starts an agent run, which opens a pull request, for every
+  task in the sources assigned to the project connection (in Jira, matched by the source's
+  JQL), and that otherwise tasks start only by Start. Mac, iPhone and Linux have it; the web
+  gets the page with P40.15.
+
 ## Work items
 
 | Item | Scope |
@@ -384,3 +428,4 @@ The owner has not reviewed these yet. Change them here before they are built:
 | [P42.6 · Start a task by hand](https://github.com/herder-sh/herder/issues/1325) | Your assigned tasks across trackers, Start acting for the person, the project picker for unlinked tracker projects, and writing back through the person's connection. |
 | [P42.7 · Basecamp and Jira in Integrations](https://github.com/herder-sh/herder/issues/1326) | Integration pages on Mac, iPhone and Linux: connections, machines, turning on and off. Project settings: sources, template, **At once**, provider, model, account and permission. `docs/screens.toml` entries, with web as `todo`. |
 | [P42.8 · The Tasks screen](https://github.com/herder-sh/herder/issues/1327) | The Tasks screen and the project count on Mac, iPhone and Linux. `docs/screens.toml` entries, with web as `todo`. |
+| [P42.9 · [CONTRACT] Tracker runs only on a project's opt-in, never through a person's own account](https://github.com/herder-sh/herder/issues/1567) | `auto_pickup` on a project's task settings, off by default and after the upgrade; refusing a person's own account as the project connection, and an error and no pickup on a hub that has one. The switch on Mac, iPhone and Linux. |

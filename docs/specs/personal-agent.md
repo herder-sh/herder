@@ -161,7 +161,10 @@ The owner has not reviewed these yet. Change them here before they are built:
   through the hub. A refusal puts the prompt back and shows the hub's message.
 - Leaving a draft leaves its request to the hub: it is still placed, and the session shows in
   the list. Opening the project's draft again shows your own request still waiting or starting,
-  with Cancel. In the TUI, Esc on a waiting request cancels it.
+  with Cancel. On Mac and iPhone, where a project can have several drafts (#1547), each request
+  has a row of its own in the lists until its session is there, one sent from another of your
+  devices too. The row opens it, with Cancel, and new drafts start empty. In the TUI, Esc on a
+  waiting request cancels it.
 
 ### Decided in P39.3
 

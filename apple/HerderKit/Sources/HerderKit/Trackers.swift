@@ -45,6 +45,10 @@ enum TrackerWords {
     static let tokenSecret = "JIRA_API_TOKEN"
     /// The most a project's At once offers.
     static let mostAtOnce = 20
+    /// The project's automatic pickup switch.
+    static let autoPickup = "Start tasks on their own"
+    /// What turning automatic pickup on does.
+    static let autoPickupHint = "Starts an agent run, which opens a pull request, for every task in these sources assigned to the project connection, or in Jira matched by the source’s JQL. Off, a task starts only when someone clicks Start."
 
     static func method(_ method: ConnectionMethod) -> String {
         switch method {
@@ -825,6 +829,7 @@ struct ProjectTasksPage: View {
                 if !owned { Callout(.info, title: "Only the hub’s owners change these settings") }
                 if let refusal { Callout(.danger, title: "That didn’t save", message: refusal) }
                 sources(settings, owned: owned)
+                pickup(settings).disabled(!owned)
                 runs(settings).disabled(!owned)
                 prompt(settings, owned: owned)
             }
@@ -884,6 +889,20 @@ struct ProjectTasksPage: View {
                         .buttonStyle(.secondary)
                         .accessibilityIdentifier("task-source-add")
                 }
+            }
+        }
+    }
+
+    private func pickup(_ settings: ProjectTaskSettings) -> some View {
+        SettingsList(title: "Automatic pickup", caption: TrackerWords.autoPickupHint) {
+            SettingRow(label: TrackerWords.autoPickup) {
+                Toggle(TrackerWords.autoPickup, isOn: Binding(get: { settings.autoPickup }, set: { on in
+                    var changed = settings
+                    changed.autoPickup = on
+                    apply(changed)
+                }))
+                .labelsHidden().toggleStyle(.settings)
+                .accessibilityIdentifier("task-auto-pickup")
             }
         }
     }

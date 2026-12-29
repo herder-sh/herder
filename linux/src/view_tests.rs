@@ -7869,9 +7869,35 @@ fn a_projects_tasks_show_its_sources_and_send_each_change() {
         "labels = agent",
         "At once",
         "Permission",
+        "Start tasks on their own",
+        "opens a pull request, for every task",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
+    // Automatic pickup starts off, and turning it on is sent.
+    let mut switches: Vec<adw::SwitchRow> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut switches);
+    let pickup = switches
+        .iter()
+        .find(|row| row.title() == "Start tasks on their own")
+        .expect("the automatic pickup switch");
+    assert!(!pickup.is_active());
+    pickup.set_active(true);
+    until("pickup turned on", || {
+        settle(Duration::from_millis(10));
+        commands(&sent)
+            .iter()
+            .any(|c| matches!(c, CommandBody::SetTaskSettings { settings } if settings.auto_pickup))
+    });
+    // The page is drawn again from the hub's answer.
+    until("the page drawn again", || {
+        settle(Duration::from_millis(10));
+        let mut switches: Vec<adw::SwitchRow> = Vec::new();
+        crate::window::find_all_for_test(window.root().upcast_ref(), &mut switches);
+        switches
+            .iter()
+            .any(|row| row.title() == "Start tasks on their own" && row.is_active())
+    });
     // The prompt starts as the hub's default.
     let mut views: Vec<gtk::TextView> = Vec::new();
     crate::window::find_all_for_test(window.root().upcast_ref(), &mut views);
@@ -9040,6 +9066,48 @@ fn tasks_say_when_there_is_no_hub_or_it_is_offline() {
     assert!(has(&window.tasks_texts(), "Tasks need a hub"));
 }
 
+/// The tasks' window on a project with a long name, its list showing.
+pub(crate) fn long_project_window() -> MainWindow {
+    let (window, _, _) = board_window();
+    board_shows(&window, "Saved trips sync across devices");
+    let mut fleet = board_fleet(herder_protocol::Role::Owner);
+    let project = herder_protocol::ProjectId::new(crate::task_board::fixtures::TRIP);
+    for machine in &mut fleet {
+        for known in &mut machine.projects {
+            if known.project_id == project {
+                known.name = "storefront-checkout-service".to_owned();
+            }
+        }
+    }
+    window.show_machines(&fleet);
+    window.pick_for_test(crate::lists::Section::Project(project));
+    window
+}
+
+#[gtk::test]
+fn a_projects_header_keeps_its_status_whole_beside_its_task_count() {
+    crate::theme::load();
+    let window = long_project_window();
+    // Three panes, two, two at their narrowest, then one at its widest and a phone's.
+    for width in [1020, 900, 700, 670, 360] {
+        window.set_size(width, 700);
+        until("the width", || {
+            settle(Duration::from_millis(50));
+            // X11 counts the window's frame in the size, 10 px of it.
+            (width - 10..=width).contains(&window.root().width())
+        });
+        assert!(window.project_tasks_for_test().is_some());
+        let (title, status) = window.list_header_for_test();
+        assert_eq!(title.label(), "storefront-checkout-service");
+        assert!(!status.layout().is_ellipsized(), "cut at {width}");
+        assert_eq!(status.layout().line_count(), 1, "wrapped at {width}");
+        assert_eq!(title.layout().line_count(), 1, "wrapped at {width}");
+        let (list, header) = window.list_widths_for_test();
+        assert!(header <= list, "{header} of {list} at {width}");
+        assert!(list <= width, "the list runs over at {width}: {list}");
+    }
+}
+
 #[gtk::test]
 fn a_project_counts_its_open_agent_tasks_and_opens_them() {
     let (window, _, _) = board_window();
@@ -9047,7 +9115,13 @@ fn a_project_counts_its_open_agent_tasks_and_opens_them() {
     board_shows(&window, "Saved trips sync across devices");
     window.pick_for_test(crate::lists::Section::Project(project.clone()));
     let count = window.project_tasks_for_test().expect("the count");
-    assert_eq!(count.label().as_deref(), Some("3 agent tasks"));
+    let mut said = Vec::new();
+    crate::window::collect_labels_for_test(count.upcast_ref(), &mut said);
+    assert_eq!(said, ["3"]);
+    assert_eq!(
+        count.tooltip_text().as_deref(),
+        Some("Show the project’s 3 agent tasks")
+    );
     count.emit_clicked();
     assert_eq!(window.section_for_test(), crate::lists::Section::Tasks);
     until("the lanes", || {

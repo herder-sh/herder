@@ -432,8 +432,10 @@ impl HostDaemon {
         let runtime = Runtime::new();
         let (dir, host) = (dir.to_owned(), host.to_owned());
         let repo = dir.join("app");
+        let known = repo.exists();
         std::fs::create_dir_all(&dir).unwrap();
         match &options.origin {
+            _ if known => {}
             Some(origin) => git(&dir, &["clone", "--quiet", origin.to_str().unwrap(), "app"]),
             None => {
                 std::fs::create_dir_all(&repo).unwrap();
@@ -444,8 +446,13 @@ impl HostDaemon {
             }
         }
         let auth = Arc::new(Auth::open(&dir).unwrap());
-        let (_, identity) =
-            authenticator::enroll_known(&auth, owner, Role::Owner, &format!("fp-{owner}-{host}"));
+        // Started again, its owner is on it already.
+        let owner = auth.owner().unwrap_or_else(|| {
+            let fingerprint = format!("fp-{owner}-{host}");
+            authenticator::enroll_known(&auth, owner, Role::Owner, &fingerprint)
+                .1
+                .user_id
+        });
         let (data_dir, clone) = (dir.clone(), repo.clone());
         let control = HubControl {
             auth: Arc::clone(&auth),
@@ -455,8 +462,9 @@ impl HostDaemon {
             .join("fixtures/session")
             .join(options.script);
         let config = dir.join("daemon.toml");
-        let hub_work =
-            HubWork::new(auth, config.clone(), work).checkpoint_every(Duration::from_millis(200));
+        let hub_work = HubWork::new(auth, config.clone(), work)
+            .remember_in(dir.clone())
+            .checkpoint_every(Duration::from_millis(200));
         if let Some(clock) = &options.clock {
             let time = Arc::clone(&clock.0);
             hub_work
@@ -541,6 +549,7 @@ impl HostDaemon {
                     route: herder_daemon::hub::route::HubRoute::new(dir.clone(), None),
                 };
                 tokio::spawn(replicator.run(shutdown));
+                sessions.resume().await.unwrap();
                 sessions
             })
             .await;
@@ -549,7 +558,7 @@ impl HostDaemon {
             sessions,
             dir: data_dir,
             repo: clone,
-            owner: identity.user_id,
+            owner,
             config,
         }
     }
@@ -639,6 +648,31 @@ impl HostDaemon {
                 "the session was sent no prompt"
             );
             tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    /// How many turns `session_id` started.
+    async fn turns(&self, session_id: &SessionId) -> usize {
+        let (sessions, id) = (self.sessions.clone(), session_id.clone());
+        let events = self
+            .runtime
+            .run(async move { sessions.read_since(&id, 0, 100).await.unwrap() })
+            .await;
+        events
+            .iter()
+            .filter(|event| matches!(event.body, EventBody::TurnStarted { .. }))
+            .count()
+    }
+
+    /// Waits until `session_id` started `turns` turns.
+    async fn turns_reach(&self, session_id: &SessionId, turns: usize) {
+        let deadline = tokio::time::Instant::now() + TIMEOUT;
+        while self.turns(session_id).await < turns {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "{session_id} never started turn {turns}"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
 
@@ -1428,6 +1462,132 @@ async fn a_run_is_taken_over_from_its_checkpoint_after_its_daemon_stops() {
         "a bug in the parser\n",
         "the new session continues from the checkpoint"
     );
+}
+
+/// Starts `laptop` with a run of a job whose turn still works, then kills its daemon.
+async fn cut_short(
+    tmp: &Path,
+    hub: &Hub,
+    clock: &TestClock,
+) -> (PathBuf, HubConfig, ScheduleId, SessionId) {
+    let (dir, config) = (tmp.join("laptop"), hub.host_config("laptop"));
+    let options = Options {
+        script: "scheduled_run_working.jsonl",
+        clock: Some(clock.clone()),
+        ..Options::default()
+    };
+    let laptop =
+        HostDaemon::start_with(&dir, "laptop", "alice", on(), config.clone(), options).await;
+    hub.online(&["laptop"]).await;
+    hub.enable().await;
+    let when = ScheduleTime::At(at("2027-01-16T00:00:00Z"));
+    let job_id = hub.add(job("Nightly", when, 3600)).await;
+    hub.run_now(&job_id).await;
+    let runs = hub
+        .runs_when(&job_id, |runs| runs[0].session_id.is_some())
+        .await;
+    let session = runs[0].session_id.clone().unwrap();
+    // Running alone may come before the turn is journaled, which the restart is to find open.
+    laptop.turns_reach(&session, 1).await;
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while !std::fs::read_to_string(dir.join("hub-runs.json"))
+        .is_ok_and(|saved| saved.contains(session.as_str()))
+    {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the run was not saved"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    laptop.runtime.kill().await;
+    (dir, config, job_id, session)
+}
+
+/// The daemon restarts during a run, as for an update: the turn it cut short resumes, and the
+/// host goes on with the run in the same session, not in a second one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_goes_on_in_its_session_after_its_daemon_restarts() {
+    let tmp = tempfile::tempdir().unwrap();
+    let clock = TestClock::at("2027-01-15T02:59:00Z");
+    let hub = Hub::start(&tmp.path().join("hub"), 0, &clock).await;
+    let (dir, config, job_id, session) = cut_short(tmp.path(), &hub, &clock).await;
+    let options = Options {
+        script: "scheduled_run_resumed.jsonl",
+        clock: Some(clock.clone()),
+        ..Options::default()
+    };
+    let laptop = HostDaemon::start_with(&dir, "laptop", "alice", on(), config, options).await;
+    let runs = hub
+        .runs_when(&job_id, |runs| runs[0].state == RunState::Done)
+        .await;
+    assert_eq!(runs[0].session_id.as_ref(), Some(&session), "{runs:?}");
+    assert_eq!(runs[0].message, None, "it was not handed over");
+    assert_eq!(laptop.sessions().await, [session]);
+}
+
+/// The daemon is back only after its lease ran out: it stops the session it had, and the run
+/// goes on in a new one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_whose_lease_ran_out_while_its_daemon_was_down_stops_there() {
+    let tmp = tempfile::tempdir().unwrap();
+    let clock = TestClock::at("2027-01-15T02:59:00Z");
+    let hub = Hub::start(&tmp.path().join("hub"), 0, &clock).await;
+    let (dir, config, job_id, session) = cut_short(tmp.path(), &hub, &clock).await;
+    clock.set("2027-01-15T03:04:30Z");
+    let options = Options {
+        script: "scheduled_run_afresh.jsonl",
+        clock: Some(clock.clone()),
+        ..Options::default()
+    };
+    let laptop = HostDaemon::start_with(&dir, "laptop", "alice", on(), config, options).await;
+    let runs = hub
+        .runs_when(&job_id, |runs| {
+            runs[0]
+                .session_id
+                .as_ref()
+                .is_some_and(|now| *now != session)
+        })
+        .await;
+    let taken = runs[0].session_id.clone().unwrap();
+    laptop.status_when(&session, SessionStatus::Archived).await;
+    assert_eq!(laptop.turns(&session).await, 1, "its turn did not resume");
+    // The end of the old session is not the run's.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let runs = hub.runs(&job_id).await;
+    assert_eq!(
+        (runs[0].state, runs[0].session_id.as_ref()),
+        (RunState::Running, Some(&taken)),
+        "{runs:?}"
+    );
+    assert_eq!(
+        runs[0].message.as_deref(),
+        Some("taken over from laptop: it stopped renewing its lease")
+    );
+}
+
+/// A second restart cuts the resumed turn short: it does not resume again, so the host gives
+/// the run up rather than hold it while nothing works on it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_whose_turn_two_restarts_cut_short_is_given_up() {
+    let tmp = tempfile::tempdir().unwrap();
+    let clock = TestClock::at("2027-01-15T02:59:00Z");
+    let hub = Hub::start(&tmp.path().join("hub"), 0, &clock).await;
+    let (dir, config, job_id, session) = cut_short(tmp.path(), &hub, &clock).await;
+    let options = || Options {
+        script: "scheduled_run_resumed_working.jsonl",
+        clock: Some(clock.clone()),
+        ..Options::default()
+    };
+    let laptop =
+        HostDaemon::start_with(&dir, "laptop", "alice", on(), config.clone(), options()).await;
+    laptop.turns_reach(&session, 2).await;
+    laptop.runtime.kill().await;
+
+    let laptop = HostDaemon::start_with(&dir, "laptop", "alice", on(), config, options()).await;
+    laptop.status_when(&session, SessionStatus::Archived).await;
+    clock.set("2027-01-15T03:10:00Z");
+    hub.runs_when(&job_id, |runs| runs[0].message.is_some())
+        .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

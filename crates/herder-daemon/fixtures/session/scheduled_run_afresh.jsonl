@@ -1,0 +1,4 @@
+# A run of a scheduled job taken over with no checkpoint to fetch: its first turn still works.
+{"expect": {"type": "send_prompt", "turn_id": "turn", "text": "Run the nightly job.\n\nThis run of the job started on another machine, which could not finish it. Its work so far could not be fetched, so this worktree starts afresh."}}
+{"emit": {"type": "turn_started", "turn_id": "turn"}}
+{"expect": {"type": "shutdown"}}

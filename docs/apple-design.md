@@ -136,9 +136,10 @@ Rules:
 - **The list pane** is 380 pt (`ListAndSession`). ⌘\ hides it to give the session the whole
   width (`listHidden`); with no session open it always shows.
 - **The pane header** (`Pane`) is a `PageHeader` (§8.4): the title (a menu of sections and
-  projects, `Switcher`), the page's live status on its own line under it (shortened in a
-  narrow pane to "1 needs you · 238 tasks", never cut), the pane's actions on the right as
-  header controls (§8.4), then a search field where the pane lists sessions.
+  projects, `Switcher`), the page's live status after it or on its own line under it (in a
+  narrow pane under the actions too, shortened to "1 needs you · 238 tasks" where it must be),
+  the pane's actions on the right as header controls (§8.4), then a search field where the pane
+  lists sessions. As room runs short the actions drop to icons, then the title is cut.
 - **The tab bar** on compact width has the same sections as the sidebar: Board (badged with the
   request count), Chats (with Bots as its second switch), Projects, Hub (badged amber with what
   needs you). Skills, Providers and a hub's page show inside Hub. Each tab is its own `NavigationStack` (`boardPath`,
@@ -917,7 +918,7 @@ right edge on the composer's, at every width; in a narrow pane the transcript ke
 `Theme.paneMargin`. The header is at least `Theme.headerHeight`, its title on the line of the
 list pane's title and the sidebar's top bar.
 
-- **Left, stacked:** the title (`Theme.page`, as a `PageHeader`'s, two lines at most), the
+- **Left, stacked:** the title (`Theme.page`, as a `PageHeader`'s; two lines at most), the
   status line (`StatusGlyph` + state label + `· project · machine`, in `Theme.body`; while
   the machine's signal is not good, its mark and word after its name, and a tap opens its
   connection card, §5.9), the
@@ -1250,10 +1251,11 @@ adopts them; nothing new is drawn by hand where a component exists. `DesignGalle
   page is for: that goes in the empty state or an ⓘ (`InfoButton`). The Activity chip (§4.9)
   sits between the status and the actions.
 - **One header control** (`HeaderButton`, `HeaderLabel`, `headerControl`). Every control in a
-  page, pane or session header is 32 pt high, 4 pt apart, centred on the title's first line:
+  page, pane or session header is 32 pt high, 4 pt apart (a page header's icons only by their
+  44 pt hit areas in the touch layout), centred on the title's first line:
   quiet and borderless, tinted only by state (a PR's urgency, a job needing you), `Theme.raised`
-  on hover or while its mode is on. A narrow header shows icons alone; a wide one may label
-  them, the page's main action in the primary fill (`PaneButton(prominent:)`).
+  on hover or while its mode is on. A narrow header shows icons alone, a count with its number;
+  a wide one may label them, the page's main action in the primary fill (`PaneButton(prominent:)`).
 - **Show signal, hide zeros** (`SignalStrip`). A chip per state that is non-zero, coloured by
   its `Urgency`: needs you (amber), failing (red), running (blue), done (green), quiet (grey).
   A chip filters the page to its state; the chosen one clears the filter. With every count

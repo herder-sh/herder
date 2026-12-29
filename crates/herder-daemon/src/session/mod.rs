@@ -65,7 +65,10 @@
 //! first, and refuses with the first child that refuses.
 //! [`SessionManager::remove_archived_worktrees`], run
 //! every [`SWEEP_INTERVAL`], removes the worktree of each session archived for
-//! [`KEEP_ARCHIVED_WORKTREE`], whatever it holds, keeping its branches. An archived session
+//! [`KEEP_ARCHIVED_WORKTREE`], keeping its branches, unless it holds work removing it would
+//! lose ([`worktree::unsaved`]): uncommitted changes, untracked files, or commits pushed
+//! nowhere, counting the head commits of the session's pull requests as pushed. Such a
+//! worktree is kept, and logged once per daemon run, until it is clean. An archived session
 //! takes no further commands but `unarchive_session`, which goes on in the worktree when it is
 //! still there, else adds it back at the path it had, on the session's own branch, and
 //! journals the `idle` status.
@@ -564,6 +567,9 @@ struct Inner {
     forks: std::sync::RwLock<Option<Arc<fork::Forks>>>,
     /// Histories clients relay for forks, until the fork takes them.
     uploads: fork::Uploads,
+    /// Archived sessions whose worktree the sweep could not remove, or kept for the work in it,
+    /// with the reason it logged last.
+    kept_worktrees: Mutex<HashMap<SessionId, String>>,
     shutdown: CancellationToken,
 }
 
@@ -859,6 +865,7 @@ impl SessionManager {
                 remote,
                 forks: std::sync::RwLock::new(None),
                 uploads: fork::Uploads::default(),
+                kept_worktrees: Mutex::default(),
                 shutdown,
             }),
         })
@@ -2087,7 +2094,9 @@ impl SessionManager {
     }
 
     /// Removes the worktree of every session archived at least `after` ago whose worktree is
-    /// still there, keeping its branches. A failure is logged; the next sweep tries again.
+    /// still there and holds nothing removing it would lose ([`worktree::unsaved`]), keeping
+    /// its branches. A worktree kept for its work is logged the first time; one that cannot be
+    /// checked or removed is logged and tried again on the next sweep.
     pub async fn remove_archived_worktrees(&self, after: SignedDuration) -> anyhow::Result<()> {
         let journal = &self.inner.journal;
         let now = Timestamp::now();
@@ -2099,32 +2108,50 @@ impl SessionManager {
             {
                 continue;
             }
-            let archived_at = journal
-                .all(session.session_id.clone())
-                .await?
-                .into_iter()
-                .rev()
-                .find_map(|event| {
-                    matches!(
-                        event.body,
-                        EventBody::SessionStatusChanged {
-                            status: SessionStatus::Archived,
-                            ..
-                        }
-                    )
-                    .then_some(event.at)
-                });
+            let events = journal.all(session.session_id.clone()).await?;
+            let archived_at = events.iter().rev().find_map(|event| {
+                matches!(
+                    event.body,
+                    EventBody::SessionStatusChanged {
+                        status: SessionStatus::Archived,
+                        ..
+                    }
+                )
+                .then_some(event.at)
+            });
             if !archived_at.is_some_and(|at| now.duration_since(at) >= after) {
                 continue;
             }
             let session_id = session.session_id;
-            match self
-                .send(session_id.clone(), None, Request::RemoveWorktree)
-                .await
-            {
-                Ok(_) => info!(%session_id, "removed the archived session's worktree"),
+            let pr_heads: Vec<String> = events
+                .iter()
+                .filter_map(|event| match &event.body {
+                    EventBody::PrLinked { pr } | EventBody::PrUpdated { pr } => pr.head_sha.clone(),
+                    _ => None,
+                })
+                .collect();
+            let request = Request::RemoveWorktree { pushed: pr_heads };
+            match self.send(session_id.clone(), None, request).await {
+                Ok(_) => {
+                    self.inner.kept_worktrees.lock().await.remove(&session_id);
+                    info!(%session_id, "removed the archived session's worktree");
+                }
                 Err(err) => {
-                    warn!(%session_id, "cannot remove the archived worktree: {}", err.message)
+                    let logged = self
+                        .inner
+                        .kept_worktrees
+                        .lock()
+                        .await
+                        .insert(session_id.clone(), err.message.clone());
+                    if logged.as_ref() == Some(&err.message) {
+                        continue;
+                    }
+                    let worktree = &session.worktree;
+                    if err.code == ErrorCode::Conflict {
+                        warn!(%session_id, %worktree, "kept the archived session's worktree: {}", err.message);
+                    } else {
+                        warn!(%session_id, %worktree, "cannot remove the archived worktree: {}", err.message);
+                    }
                 }
             }
         }

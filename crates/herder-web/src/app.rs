@@ -34,6 +34,9 @@ pub struct Ctx {
     pub runs: Runs,
     /// The herder updates this browser started, by machine.
     pub updates: HerderUpdates,
+    /// Whether the client holds loopback addresses back, as it does from a page load until the
+    /// person lets the page reach herder on this computer (docs/specs/web-local-bridge.md).
+    pub loopback_held: RwSignal<bool>,
     /// The sessions open now: beside the sidebar, and in the personal agent's chat.
     shown: StoredValue<Vec<Opened>>,
 }
@@ -56,26 +59,48 @@ impl Ctx {
             .client
             .show_sessions(opened.via.clone(), told.unwrap_or_default());
     }
+
+    /// Readies the page to reach herder on this computer, from a click, then lets the client
+    /// dial loopback addresses. `asking` runs when the browser asks the person.
+    pub async fn reach_this_computer(&self, asking: impl FnOnce()) -> Result<(), String> {
+        crate::bridge::prepare(asking).await?;
+        self.client.allow_loopback();
+        self.loopback_held.try_set(false);
+        Ok(())
+    }
 }
 
 /// Mounts the app on the page, with the browser's profile and passkeys, which also sign
-/// what a machine wants a fresh assertion for.
+/// what a machine wants a fresh assertion for. Loopback addresses, such as herder's bridge on
+/// this computer, wait while the browser would ask the person to allow them: never on a page
+/// load.
 pub fn start() {
+    // Leptos's executor starts with the mount, so this waits on the browser's own.
+    wasm_bindgen_futures::spawn_local(async {
+        let loopback = crate::bridge::allowed_on_load().await;
+        mount(loopback);
+    });
+}
+
+/// Mounts the app, its client dialling loopback addresses from the start when `loopback`.
+fn mount(loopback: bool) {
     let passkeys = Passkeys::browser();
-    let client = Client::open_with_passkey(
-        PROFILE.to_owned(),
-        // Named, so the person's devices tell this browser from their others.
-        format!(
-            "{}/{} ({})",
-            crate::people::THIS_CLIENT,
-            env!("CARGO_PKG_VERSION"),
-            crate::fleet_people::this_browser()
-        ),
-        Arc::new(passkeys.clone()),
+    // Named, so the person's devices tell this browser from their others.
+    let name = format!(
+        "{}/{} ({})",
+        crate::people::THIS_CLIENT,
+        env!("CARGO_PKG_VERSION"),
+        crate::fleet_people::this_browser()
     );
+    let authenticator = Arc::new(passkeys.clone());
+    let client = if loopback {
+        Client::open_with_passkey(PROFILE.to_owned(), name, authenticator)
+    } else {
+        Client::open_holding_loopback(PROFILE.to_owned(), name, authenticator)
+    };
     match client {
         Ok(client) => leptos::mount::mount_to_body(move || {
-            view! { <App client=client passkeys=passkeys /> }
+            view! { <App client=client passkeys=passkeys loopback_held=!loopback /> }
         }),
         Err(err) => leptos::mount::mount_to_body(move || {
             view! {
@@ -89,7 +114,7 @@ pub fn start() {
 }
 
 /// What every screen works with, over `client`, its machines following the client's.
-fn ctx(client: Client, passkeys: Passkeys) -> Ctx {
+fn ctx(client: Client, passkeys: Passkeys, loopback_held: bool) -> Ctx {
     let machines = RwSignal::new(client.machines());
     let updates = HerderUpdates::new(client.clone(), passkeys.clone());
     let watched = client.clone();
@@ -110,16 +135,22 @@ fn ctx(client: Client, passkeys: Passkeys) -> Ctx {
         client,
         passkeys,
         machines,
+        loopback_held: RwSignal::new(loopback_held),
         shown: StoredValue::new(Vec::new()),
     }
 }
 
 /// The app over `client`, signing in with `passkeys`: the launch splash, then the welcome page
 /// until the browser is signed in to a machine, and the window once it is. The welcome page
-/// opens the demo, whose window has a band that leaves it.
+/// opens the demo, whose window has a band that leaves it. `loopback_held` says the client holds
+/// loopback addresses back.
 #[component]
-pub fn App(client: Client, passkeys: Passkeys) -> impl IntoView {
-    let ctx = ctx(client, passkeys);
+pub fn App(
+    client: Client,
+    passkeys: Passkeys,
+    #[prop(optional)] loopback_held: bool,
+) -> impl IntoView {
+    let ctx = ctx(client, passkeys, loopback_held);
     let machines = ctx.machines;
     let signed_in = move || machines.with(|machines| !machines.is_empty());
     let ready = Signal::derive(move || {
@@ -136,7 +167,7 @@ pub fn App(client: Client, passkeys: Passkeys) -> impl IntoView {
     // The demo's screens, and what they read, live while it shows.
     let window = move || match demo.get() {
         Some(client) => {
-            let demo = self::ctx(client, passkeys.clone());
+            let demo = self::ctx(client, passkeys.clone(), false);
             view! { <Shell ctx=demo leave_demo=leave /> }.into_any()
         }
         None => {

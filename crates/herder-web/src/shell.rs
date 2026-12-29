@@ -32,6 +32,7 @@ use crate::session_view::{Opened, SessionView};
 use crate::shortcuts::Shortcut;
 use crate::shortcuts_view::{CheatSheet, ShortcutSettings, Shortcuts};
 use crate::skills_view::SkillsPage;
+use crate::tasks_view::{TasksData, TasksPage};
 use crate::welcome::AddMachine;
 use crate::you::{RecoveryPage, YouPage};
 
@@ -40,6 +41,8 @@ use crate::you::{RecoveryPage, YouPage};
 enum Page {
     /// Every task of the fleet.
     Board,
+    /// The Tasks board: the person's native tasks and tracker items, from their hub.
+    Tasks,
     /// The sessions about no project.
     Chats,
     /// One project's tasks.
@@ -208,8 +211,11 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
     let projects = Memo::new(move |_| {
         machines.with(|machines| places.with(|places| lists::projects(machines, places)))
     });
+    let tasks = TasksData::new(&ctx, places);
+    let tasks_sidebar = tasks.clone();
     let title = move || match page.get() {
         Page::Board => "Board".to_owned(),
+        Page::Tasks => "Tasks".to_owned(),
         Page::Chats => "Chats".to_owned(),
         Page::Project(id) => projects.with(|projects| {
             projects
@@ -245,7 +251,7 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
     // chats, which list everything, nor in the sidebar a narrow window folds to.
     let on_screen = Memo::new(move |_| match page.get() {
         _ if !content.get() && narrow.get() => None,
-        Page::Board | Page::Chats => None,
+        Page::Board | Page::Chats | Page::Tasks => None,
         Page::Session(opened) => machines.with(|machines| {
             let machine = machines.iter().find(|m| m.host_id == opened.via)?;
             let mut heads = machine.sessions.iter();
@@ -272,6 +278,7 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
         }
         .into_any(),
         Page::Board => view! { <Board listed=board sort=board_sort open=open_session /> }.into_any(),
+        Page::Tasks => view! { <TasksPage tasks=tasks.clone() open_session=open_session /> }.into_any(),
         Page::Chats => view! {
             <ProjectSessions listed=chats sort=sessions_sort open=open_session chats=true />
         }
@@ -471,6 +478,11 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
             <div class="panes">
             <Sidebar
                 ctx=ctx_sidebar.clone()
+                needs_you=tasks_sidebar.needs_you
+                has_hub=Signal::derive({
+                    let hub = tasks_sidebar.hub;
+                    move || hub.with(|hub| hub.is_some())
+                })
                 places=places
                 projects=projects
                 page=page
@@ -510,6 +522,10 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
 #[component]
 fn Sidebar(
     ctx: Ctx,
+    /// How many tasks need the person, as the Tasks row's red badge.
+    needs_you: Memo<usize>,
+    /// Whether a hub holds the person's tasks.
+    has_hub: Signal<bool>,
     places: Memo<Vec<Place>>,
     projects: Memo<Vec<lists::ProjectEntry>>,
     page: RwSignal<Page>,
@@ -621,6 +637,21 @@ fn Sidebar(
                         <span class="row-name">"Board"</span>
                     </button>
                 </li>
+                <Show when=move || has_hub.get()>
+                    <li>
+                        <button
+                            class="row"
+                            class:selected=move || page.get() == Page::Tasks
+                            data-action="tasks"
+                            on:click=move |_| open.run(Page::Tasks)
+                        >
+                            <span class="row-icon" aria-hidden="true">"✓"</span>
+                            <span class="row-name">"Tasks"</span>
+                            {move || (needs_you.get() > 0)
+                                .then(|| view! { <span class="badge tasks-needs">{needs_you.get()}</span> })}
+                        </button>
+                    </li>
+                </Show>
                 <li>
                     <button
                         class="row"

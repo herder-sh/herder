@@ -25,15 +25,17 @@ extension SidebarItem {
     }
 }
 
-/// The tab bar's tabs on compact width: the sidebar's sections, with the projects as one tab,
-/// Skills and the Hub area's sections inside Hub, and Integrations for owners.
+/// The tab bar's tabs on compact width: the sidebar's sections, Tasks after Sessions as on the
+/// Mac, with the projects as one tab, Skills and the Hub area's sections inside Hub, and
+/// Integrations for owners.
 enum CompactTab: Hashable, CaseIterable {
-    case board, chats, projects, hub, integrations
+    case board, tasks, chats, projects, hub, integrations
 
     /// The tab that shows a sidebar entry.
     init(_ item: SidebarItem) {
         switch item {
-        case .project, .tasks: self = .projects
+        case .project: self = .projects
+        case .tasks: self = .tasks
         case .chats, .bots: self = .chats
         case .board: self = .board
         case .skills, .hub: self = .hub
@@ -44,6 +46,7 @@ enum CompactTab: Hashable, CaseIterable {
     var title: String {
         switch self {
         case .board: "Sessions"
+        case .tasks: "Tasks"
         case .chats: "Chats"
         case .projects: "Projects"
         case .hub: "Hub"
@@ -59,6 +62,7 @@ enum CompactTab: Hashable, CaseIterable {
     var symbol: String {
         switch self {
         case .board: Switcher.sessionsSymbol
+        case .tasks: TaskWords.symbol
         case .chats: Switcher.chatSymbol
         case .projects: "shippingbox"
         case .hub: Switcher.hubSymbol
@@ -86,6 +90,7 @@ struct FleetView: View {
     @State private var tab = CompactTab.board
     @State private var projectsPath: [NavRoute] = []
     @State private var boardPath: [NavRoute] = []
+    @State private var tasksPath: [NavRoute] = []
     @State private var chatsPath: [NavRoute] = []
     @State private var hubPath: [NavRoute] = []
     /// The Hub tab's section on iPhone, as the Mac and iPad keep it in `item`.
@@ -317,6 +322,7 @@ struct FleetView: View {
         .fullScreenCover(item: Binding(get: { sizeClass == .compact ? draft : nil }, set: { draft = $0 })) { draft in
             NavigationStack {
                 DraftSessionView(fleet: fleet, draft: draft, created: opened) { self.draft = $0 }
+                    .id(draft.id)
                     // Closing keeps what is typed, and a session sent from it starts all the same.
                     .toolbar { Button("Close") { self.draft = nil } }
             }
@@ -599,6 +605,7 @@ struct FleetView: View {
         case nil:
             switch tab {
             case .board, .chats: nil
+            case .tasks: "Tasks"
             case .projects: "Projects"
             case .hub: hubSection.crumb
             case .integrations: "Integrations"
@@ -766,7 +773,7 @@ struct FleetView: View {
     /// Closes a session's pane, and pops it and what was pushed over it on every tab.
     private func close(_ key: SessionKey) {
         if session == key { session = nil }
-        for path in [$projectsPath, $boardPath, $chatsPath, $hubPath, $integrationsPath] {
+        for path in [$projectsPath, $boardPath, $tasksPath, $chatsPath, $hubPath, $integrationsPath] {
             if let index = path.wrappedValue.firstIndex(of: .session(key)) { path.wrappedValue.removeSubrange(index...) }
         }
     }
@@ -809,6 +816,7 @@ struct FleetView: View {
     private func path(_ tab: CompactTab) -> Binding<[NavRoute]> {
         switch tab {
         case .board: $boardPath
+        case .tasks: $tasksPath
         case .chats: $chatsPath
         case .projects: $projectsPath
         case .hub: $hubPath
@@ -823,7 +831,6 @@ struct FleetView: View {
                 ProjectsTab(fleet: fleet)
                     .toolbar {
                         ActivityToolbarButton(fleet: fleet) { sheet = .activity }
-                        Button("Tasks", systemImage: TaskWords.symbol) { projectsPath.append(.page(.tasks(projectId: nil))) }
                         Button("Add project", systemImage: "plus") { sheet = .newProject }
                     }
                     .navigationDestination(for: NavRoute.self, destination: destination)
@@ -831,7 +838,7 @@ struct FleetView: View {
             .environment(\.sessionPath, projectsStack)
         case .chats:
             NavigationStack(path: $chatsPath) {
-                ChatsView(fleet: fleet)
+                ChatsView(fleet: fleet, draft: $draft)
                     .toolbar {
                         ActivityToolbarButton(fleet: fleet) { sheet = .activity }
                         BoardSortMenu(BoardSort.sessions, key: BoardSort.sessionsKey)
@@ -842,7 +849,7 @@ struct FleetView: View {
             .environment(\.sessionPath, $chatsPath)
         case .board:
             NavigationStack(path: $boardPath) {
-                BoardView(fleet: fleet, query: boardQuery)
+                BoardView(fleet: fleet, draft: $draft, query: boardQuery)
                     .alwaysSearchable(text: $boardQuery, prompt: "Tasks")
                     // Only while open work waits on an offline machine.
                     .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -864,6 +871,13 @@ struct FleetView: View {
                     .navigationDestination(for: NavRoute.self, destination: destination)
             }
             .environment(\.sessionPath, $boardPath)
+        case .tasks:
+            NavigationStack(path: $tasksPath) {
+                TasksView(fleet: fleet)
+                    .toolbar { ActivityToolbarButton(fleet: fleet) { sheet = .activity } }
+                    .navigationDestination(for: NavRoute.self, destination: destination)
+            }
+            .environment(\.sessionPath, $tasksPath)
         case .hub:
             NavigationStack(path: $hubPath) {
                 HubArea(fleet: fleet, people: people, sheet: $sheet, section: $hubSection)
@@ -1016,7 +1030,7 @@ struct ProjectView: View {
         Group {
             if let project {
                 ProjectSessions(fleet: fleet, live: project.live, archived: project.archived, query: query,
-                                starting: fleet.starting.filter { $0.draft.projectId == id })
+                                drafting: (draft: $draft, shows: { $0.projectId == id }))
             }
         }
         .alwaysSearchable(text: $query, prompt: "Sessions")
@@ -1029,9 +1043,8 @@ struct ProjectView: View {
             if let projectId = project?.projectId {
                 ProjectTaskCount(fleet: fleet, projectId: projectId)
                 Button("Project settings", systemImage: "gearshape") { pages.open(.projectSettings(projectId: id)) }
-                let started = Draft.inProject(projectId, fleet: fleet)
-                Button("New session", systemImage: "plus") { draft = started }
-                    .disabled(started == nil)
+                Button("New session", systemImage: "plus") { draft = Draft.inProject(projectId, fleet: fleet) }
+                    .disabled(Draft.inProject(projectId, fleet: fleet) == nil)
             }
         }
     }
@@ -1043,13 +1056,13 @@ struct ChatsView: View {
     enum Shown: Hashable { case mine, bots }
 
     let fleet: Fleet
+    @Binding var draft: Draft?
     @State private var query = ""
     @State private var shown = Shown.mine
 
     var body: some View {
         let lists = fleet.lists
-        let starting = fleet.starting.filter(\.draft.isChat)
-        let empty = lists.chats.isEmpty && lists.archivedChats.isEmpty && starting.isEmpty
+        let empty = lists.chats.isEmpty && lists.archivedChats.isEmpty && DraftRows.isEmpty(in: fleet, shows: \.isChat)
         VStack(spacing: 0) {
             Picker("Chats", selection: $shown) {
                 Text("Mine").tag(Shown.mine)
@@ -1069,7 +1082,7 @@ struct ChatsView: View {
                                message: "A chat is a session about no project: ask anything.")
                 case .mine:
                     ProjectSessions(fleet: fleet, live: lists.chats, archived: lists.archivedChats, query: query,
-                                    starting: starting)
+                                    drafting: (draft: $draft, shows: { $0.isChat }))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -1126,9 +1139,8 @@ private struct NewChatButton: View {
     @Binding var draft: Draft?
 
     var body: some View {
-        let started = Draft.chat(fleet: fleet)
-        Button("New chat", systemImage: "plus") { draft = started }
-            .disabled(started == nil)
+        Button("New chat", systemImage: "plus") { draft = Draft.chat(fleet: fleet) }
+            .disabled(Draft.chat(fleet: fleet) == nil)
     }
 }
 
@@ -1143,6 +1155,7 @@ private struct TabBadge: ViewModifier {
         let count = switch tab {
         case .board: fleet.lists.requests.count
         case .hub: HubProblem.found(fleet: fleet, directory: people.directory(fleet.machines)).needingYou.count
+        case .tasks: FleetTasks.shared.needsYou(hubs: fleet.knownTaskHubs.map(\.hostId))
         case .chats, .projects, .integrations: 0
         }
         return content.badge(count)

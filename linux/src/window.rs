@@ -93,6 +93,8 @@ pub struct MainWindow {
     /// The personal agent's line at the window's foot, and the chat it opens.
     agent_line: AgentLine,
     agent_chat: AgentChat,
+    /// "New session" on the list's button, which gives its room to `project_tasks`.
+    add_text: gtk::Box,
     state: Rc<RefCell<State>>,
 }
 
@@ -256,27 +258,35 @@ impl MainWindow {
         sidebar_view.add_bottom_bar(&footer);
 
         // The list pane.
-        let list_title = gtk::Label::builder().xalign(0.0).build();
+        let list_title = gtk::Label::builder()
+            .xalign(0.0)
+            .ellipsize(gtk::pango::EllipsizeMode::End)
+            .build();
         list_title.add_css_class("page-title");
         let list_status = gtk::Label::builder()
             .xalign(0.0)
             .ellipsize(gtk::pango::EllipsizeMode::End)
+            // Drawn up over the buttons' lower edge, whose clicks stay theirs.
+            .can_target(false)
             .build();
         list_status.add_css_class("meta");
-        let titles = gtk::Box::new(gtk::Orientation::Vertical, 0);
-        titles.set_valign(gtk::Align::Center);
-        titles.append(&list_title);
-        titles.append(&list_status);
+        list_status.add_css_class("list-status");
         let show_sidebar = gtk::Button::builder()
             .icon_name("sidebar-show-symbolic")
             .tooltip_text("Show the sidebar")
             .visible(false)
             .build();
         show_sidebar.add_css_class("flat");
-        let add_label = gtk::Label::new(Some("New session"));
-        let add_content = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        let add_label = gtk::Label::builder()
+            .label("New session")
+            .margin_start(6)
+            .build();
+        let add_content = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         add_content.append(&gtk::Image::from_icon_name("list-add-symbolic"));
-        add_content.append(&add_label);
+        // In a box of its own: the narrow breakpoint hides the label, a project's count the box.
+        let add_text = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+        add_text.append(&add_label);
+        add_content.append(&add_text);
         let add_session = gtk::Button::builder()
             .child(&add_content)
             .tooltip_text("New session")
@@ -289,7 +299,7 @@ impl MainWindow {
             .show_start_title_buttons(false)
             .build();
         list_header.pack_start(&show_sidebar);
-        list_header.pack_start(&titles);
+        list_header.pack_start(&list_title);
         let project_settings = gtk::Button::builder()
             .icon_name("emblem-system-symbolic")
             .tooltip_text("Project settings")
@@ -350,7 +360,13 @@ impl MainWindow {
         list_content.append(&list_stack);
         let list_view = adw::ToolbarView::new();
         list_view.add_css_class("list-pane");
-        list_view.add_top_bar(&list_header);
+        // The status is on a line of its own, under the title: beside the buttons it was cut to
+        // a few letters.
+        let list_top = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        list_top.add_css_class("list-header");
+        list_top.append(&list_header);
+        list_top.append(&list_status);
+        list_view.add_top_bar(&list_top);
         list_view.set_content(Some(&list_content));
         let list_page = adw::NavigationPage::builder()
             .title("Sessions")
@@ -392,7 +408,9 @@ impl MainWindow {
             .build();
 
         let hub = HubPage::new();
-        let main = gtk::Stack::new();
+        // As wide as the page it shows: the widest hidden page would push the list's buttons out
+        // of a phone-sized window.
+        let main = gtk::Stack::builder().hhomogeneous(false).build();
         main.add_named(&split, Some("tasks"));
         main.add_named(hub.widget(), Some("hub"));
         let integrations = IntegrationsPage::new();
@@ -522,6 +540,7 @@ impl MainWindow {
             project_tasks,
             agent_line,
             agent_chat,
+            add_text,
             state: Rc::default(),
         };
         asks.replace(Some(this.clone()));
@@ -773,8 +792,8 @@ impl MainWindow {
             _ => 0,
         };
         self.project_tasks.set_visible(count > 0);
-        self.project_tasks
-            .set_label(&crate::tasks::count_words(count));
+        crate::tasks::show_count(&self.project_tasks, count);
+        self.add_text.set_visible(count == 0);
     }
 
     /// Opens the shown project's settings over the window.
@@ -2932,6 +2951,25 @@ impl MainWindow {
         self.project_tasks
             .is_visible()
             .then(|| self.project_tasks.clone())
+    }
+
+    /// The list header's title and status.
+    #[cfg(test)]
+    pub fn list_header_for_test(&self) -> (gtk::Label, gtk::Label) {
+        (self.list_title.clone(), self.list_status.clone())
+    }
+
+    /// The list's width, and the least its header takes.
+    #[cfg(test)]
+    pub fn list_widths_for_test(&self) -> (i32, i32) {
+        let header = self
+            .list_status
+            .parent()
+            .expect("the header holds the status");
+        (
+            self.list_page.width(),
+            header.measure(gtk::Orientation::Horizontal, -1).0,
+        )
     }
 
     /// The section the window shows.

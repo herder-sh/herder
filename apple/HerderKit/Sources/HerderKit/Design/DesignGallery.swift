@@ -449,7 +449,7 @@ private struct GallerySidebar: View {
     let selected: String
 
     private static let sections = [
-        ("Sessions", "text.bubble"), ("Machines", "desktopcomputer"), ("Providers", "person.2"),
+        ("Sessions", "text.bubble"), ("Tasks", "checklist"), ("Machines", "desktopcomputer"), ("Providers", "person.2"),
         ("Hub", "point.3.filled.connected.trianglepath.dotted"), ("Bots", "bubble.left.and.bubble.right"),
     ]
 
@@ -488,6 +488,8 @@ private struct GallerySidebar: View {
                 .frame(width: 18)
             Text(title).foregroundStyle(Theme.text)
             Spacer(minLength: 0)
+            // What waits on the person: the one red count.
+            if title == "Tasks" { CountBadge(count: 2) }
         }
         .font(Theme.body)
         .padding(.horizontal, Space.p8)

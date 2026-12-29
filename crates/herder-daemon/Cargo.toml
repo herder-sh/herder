@@ -39,7 +39,7 @@ hyper-util.workspace = true
 infer.workspace = true
 jiff.workspace = true
 lol_html.workspace = true
-nix = { workspace = true, features = ["user"] }
+nix = { workspace = true, features = ["dir", "user"] }
 object_store.workspace = true
 portable-pty.workspace = true
 pulldown-cmark.workspace = true

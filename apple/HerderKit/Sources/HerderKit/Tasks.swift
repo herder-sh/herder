@@ -1,40 +1,50 @@
 import Herder
 import SwiftUI
 
-// Tasks (docs/specs/trackers.md, "Where people see it"), as the Linux app's `tasks.rs`: the
-// Basecamp to-dos and Jira issues of every hub this device is on, in two sections, Assigned to
-// me and For the agent, each grouped by herder project with the tracker projects no herder
-// project takes tasks from last. Each task shows its tracker, title and state, links to its
-// session and pull request, opens its page, and has Start while it is not running; one of an
-// unlinked tracker project asks which herder project to run it in.
+// Tasks (docs/specs/agent-todos.md, "Decided in P43.5"): the person's native tasks, which their
+// agent keeps in its ledger, and the Basecamp to-dos and Jira issues no native task completes,
+// on one board (`TaskBoard`, `TasksView`). This file is what the board reads and what it sends:
+// every hub this device is on is asked with `list_ledger`, `list_tasks` and, for each project,
+// `list_project_areas` when Tasks or a project's list shows, on pull to refresh, every 30
+// seconds while either shows, and after anything the person does here.
 //
-// Nothing pushes tasks to the apps: the hubs are asked with `list_tasks` when Tasks or a
-// project's list shows, on pull to refresh, every 30 seconds while either shows, and after a
-// Start.
+// The person does not tick, drop or add a native task here: the agent owns it. They Start a
+// tracker item (`start_task`), answer a question or send a task back from checking
+// (`reply_to_task`), move a task to another area, and, as an owner of the hub, change a
+// project's areas (`change_project_area`).
 
-/// A task as a hub listed it.
+/// A tracker item as a hub listed it.
 struct HubTask: Identifiable {
     let hub: HostId
     let task: TrackerTask
     var id: String { "\(hub)/\(task.task.tracker.slug)/\(task.task.taskId)" }
 }
 
-/// A section's tasks of one herder project, or of one tracker project no herder project takes
-/// tasks from.
-struct TaskGroup: Identifiable {
-    let id: String
-    /// The herder project's name, or "Basecamp · Website".
-    let title: String
-    /// Whether a herder project takes its tasks: Start runs them there.
-    let linked: Bool
-    var tasks: [HubTask]
+/// A native task as a hub listed it: an entry of the person's agent's ledger.
+struct HubEntry: Identifiable {
+    let hub: HostId
+    let entry: LedgerEntry
+    var id: String { "\(hub)/\(entry.entryId)" }
 }
 
-/// A section of Tasks, its groups in order.
-struct TaskSectionGroups: Identifiable {
-    let section: TaskSection
-    let groups: [TaskGroup]
-    var id: String { TaskWords.title(section) }
+/// What the client core reads from a native task: its stage, its checks and what it needs from
+/// its person (`task_stage`, `task_check_count`, `task_needs_you`).
+struct TaskFacts {
+    let stage: Herder.TaskStage?
+    let checks: CheckCount
+    let needsYou: Herder.NeedsYou?
+
+    init(_ entry: LedgerEntry) {
+        stage = taskStage(entry: entry)
+        checks = taskCheckCount(entry: entry)
+        needsYou = taskNeedsYou(entry: entry)
+    }
+}
+
+/// A project's areas on one hub.
+struct AreaKey: Hashable {
+    let hub: HostId
+    let projectId: ProjectId
 }
 
 /// How Tasks says things, the same words as the Linux app's `tasks.rs`.
@@ -44,22 +54,7 @@ enum TaskWords {
     /// Tasks' symbol, in the sidebar and the buttons that open it.
     static let symbol = "checklist"
 
-    static func title(_ section: TaskSection) -> String {
-        switch section {
-        case .assignedToMe: "Assigned to me"
-        case .forTheAgent: "For the agent"
-        }
-    }
-
-    /// What a section with no tasks says.
-    static func empty(_ section: TaskSection) -> String {
-        switch section {
-        case .assignedToMe: "Nothing is assigned to you"
-        case .forTheAgent: "No tasks for the agent"
-        }
-    }
-
-    /// A state's word, and its dot's tone.
+    /// A tracker item's state word, and its dot's tone.
     static func state(_ state: Herder.TaskState) -> (text: String, tone: Tone) {
         switch state {
         case .new: ("New", .neutral)
@@ -71,49 +66,12 @@ enum TaskWords {
         }
     }
 
-    /// Whether a task has Start: not while its run waits or goes, which the hub refuses.
+    /// Whether a tracker item has Start: not while its run waits or goes, which the hub refuses.
     static func startable(_ state: Herder.TaskState) -> Bool {
         state != .queued && state != .running
     }
 
-    /// What a task's row says under its title: its state, the tracker project when the group
-    /// does not say it, the hub when there are several, and why it failed.
-    static func status(_ task: HubTask, hub: String?) -> String {
-        var parts = [Self.state(task.task.state).text]
-        if task.task.projectId != nil { parts.append(task.task.trackerProjectName) }
-        if let hub { parts.append("on \(hub)") }
-        if task.task.state == .failed, let message = task.task.message { parts.append(message) }
-        return parts.joined(separator: " · ")
-    }
-
-    /// The sections, Assigned to me first, of `tasks` (of the herder project `only`, when
-    /// given): each by herder project in name order, then the tracker projects no herder
-    /// project takes tasks from, by name. A task keeps the order its hub listed it in.
-    static func sections(_ tasks: [HubTask], projectName: (ProjectId) -> String,
-                         only: ProjectId?) -> [TaskSectionGroups] {
-        [TaskSection.assignedToMe, .forTheAgent].map { section in
-            var groups: [TaskGroup] = []
-            for task in tasks where task.task.section == section && (only == nil || task.task.projectId == only) {
-                let tracker = task.task.task.tracker
-                let (id, title) = if let project = task.task.projectId {
-                    ("project/\(project)", projectName(project))
-                } else {
-                    ("tracker/\(tracker.slug)/\(task.task.trackerProject)", "\(tracker.name) · \(task.task.trackerProjectName)")
-                }
-                if let index = groups.firstIndex(where: { $0.id == id }) {
-                    groups[index].tasks.append(task)
-                } else {
-                    groups.append(TaskGroup(id: id, title: title, linked: task.task.projectId != nil, tasks: [task]))
-                }
-            }
-            groups.sort { a, b in
-                (a.linked ? 0 : 1, a.title.lowercased(), a.id) < (b.linked ? 0 : 1, b.title.lowercased(), b.id)
-            }
-            return TaskSectionGroups(section: section, groups: groups)
-        }
-    }
-
-    /// How many of the agent's tasks of `projectId` are open: new, queued or running.
+    /// How many of the agent's tracker items of `projectId` are open: new, queued or running.
     static func openAgentTasks(_ tasks: [HubTask], projectId: ProjectId) -> Int {
         tasks.filter { task in
             task.task.section == .forTheAgent && task.task.projectId == projectId
@@ -126,8 +84,8 @@ enum TaskWords {
         count == 1 ? "1 agent task" : "\(count) agent tasks"
     }
 
-    /// Why a Start failed, in plain words: the hub's reason as a sentence after what failed.
-    static func startError(title: String, why: String) -> String {
+    /// `why` as a sentence: capitalised, with its full stop.
+    static func sentence(_ why: String) -> String {
         var sentence = why.trimmingCharacters(in: .whitespacesAndNewlines)
         if let first = sentence.first {
             sentence = first.uppercased() + sentence.dropFirst()
@@ -135,23 +93,45 @@ enum TaskWords {
         if !(sentence.hasSuffix(".") || sentence.hasSuffix("!") || sentence.hasSuffix("?")) {
             sentence += "."
         }
-        return "Couldn’t start “\(title)”. \(sentence)"
+        return sentence
+    }
+
+    /// Why a Start failed, in plain words: the hub's reason as a sentence after what failed.
+    static func startError(title: String, why: String) -> String {
+        "Couldn’t start “\(title)”. \(sentence(why))"
+    }
+
+    /// Why something the person did on a task failed: "Couldn’t send it back. …".
+    static func failed(_ what: String, why: String) -> String {
+        "Couldn’t \(what). \(sentence(why))"
     }
 }
 
-/// The tasks every hub last listed, shared by Tasks and the projects' counts.
+/// What every hub last listed, shared by Tasks and the projects' counts.
 @MainActor @Observable
 final class FleetTasks {
     typealias Send = @MainActor (HostId, CommandBody) async throws -> CommandResult
 
     static let shared = FleetTasks()
 
-    /// What each hub last answered.
+    /// What each hub last answered to `list_tasks`.
     private(set) var read: [HostId: Load<[TrackerTask]>] = [:]
-    /// The tasks being started, by `HubTask.id`.
+    /// What each hub last answered to `list_ledger`: the person's native tasks.
+    private(set) var ledger: [HostId: Load<[LedgerEntry]>] = [:] {
+        didSet { facts = ledger.mapValues { load in
+            guard case .loaded(let entries) = load else { return [:] }
+            return Dictionary(entries.map { ($0.entryId, TaskFacts($0)) }, uniquingKeysWith: { a, _ in a })
+        } }
+    }
+    /// What the client core read from each hub's tasks, by entry id, worked out once per list.
+    private(set) var facts: [HostId: [LedgerEntryId: TaskFacts]] = [:]
+    /// Each project's areas on each hub, archived ones included, in their order. A project a
+    /// hub has no areas for, or that the hub is too old to keep them for, has none.
+    private(set) var areas: [AreaKey: [ProjectArea]] = [:]
+    /// The tracker items being started, by `HubTask.id`.
     private(set) var starting: Set<String> = []
 
-    /// Every task `hubs` last listed, in their order.
+    /// Every tracker item `hubs` last listed, in their order.
     func tasks(hubs: [HostId]) -> [HubTask] {
         hubs.flatMap { hub -> [HubTask] in
             guard case .loaded(let tasks)? = read[hub] else { return [] }
@@ -159,26 +139,78 @@ final class FleetTasks {
         }
     }
 
-    /// Asks each of `hubs` for its tasks. A hub too old for tasks has none; a failure to ask
-    /// again keeps what it listed before.
-    func refresh(hubs: [HostId], send: Send) async {
+    /// Every native task `hubs` last listed, in their order.
+    func entries(hubs: [HostId]) -> [HubEntry] {
+        hubs.flatMap { hub -> [HubEntry] in
+            guard case .loaded(let entries)? = ledger[hub] else { return [] }
+            return entries.map { HubEntry(hub: hub, entry: $0) }
+        }
+    }
+
+    /// What the client core reads from `entry`.
+    func facts(for entry: HubEntry) -> TaskFacts {
+        facts[entry.hub]?[entry.entry.entryId] ?? TaskFacts(entry.entry)
+    }
+
+    /// How many of the person's tasks on `hubs` need them, for the sidebar's and tab's badge.
+    func needsYou(hubs: [HostId]) -> Int {
+        hubs.reduce(0) { sum, hub in sum + (facts[hub]?.values.filter { $0.needsYou != nil }.count ?? 0) }
+    }
+
+    /// Whether any of `hubs` has answered yet, either list.
+    func answered(hubs: [HostId]) -> Bool {
+        hubs.contains { read[$0] != nil || ledger[$0] != nil }
+    }
+
+    /// Why a hub's lists failed, as one message; nil when neither did.
+    func failure(hub: HostId) -> String? {
+        var whys: [String] = []
+        if case .failed(let why)? = ledger[hub] { whys.append(why) }
+        if case .failed(let why)? = read[hub], !whys.contains(why) { whys.append(why) }
+        return whys.isEmpty ? nil : whys.joined(separator: " ")
+    }
+
+    /// Asks each of `hubs` for the person's native tasks, its tracker items and the areas of
+    /// `projects`. A hub too old for one of them has none; a failure to ask again keeps what it
+    /// listed before.
+    func refresh(hubs: [HostId], projects: [ProjectId], send: Send) async {
         for hub in hubs {
-            do {
+            ledger[hub] = await Self.list(ledger[hub]) {
+                guard case .ledger(let entries) = try await send(hub, .listLedger) else {
+                    throw HerderError.Local(detail: "the hub did not list its tasks")
+                }
+                return entries
+            }
+            read[hub] = await Self.list(read[hub]) {
                 guard case .tasks(let tasks) = try await send(hub, .listTasks) else {
                     throw HerderError.Local(detail: "the hub did not list its tasks")
                 }
-                read[hub] = .loaded(tasks)
-            } catch let error as HerderError where error.needsNewerHerder {
-                read[hub] = .loaded([])
-            } catch {
-                if case .loaded? = read[hub] { continue }
-                read[hub] = .failed(describe(error))
+                return tasks
+            }
+            for project in projects {
+                guard case .projectAreas(_, let listed)? = try? await send(hub, .listProjectAreas(projectId: project)) else {
+                    continue
+                }
+                areas[AreaKey(hub: hub, projectId: project)] = listed
             }
         }
     }
 
-    /// Starts `task`, in `projectId` when its tracker project feeds none, and shows how it
-    /// stands after; a refusal is thrown.
+    /// What a hub answered to a list: what `ask` returned; none from a hub too old for it; on a
+    /// failure, what it listed before, else the failure.
+    private static func list<T>(_ before: Load<[T]>?, _ ask: () async throws -> [T]) async -> Load<[T]> {
+        do {
+            return .loaded(try await ask())
+        } catch let error as HerderError where error.needsNewerHerder {
+            return .loaded([])
+        } catch {
+            if case .loaded? = before { return before ?? .loaded([]) }
+            return .failed(describe(error))
+        }
+    }
+
+    /// Starts `task`, in `projectId` when its tracker project feeds none, and keeps the item the
+    /// hub answers with; a refusal is thrown.
     func start(_ task: HubTask, projectId: ProjectId?, send: Send) async throws {
         starting.insert(task.id)
         defer { starting.remove(task.id) }
@@ -190,184 +222,120 @@ final class FleetTasks {
             read[task.hub] = .loaded(tasks)
         }
     }
+
+    /// Answers a task's question, or with `sendBack` sends a task in checking back to its agent
+    /// with why; a refusal is thrown.
+    func reply(_ entry: HubEntry, text: String, sendBack: Bool, send: Send) async throws {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let answer = try await send(entry.hub, .replyToTask(entryId: entry.entry.entryId, text: text, sendBack: sendBack))
+        keep(answer, on: entry.hub)
+    }
+
+    /// Marks a task's answer read.
+    func markSeen(_ entry: HubEntry, send: Send) async {
+        if let answer = try? await send(entry.hub, .markTaskSeen(entryId: entry.entry.entryId)) {
+            keep(answer, on: entry.hub)
+        }
+    }
+
+    /// Moves a native task to `area`, or out of any area: the task read afresh from its hub,
+    /// put back with only its area changed (`checks: true`, so the hub keeps what checkers
+    /// found). A refusal is thrown.
+    func move(_ entry: HubEntry, to area: AreaId?, send: Send) async throws {
+        guard case .ledger(let entries) = try await send(entry.hub, .listLedger) else {
+            throw HerderError.Local(detail: "the hub did not list its tasks")
+        }
+        ledger[entry.hub] = .loaded(entries)
+        guard let fresh = entries.first(where: { $0.entryId == entry.entry.entryId }) else {
+            throw HerderError.Local(detail: "the task is gone")
+        }
+        var spec = fresh.spec
+        spec.area = area
+        spec.tasks = true
+        spec.checks = true
+        let answer = try await send(entry.hub, .putLedgerEntry(entryId: entry.entry.entryId, entry: spec))
+        keep(answer, on: entry.hub)
+    }
+
+    /// Changes a project's areas on `hub`, as one of its owners, and keeps the areas the hub
+    /// answers with; a refusal is thrown.
+    func change(_ key: AreaKey, _ change: ProjectAreaChange, send: Send) async throws {
+        let answer = try await send(key.hub, .changeProjectArea(projectId: key.projectId, change: change))
+        if case .projectAreas(_, let listed) = answer { areas[key] = listed }
+    }
+
+    /// Keeps a task a hub answered with in place of the one listed.
+    private func keep(_ answer: CommandResult, on hub: HostId) {
+        guard case .ledgerEntry(let changed) = answer, case .loaded(var entries)? = ledger[hub] else { return }
+        if let index = entries.firstIndex(where: { $0.entryId == changed.entryId }) {
+            entries[index] = changed
+        } else {
+            entries.append(changed)
+        }
+        ledger[hub] = .loaded(entries)
+    }
+
+    /// Sets what the hubs listed, for tests and screenshots.
+    func setForTesting(hub: HostId, entries: [LedgerEntry], tasks: [TrackerTask],
+                       areas: [ProjectId: [ProjectArea]] = [:]) {
+        ledger[hub] = .loaded(entries)
+        read[hub] = .loaded(tasks)
+        for (project, listed) in areas { self.areas[AreaKey(hub: hub, projectId: project)] = listed }
+    }
 }
 
 extension Fleet {
-    /// The hubs Tasks asks: those this device is on, connected.
-    var taskHubs: [Machine] {
-        machines.filter { $0.isHub && $0.role != nil && $0.connection == .connected }
+    /// The hubs Tasks reads: those this device is on, connected or not, so a hub that drops
+    /// keeps showing what it last listed.
+    var knownTaskHubs: [Machine] {
+        machines.filter { $0.isHub && $0.role != nil }
     }
 
-    /// Every task the hubs last listed.
+    /// The hubs Tasks asks: those this device is on, connected.
+    var taskHubs: [Machine] {
+        knownTaskHubs.filter { $0.connection == .connected }
+    }
+
+    /// Every tracker item the hubs last listed.
     var trackerTasks: [HubTask] {
         FleetTasks.shared.tasks(hubs: taskHubs.map(\.hostId))
     }
 
-    /// Asks the hubs for their tasks.
-    func refreshTasks() async {
+    /// Whether this device owns `hub`, so may change its projects' areas.
+    func owns(hub: HostId) -> Bool {
+        machines.first { $0.hostId == hub }?.role == .owner
+    }
+
+    /// Asks the hubs for the person's tasks, their tracker items and their projects' areas.
+    func refreshTasks(_ model: FleetTasks = .shared) async {
         let client = client
-        await FleetTasks.shared.refresh(hubs: taskHubs.map(\.hostId)) { hub, command in
+        let projects = lists.projects.compactMap(\.projectId)
+        await model.refresh(hubs: taskHubs.map(\.hostId), projects: projects) { hub, command in
             try await client.send(hostId: hub, command: command)
         }
     }
 
-    /// Starts `task` on its hub; a refusal is thrown.
-    func startTask(_ task: HubTask, projectId: ProjectId?) async throws {
+    /// Sends `command` to `hub`, for `FleetTasks`.
+    var taskSend: FleetTasks.Send {
         let client = client
-        try await FleetTasks.shared.start(task, projectId: projectId) { hub, command in
-            try await client.send(hostId: hub, command: command)
-        }
+        return { hub, command in try await client.send(hostId: hub, command: command) }
     }
 }
 
 extension View {
     /// Asks the hubs for their tasks now and every 30 seconds while this shows.
-    func pollsTasks(_ fleet: Fleet) -> some View {
+    func pollsTasks(_ fleet: Fleet, _ model: FleetTasks = .shared) -> some View {
         task(id: fleet.taskHubs.map(\.hostId)) {
             while !Task.isCancelled {
-                await fleet.refreshTasks()
+                await fleet.refreshTasks(model)
                 try? await Task.sleep(for: TaskWords.poll)
             }
         }
     }
 }
 
-/// Tasks: the sidebar's on the Mac and iPad, a page of the Projects tab on iPhone, and a
-/// project's, filtered to it, from its count.
-// screen: tasks
-struct TasksView: View {
-    let fleet: Fleet
-    /// The herder project the list is filtered to; nil for every task.
-    @State private var only: ProjectId?
-    @State private var refusal: String?
-    @Environment(\.openURL) private var openURL
-
-    init(fleet: Fleet, only: ProjectId? = nil) {
-        self.fleet = fleet
-        _only = State(initialValue: only)
-    }
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                content
-            }
-            .pageColumn(width: Theme.settingsWidth)
-            .padding(.vertical, Space.p20)
-        }
-        .background(.ground)
-        .refreshable { await fleet.refreshTasks() }
-        .pollsTasks(fleet)
-        .navigationTitle("Tasks")
-        .accessibilityIdentifier("tasks")
-    }
-
-    @ViewBuilder private var content: some View {
-        let model = FleetTasks.shared
-        let hubs = fleet.taskHubs
-        let several = hubs.count > 1
-        let shown = TaskWords.sections(fleet.trackerTasks, projectName: fleet.projectName, only: only)
-        let projects = JobSheet.projects(fleet)
-        if hubs.isEmpty {
-            EmptyState(symbol: TaskWords.symbol, title: "Tasks need a hub",
-                       message: "Basecamp to-dos and Jira issues come through a hub with the integrations on.")
-                .frame(maxWidth: .infinity, minHeight: 240)
-        } else {
-            if let only {
-                Callout(tone: .info, title: "Only \(fleet.projectName(only))’s tasks") {
-                    Button("Show all") { self.only = nil }.buttonStyle(.secondary)
-                }
-            }
-            if let refusal {
-                Callout(tone: .danger, title: refusal) {
-                    Button("Dismiss") { self.refusal = nil }.buttonStyle(.secondary)
-                }
-            }
-            ForEach(hubs, id: \.hostId) { hub in
-                if case .failed(let why)? = model.read[hub.hostId] {
-                    Callout(tone: .danger, title: "Couldn’t list the tasks on \(hub.name)", message: why) {
-                        Button("Try again") { Task { await fleet.refreshTasks() } }.buttonStyle(.secondary)
-                    }
-                }
-            }
-            if hubs.allSatisfy({ model.read[$0.hostId] == nil }) {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 120)
-            } else {
-                ForEach(shown) { section in
-                    VStack(alignment: .leading, spacing: Space.p12) {
-                        Text(TaskWords.title(section.section)).font(Theme.heading).foregroundStyle(Theme.text)
-                        if section.groups.isEmpty {
-                            SettingsGroup { EmptyRow(text: TaskWords.empty(section.section)) }
-                        }
-                        ForEach(section.groups) { group in
-                            SettingsList(title: group.title, caption: group.linked ? "" : "Feeds no herder project") {
-                                ForEach(Array(group.tasks.enumerated()), id: \.element.id) { index, task in
-                                    if index > 0 { RowDivider() }
-                                    row(task, hub: several ? hubs.first { $0.hostId == task.hub }?.name : nil,
-                                        going: model.starting.contains(task.id), projects: projects)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /// A task's row: its tracker's logo, title and state, its session's and pull request's
-    /// links and Start; the row opens the task's page.
-    private func row(_ task: HubTask, hub: String?, going: Bool,
-                     projects: [(id: ProjectId, name: String)]) -> some View {
-        let ref = task.task.task
-        return DataRow(title: task.task.title, subtitle: TaskWords.status(task, hub: hub),
-                       open: { if let url = URL(string: ref.url) { openURL(url) } }) {
-            IntegrationLogo(integration: ref.tracker.integration, size: 28)
-        } accessories: {
-            if let host = task.task.hostId, let session = task.task.sessionId {
-                Button("Session") { open(host: host, session: session) }
-                    .buttonStyle(.secondary)
-                    .help("Open its session in herder")
-            }
-            if let pr = task.task.prUrl, let url = URL(string: pr) {
-                Button("Pull request") { openURL(url) }
-                    .buttonStyle(.secondary)
-                    .help(pr)
-            }
-            if TaskWords.startable(task.task.state) {
-                StartTaskButton(task: task, projects: projects, going: going) { projectId in
-                    start(task, projectId: projectId)
-                }
-            }
-        }
-        .subtitleDot(TaskWords.state(task.task.state).tone)
-        .help("Open in \(ref.tracker.name)")
-        .accessibilityIdentifier("task-\(ref.taskId)")
-    }
-
-    private func start(_ task: HubTask, projectId: ProjectId?) {
-        Task {
-            do {
-                try await fleet.startTask(task, projectId: projectId)
-                refusal = nil
-            } catch {
-                refusal = TaskWords.startError(title: task.task.title, why: describe(error))
-            }
-            await fleet.refreshTasks()
-        }
-    }
-
-    /// Opens a run's session: on its machine, or the hub's copy of it when this device does
-    /// not reach that machine.
-    private func open(host: HostId, session: SessionId) {
-        let lists = fleet.machines.filter { $0.sessions.contains { $0.sessionId == session } }
-        let machine = lists.first { $0.hostId == host } ?? lists.first
-        let key = SessionKey(hostId: machine?.hostId ?? host, sessionId: session)
-        if let url = URL(string: ShortcutActions.link(key)) { openURL(url) }
-    }
-}
-
-/// Start: a button for a task whose tracker project feeds a herder project; for one that feeds
-/// none, a menu of the herder projects to run it in.
+/// Start on a tracker item: a button for one whose tracker project feeds a herder project; for
+/// one that feeds none, a menu of the herder projects to run it in.
 // screen: task-start
 struct StartTaskButton: View {
     let task: HubTask
@@ -379,6 +347,7 @@ struct StartTaskButton: View {
         if task.task.projectId != nil {
             Button("Start") { start(nil) }
                 .buttonStyle(.secondary)
+                .controlSize(.small)
                 .disabled(going)
                 .accessibilityIdentifier("task-start-\(task.task.task.taskId)")
         } else {
@@ -390,6 +359,9 @@ struct StartTaskButton: View {
                 }
                 if projects.isEmpty { Text("No herder projects yet") }
             }
+            .menuStyle(.button)
+            .buttonStyle(.secondary)
+            .controlSize(.small)
             .fixedSize()
             .disabled(going)
             .help("Pick the herder project to run it in")
@@ -398,22 +370,41 @@ struct StartTaskButton: View {
     }
 }
 
-/// A project's count of its open agent tasks, in its header: it opens Tasks filtered to the
-/// project. Nothing while it has none.
+/// A project's count of its open agent tasks, in its header: it opens Tasks on the project.
+/// Nothing while it has none.
 // screen: project-task-count
 struct ProjectTaskCount: View {
     let fleet: Fleet
     let projectId: ProjectId
+    /// In a pane's header, as its button; else an iPhone's toolbar. The toolbar, and a narrow
+    /// header, have room for the number alone.
+    var inHeader = false
     @Environment(\.pages) private var pages
+    @Environment(\.compactActions) private var compact
 
     var body: some View {
         let count = TaskWords.openAgentTasks(fleet.trackerTasks, projectId: projectId)
         if count > 0 {
-            PaneButton(title: TaskWords.count(count), symbol: TaskWords.symbol) {
-                pages.open(.tasks(projectId: projectId))
+            Group {
+                if inHeader && compact {
+                    HeaderButton(symbol: TaskWords.symbol, title: "\(count)", action: open)
+                        .accessibilityLabel(TaskWords.count(count))
+                } else if inHeader {
+                    PaneButton(title: TaskWords.count(count), symbol: TaskWords.symbol, action: open)
+                } else {
+                    Button(action: open) {
+                        HStack(spacing: Space.p4) {
+                            Image(systemName: TaskWords.symbol)
+                            Text("\(count)").font(Theme.title).monospacedDigit()
+                        }
+                    }
+                    .accessibilityLabel(TaskWords.count(count))
+                }
             }
             .help("Show the project’s tasks")
             .accessibilityIdentifier("project-task-count")
         }
     }
+
+    private func open() { pages.open(.tasks(projectId: projectId)) }
 }

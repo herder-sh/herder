@@ -431,7 +431,7 @@ web = { todo = "P40.15" }
 
 [[screen]]
 id = "project-tasks"
-name = "A project's tasks on a hub: sources, prompt, At once, provider, model, account and permission"
+name = "A project's tasks on a hub: sources, automatic pickup, prompt, At once, provider, model, account and permission"
 apple = "ProjectTasksPage"
 linux = "linux/src/trackers.rs:ProjectTasks"
 web = { todo = "P40.15" }
@@ -448,42 +448,70 @@ id = "tasks"
 name = "Tasks: the board of native tasks and new tracker items in Needs you, To do, Working, Checking and Done today, with the project switcher, lanes, search and the area bar"
 apple = "TasksView"
 linux = "linux/src/tasks.rs:TasksPage"
-web = { todo = "P40.9" }
+web = "crates/herder-web/src/tasks_view.rs:TasksPage"
 
 [[screen]]
 id = "task-card"
 name = "A task's card on the board: title, the ask in Needs you, project · area, live work, checks, PR, tracker and its one button"
-apple = { todo = "P43.3" }
+apple = "TaskCard"
 linux = "linux/src/tasks.rs:card_widget"
-web = { todo = "P43.7" }
+web = "crates/herder-web/src/tasks_view.rs:TaskCard"
 
 [[screen]]
 id = "task-page"
 name = "A task's page over the board: project, area picker and source, stage stepper, Spec, Linked, Timeline and Send back"
-apple = { todo = "P43.3" }
+apple = "TaskPage"
 linux = "linux/src/task_page.rs:task_page"
-web = { todo = "P43.7" }
+web = "crates/herder-web/src/tasks_view.rs:TaskPanel"
 
 [[screen]]
 id = "project-areas"
 name = "A project's areas: names with counts, drag to reorder and Add area"
-apple = { todo = "P43.3" }
+apple = "AreasList"
 linux = "linux/src/areas.rs:AreasSheet"
-web = { todo = "P43.7" }
+web = "crates/herder-web/src/tasks_view.rs:AreasList"
 
 [[screen]]
 id = "area-page"
 name = "An area's page: name, Default area, the lists, components and labels whose new items go into it, and Archive area"
-apple = { todo = "P43.3" }
+apple = "AreaPage"
 linux = "linux/src/areas.rs:draw_page"
-web = { todo = "P43.7" }
+web = "crates/herder-web/src/tasks_view.rs:AreaPage"
+
+[[screen]]
+id = "area-new"
+name = "Add an area to a project: its name"
+apple = "NewAreaSheet"
+linux = "linux/src/areas.rs:add_area"
+web = { na = "the web app names a new area in a row of the areas list (project-areas)" }
+
+[[screen]]
+id = "area-link"
+name = "Add a link to an area: a Basecamp to-do list, or a Jira component or label"
+apple = "AreaLinkPage"
+linux = "linux/src/areas.rs:open_new_link"
+web = { na = "the web app adds a link in a row of the area page (area-page)" }
+
+[[screen]]
+id = "tasks-needs-you"
+name = "Needs you on iPhone: the tasks that need their person, from Tasks' Needs you row"
+apple = "TasksNeedsYouPage"
+linux = { na = "the iPhone shows one stage at a time; the Linux board shows Needs you as its first column (tasks)" }
+web = { na = "the iPhone shows one stage at a time; the web board shows Needs you as its first column (tasks)" }
+
+[[screen]]
+id = "task-area-picker"
+name = "A task's area picker on iPhone: a bottom sheet of the project's areas"
+apple = "AreaPickerSheet"
+linux = { na = "a bottom sheet for touch; the Linux task page picks the area from a drop-down (task-page)" }
+web = { na = "a bottom sheet for touch; the web task panel picks the area from a drop-down (task-page)" }
 
 [[screen]]
 id = "task-start"
 name = "Start on a task; on one of an unlinked tracker project, the herder projects to run it in"
 apple = "StartTaskButton"
 linux = "linux/src/tasks.rs:start_button"
-web = { todo = "P40.9" }
+web = "crates/herder-web/src/tasks_view.rs:StartButton"
 
 [[screen]]
 id = "project-task-count"

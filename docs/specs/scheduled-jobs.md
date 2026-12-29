@@ -183,8 +183,11 @@ The owner has not reviewed these yet. Change them here before they are built:
   that host no work until it next reports its facts, and a host reports an account that hit
   its limit with headroom 0 until it may be used again, so it gets work again once its
   accounts have room.
-- Runs stay in a host's memory only. A host's restart closes the turns it cut short; it no
-  longer renews their leases, so the runs move to other hosts.
+- A host saves the runs whose sessions work in its data dir. A restart, as for an update,
+  resumes the turn it cut short, so the host goes on with the run in the same session, renews
+  its lease and reports its end. A run whose lease ran out while the daemon was down stops
+  there and moves to another host. So does one whose turn a second restart cut short, as that
+  turn does not resume.
 
 ### Decided in P36.8
 

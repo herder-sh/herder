@@ -444,6 +444,28 @@ async fn a_hold_starts_no_turn_and_sees_the_running_ones_end() {
         .expect("the held turn starts once the hold drops");
 }
 
+#[tokio::test]
+async fn a_hold_counts_a_personal_agents_turn_that_starts_meanwhile() {
+    let (admission, _host) = admission(4);
+    let running = admitted(admission.request(&turn()));
+    let hold = admission.hold();
+
+    let (told, mut seen) = tokio::sync::mpsc::unbounded_channel();
+    let turns = async {
+        assert_eq!(seen.recv().await, Some(1));
+        let agent = admitted(admission.admit_now(&turn()));
+        assert_eq!(seen.recv().await, Some(2), "its turn counts at once");
+        drop(running);
+        assert_eq!(seen.recv().await, Some(1));
+        drop(agent);
+    };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(hold.idle(|turns| told.send(turns).unwrap()), turns)
+    })
+    .await
+    .expect("idle once both turns ended");
+}
+
 #[test]
 fn a_personal_agents_turn_starts_whatever_the_host_says() {
     let (admission, host) = admission(1);

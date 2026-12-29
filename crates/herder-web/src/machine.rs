@@ -104,6 +104,9 @@ pub fn trip_class(ms: u32) -> &'static str {
 
 /// The name of the route an address takes.
 pub fn route_name(address: &str, machines: &[Machine]) -> String {
+    if crate::bridge::is_bridge(address) {
+        return THIS_COMPUTER.to_owned();
+    }
     match route_kind(address.to_owned()) {
         RouteKind::HomeNetwork => "Local network".to_owned(),
         RouteKind::OwnVpn { .. } => "Your WireGuard".to_owned(),
@@ -122,8 +125,16 @@ pub fn route_name(address: &str, machines: &[Machine]) -> String {
     }
 }
 
-/// An address as a row shows it: a route through a hub names the hub.
+/// What the route through the bridge of herder on this computer is called
+/// (docs/specs/web-local-bridge.md).
+pub const THIS_COMPUTER: &str = "herder on this computer";
+
+/// An address as a row shows it: a route through a hub names the hub, and one through the
+/// bridge of herder on this computer says so.
 pub fn address_label(address: &str, machines: &[Machine]) -> String {
+    if crate::bridge::is_bridge(address) {
+        return THIS_COMPUTER.to_owned();
+    }
     match route_kind(address.to_owned()) {
         RouteKind::Hub { .. } => route_name(address, machines).to_lowercase(),
         _ => address.to_owned(),
@@ -706,6 +717,18 @@ mod tests {
         assert_eq!(
             update_progress(&job, &gone),
             UpdateProgress::UpToDate("0.33.1".into())
+        );
+    }
+
+    #[test]
+    fn the_bridge_of_herder_on_this_computer_is_named_as_a_route() {
+        let bridge = crate::bridge::url(&"ab".repeat(32)).unwrap();
+        assert_eq!(route_name(&bridge, &[]), THIS_COMPUTER);
+        assert_eq!(address_label(&bridge, &[]), THIS_COMPUTER);
+        assert!(browser_reaches(&bridge));
+        assert_eq!(
+            address_label("ws://127.0.0.1:7447", &[]),
+            "ws://127.0.0.1:7447"
         );
     }
 }

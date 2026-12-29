@@ -1,10 +1,12 @@
 //! Session worktrees on throwaway repositories. A separate test binary: the git processes
 //! these spawn would otherwise briefly inherit the data-dir lock of `data_dir`'s tests.
 
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use herder_daemon::worktree::{Error, Worktrees, branches, slug};
+use herder_daemon::worktree::{Error, Unsaved, Worktrees, branches, slug, unsaved};
 use herder_protocol::SessionId;
 
 /// Runs git in `dir` with a fixed identity, panicking on failure; returns trimmed stdout.
@@ -239,6 +241,88 @@ async fn remove_takes_a_dirty_worktree_and_keeps_the_branches() {
 }
 
 #[tokio::test]
+async fn unsaved_finds_uncommitted_changes() {
+    let (_tmp, repo, worktrees) = setup();
+    let path = worktrees.create(&repo, "s1", None).await.unwrap().path;
+    std::fs::write(path.join("notes.txt"), "draft").unwrap();
+    run(&path, &["add", "notes.txt"]);
+    assert_eq!(
+        unsaved(&path, &[]).await.unwrap(),
+        Some(Unsaved::Uncommitted)
+    );
+    run(&path, &["commit", "--quiet", "-m", "notes"]);
+    std::fs::write(path.join("notes.txt"), "edited").unwrap();
+    assert_eq!(
+        unsaved(&path, &[]).await.unwrap(),
+        Some(Unsaved::Uncommitted)
+    );
+}
+
+#[tokio::test]
+async fn unsaved_finds_untracked_files_but_not_ignored_ones() {
+    let (_tmp, repo, worktrees) = setup();
+    let path = worktrees.create(&repo, "s1", None).await.unwrap().path;
+    std::fs::write(path.join("notes.txt"), "draft").unwrap();
+    assert_eq!(unsaved(&path, &[]).await.unwrap(), Some(Unsaved::Untracked));
+
+    std::fs::remove_file(path.join("notes.txt")).unwrap();
+    let exclude = run(&path, &["rev-parse", "--git-path", "info/exclude"]);
+    let exclude = path.join(exclude);
+    std::fs::create_dir_all(exclude.parent().unwrap()).unwrap();
+    std::fs::write(&exclude, "target/\n").unwrap();
+    std::fs::create_dir(path.join("target")).unwrap();
+    std::fs::write(path.join("target/out.o"), "built").unwrap();
+    assert_eq!(unsaved(&path, &[]).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn unsaved_finds_commits_pushed_nowhere() {
+    let (tmp, repo, worktrees) = setup();
+    let path = worktrees.create(&repo, "s1", None).await.unwrap().path;
+    std::fs::write(path.join("work.txt"), "done").unwrap();
+    run(&path, &["add", "work.txt"]);
+    run(&path, &["commit", "--quiet", "-m", "work"]);
+    assert_eq!(unsaved(&path, &[]).await.unwrap(), Some(Unsaved::Unpushed));
+
+    // The head commit of one of the session's pull requests is pushed, even once its branch
+    // is gone from the remote, as after a squash merge.
+    let head = run(&path, &["rev-parse", "HEAD"]);
+    assert_eq!(unsaved(&path, &[head]).await.unwrap(), None);
+
+    // So is a commit on a remote-tracking branch.
+    let remote = tmp.path().join("remote.git");
+    run(
+        tmp.path(),
+        &["init", "--quiet", "--bare", remote.to_str().unwrap()],
+    );
+    run(
+        &path,
+        &["remote", "add", "origin", remote.to_str().unwrap()],
+    );
+    run(&path, &["push", "--quiet", "origin", "herder/s1"]);
+    assert_eq!(unsaved(&path, &[]).await.unwrap(), None);
+    std::fs::write(path.join("work.txt"), "more").unwrap();
+    run(&path, &["commit", "--quiet", "-am", "more"]);
+    assert_eq!(unsaved(&path, &[]).await.unwrap(), Some(Unsaved::Unpushed));
+}
+
+#[tokio::test]
+async fn unsaved_finds_nothing_in_a_clean_worktree() {
+    let (_tmp, repo, worktrees) = setup();
+    let path = worktrees.create(&repo, "s1", None).await.unwrap().path;
+    // Without a remote, commits another local branch holds are not lost with the worktree.
+    assert_eq!(unsaved(&path, &[]).await.unwrap(), None);
+    run(&path, &["checkout", "--quiet", "--detach"]);
+    assert_eq!(unsaved(&path, &[]).await.unwrap(), None);
+    // Nor is there anything in a worktree that is gone or no checkout any more.
+    std::fs::remove_file(path.join(".git")).unwrap();
+    std::fs::write(path.join("left.txt"), "build output").unwrap();
+    assert_eq!(unsaved(&path, &[]).await.unwrap(), None);
+    std::fs::remove_dir_all(&path).unwrap();
+    assert_eq!(unsaved(&path, &[]).await.unwrap(), None);
+}
+
+#[tokio::test]
 async fn remove_deletes_a_worktree_git_no_longer_knows() {
     let (_tmp, repo, worktrees) = setup();
     let worktree = worktrees.create(&repo, "s1", None).await.unwrap();
@@ -251,6 +335,45 @@ async fn remove_deletes_a_worktree_git_no_longer_knows() {
     assert!(!path.exists());
     assert_eq!(run(&repo, &["worktree", "list"]).lines().count(), 1);
     assert!(branch_exists(&repo, "herder/s1"));
+}
+
+/// Files the daemon may not delete, as ones a container wrote as root, do not keep the rest.
+#[tokio::test]
+async fn remove_deletes_all_it_can_past_files_it_cannot() {
+    let (_tmp, repo, worktrees) = setup();
+    let worktree = worktrees.create(&repo, "s1", None).await.unwrap();
+    let path = &worktree.path;
+    let outside = repo.parent().unwrap().join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(outside.join("kept.txt"), "not the worktree's").unwrap();
+    // Two, so that whichever is met first, the other shows whether the deletion went on.
+    for name in ["one", "two"] {
+        let held = path.join(name).join("held");
+        std::fs::create_dir_all(&held).unwrap();
+        std::fs::write(held.join("file"), "held").unwrap();
+        std::fs::write(path.join(name).join("free"), "free").unwrap();
+        std::os::unix::fs::symlink(&outside, path.join(name).join("link")).unwrap();
+        std::fs::set_permissions(&held, Permissions::from_mode(0o555)).unwrap();
+    }
+
+    let error = worktrees.remove(&repo, path).await.unwrap_err().to_string();
+    assert!(error.contains("/held/file: Permission denied"), "{error}");
+    for name in ["one", "two"] {
+        let left: Vec<_> = std::fs::read_dir(path.join(name))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["held"], "in {name}");
+    }
+    assert!(outside.join("kept.txt").exists(), "links are not followed");
+
+    // Once they can go, so does the folder.
+    for name in ["one", "two"] {
+        let held = path.join(name).join("held");
+        std::fs::set_permissions(&held, Permissions::from_mode(0o755)).unwrap();
+    }
+    worktrees.remove(&repo, path).await.unwrap();
+    assert!(!path.exists());
 }
 
 #[tokio::test]

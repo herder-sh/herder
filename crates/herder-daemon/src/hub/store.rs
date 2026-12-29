@@ -558,6 +558,12 @@ CREATE INDEX project_areas_project ON project_areas (project_id, position);
 
 ALTER TABLE picked_tasks ADD COLUMN place TEXT;
 ",
+    // P42.9: a project picks up its sources' tasks on its own only once an owner turns it
+    // on. Every project set before is off.
+    "
+ALTER TABLE task_settings ADD COLUMN auto_pickup INTEGER NOT NULL DEFAULT 0
+    CHECK (auto_pickup IN (0, 1));
+",
 ];
 
 /// Leaves out copies of sessions another host recovered; `s` is the `sessions` row.

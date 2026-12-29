@@ -3,9 +3,11 @@
 //! back on each task.
 //!
 //! Every [`POLL_EVERY`], for each tracker whose integration is on and has a project
-//! connection, the hub lists the agent's open tasks in each source through that connection
-//! ([`tracker::Conn::agent_tasks`]) and records each new one as picked up, which no later poll
-//! takes again. A failed poll sets the integration's `error` until one succeeds.
+//! connection, the hub lists the agent's open tasks in each source of each project that
+//! turned automatic pickup on through that connection ([`tracker::Conn::agent_tasks`]) and
+//! records each new one as picked up, which no later poll takes again. A project that has not
+//! turned it on picks up nothing, and a project connection signed in as a person's own account
+//! picks up nothing at all. A failed poll sets the integration's `error` until one succeeds.
 //!
 //! A picked-up task with no run is queued. While its project runs fewer of its agent tasks
 //! than its **At once**, the oldest queued task becomes a hub work run: its prompt filled in
@@ -155,6 +157,36 @@ fn native_entry(
     }
 }
 
+/// Skips the agent's run of `tracker`'s item `item` that waits, unoffered, because its
+/// project does not pick up on its own (P42.9), so that a person may start the item: such a
+/// run would otherwise hold it as under way for good.
+fn skip_held_run(
+    store: &mut HubStore,
+    tracker: Tracker,
+    item: &str,
+    now: herder_protocol::Timestamp,
+) -> super::store::Result<()> {
+    let Some(mut run) = store.task_runs(tracker, item)?.into_iter().next() else {
+        return Ok(());
+    };
+    if run.state != RunState::Pending {
+        return Ok(());
+    }
+    let Some(spec) = store.task_run(&run.run_id)? else {
+        return Ok(());
+    };
+    if spec.by_hand || store.picks_up(tracker, &spec.project_id)? {
+        return Ok(());
+    }
+    run.state = RunState::Skipped;
+    run.ended_at = Some(now);
+    run.lease_until = None;
+    run.message = Some("its project does not start tasks on their own; started by hand".into());
+    info!(tracker = tracker.as_str(), task_id = %item, run_id = %run.run_id, "skipped the agent's held run for a start by hand");
+    store.put_run(&run)?;
+    Ok(())
+}
+
 /// Keeps `entry`, a native task of `user`'s that completes `tracker`'s item `item`, unless
 /// the item is under way already (`conflict`: a task that is not dropped completes it, or a
 /// run of it goes on) or the ledger is full (`unavailable`). Checked and kept in one call on
@@ -166,6 +198,7 @@ fn keep_native_task(
     tracker: Tracker,
     item: &str,
 ) -> super::store::Result<Option<ErrorCode>> {
+    skip_held_run(store, tracker, item, entry.created_at)?;
     let runs = store.task_runs(tracker, item)?;
     if !store.completing(tracker, item)?.is_empty()
         || runs.first().is_some_and(|run| !run.state.is_final())
@@ -296,6 +329,28 @@ impl Tasks {
             .await
     }
 
+    /// The project connection of `tracker`'s integration, as [`Self::connect`], for picking
+    /// up and starting the agent's tasks on their own. A project connection signed in as a
+    /// person's own account is an error and picks up nothing: through it every task assigned
+    /// to that person would start a run (P42.9).
+    async fn connect_for_pickup(
+        &self,
+        tracker: Tracker,
+    ) -> anyhow::Result<Option<(TrackerLink, Conn)>> {
+        let clash = blocking(&self.store, move |store| {
+            store.project_link_owned_by_a_person(tracker)
+        })
+        .await?;
+        if let Some(own) = clash {
+            anyhow::bail!(
+                "the project connection uses {}'s own {} account; connect a separate bot account",
+                own.account_name,
+                tracker_name(tracker)
+            );
+        }
+        self.connect(tracker).await
+    }
+
     /// `person`'s own connection to `tracker` and the tracker through it; `None` while the
     /// integration is off or they have not connected.
     async fn connect_yours(
@@ -349,13 +404,16 @@ impl Tasks {
     }
 
     async fn poll_tracker(&self, tracker: Tracker) -> anyhow::Result<()> {
-        let Some((_, conn)) = self.connect(tracker).await? else {
+        let Some((_, conn)) = self.connect_for_pickup(tracker).await? else {
             self.lock().errors.remove(&tracker);
             return Ok(());
         };
         let settings = blocking(&self.store, |store| store.all_task_settings()).await?;
+        // Only a project that turned automatic pickup on is listed: a source alone picks up
+        // nothing.
         let sources: Vec<(ProjectId, herder_protocol::TaskSource)> = settings
             .into_iter()
+            .filter(|settings| settings.auto_pickup)
             .flat_map(|settings| {
                 let project = settings.project_id;
                 settings
@@ -499,14 +557,15 @@ impl Tasks {
             .into_iter()
             .filter(|task| {
                 settings.get(&task.project_id).is_some_and(|settings| {
-                    running.get(&task.project_id).copied().unwrap_or(0) < settings.at_once
+                    settings.auto_pickup
+                        && running.get(&task.project_id).copied().unwrap_or(0) < settings.at_once
                 })
             })
             .collect();
         if queued.is_empty() {
             return Ok(());
         }
-        let Some((link, conn)) = self.connect(tracker).await? else {
+        let Some((link, conn)) = self.connect_for_pickup(tracker).await? else {
             return Ok(());
         };
         let conn = Arc::new(conn);
@@ -693,7 +752,13 @@ impl Tasks {
                 .unwrap_or_else(|| "its run failed".to_owned()),
             _ => "its run ended without a pull request".to_owned(),
         };
-        if spec.retry_of.is_none() {
+        // The agent's retry is a run that starts on its own, so only while its project still
+        // picks up automatically.
+        let (project, tracker) = (spec.project_id.clone(), task.tracker);
+        let retry = spec.retry_of.is_none()
+            && (spec.by_hand
+                || blocking(&self.store, move |store| store.picks_up(tracker, &project)).await?);
+        if retry {
             let now = self.schedules.now();
             let retry = ScheduleRun {
                 run_id: RunId::new(ulid::Ulid::generate().to_string()),
@@ -1248,6 +1313,7 @@ impl Tasks {
         let started_id = task.task_id.clone();
         let started = self
             .store_call(move |store| {
+                skip_held_run(store, tracker, &started_id, now)?;
                 let runs = store.task_runs(tracker, &started_id)?;
                 if runs.first().is_some_and(|run| !run.state.is_final())
                     || !store.completing(tracker, &started_id)?.is_empty()

@@ -1,0 +1,723 @@
+[
+ {
+  "command": {
+   "type": "list_ledger"
+  },
+  "result": {
+   "type": "ledger",
+   "entries": [
+    {
+     "entry_id": "t01",
+     "goal": "Tracker runs only on a project's opt-in",
+     "status": "active",
+     "tasks": true,
+     "checks": true,
+     "created_at": "2026-12-28T08:00:00Z",
+     "updated_at": "2026-12-28T09:00:00Z",
+     "checking": true,
+     "area": "api-infra",
+     "criteria": [
+      {
+       "text": "Check 1",
+       "state": "passed",
+       "evidence": "Test passed"
+      },
+      {
+       "text": "Check 2",
+       "state": "passed",
+       "evidence": "Test passed"
+      },
+      {
+       "text": "Check 3",
+       "state": "passed",
+       "evidence": "Test passed"
+      },
+      {
+       "text": "Check 4",
+       "state": "passed",
+       "evidence": "Test passed"
+      },
+      {
+       "text": "Check 5",
+       "state": "passed",
+       "evidence": "Test passed"
+      },
+      {
+       "text": "Check 6",
+       "state": "passed",
+       "evidence": "Test passed"
+      }
+     ],
+     "checked_by": "checker-1",
+     "evidence": [
+      {
+       "kind": "pr",
+       "url": "https://github.com/acme/api/pull/1573"
+      }
+     ]
+    },
+    {
+     "entry_id": "t02",
+     "goal": "Card spacing on small screens",
+     "status": "active",
+     "tasks": true,
+     "checks": true,
+     "created_at": "2026-12-28T08:00:00Z",
+     "updated_at": "2026-12-28T09:00:00Z",
+     "area": "web-design",
+     "criteria": [
+      {
+       "text": "Cards keep their layout at 375 pt",
+       "state": "passed",
+       "evidence": "Screenshot at 375 pt"
+      },
+      {
+       "text": "Card padding is 16 pt",
+       "state": "failed",
+       "evidence": "Padding is 12 pt"
+      },
+      {
+       "text": "Dark mode keeps its contrast",
+       "state": "pending"
+      }
+     ],
+     "check_failures": 2,
+     "refs": [
+      {
+       "task": {
+        "tracker": "basecamp",
+        "task_id": "9010",
+        "url": "https://3.basecamp.com/100/buckets/1/todos/9010"
+       },
+       "role": "related",
+       "title": "Spacing on small screens"
+      }
+     ]
+    },
+    {
+     "entry_id": "t03",
+     "goal": "Pricing quiz experiment",
+     "status": "blocked",
+     "tasks": true,
+     "checks": true,
+     "created_at": "2026-12-28T08:00:00Z",
+     "updated_at": "2026-12-28T09:00:00Z",
+     "area": "web-growth",
+     "criteria": [
+      {
+       "text": "Quiz shows before checkout",
+       "state": "passed",
+       "evidence": "Test quiz_order passed"
+      },
+      {
+       "text": "Offer copy approved",
+       "state": "pending"
+      },
+      {
+       "text": "Events reach analytics",
+       "state": "pending"
+      },
+      {
+       "text": "Mobile layout fits",
+       "state": "pending"
+      }
+     ],
+     "blocked_on": {
+      "kind": "question",
+      "session_id": "agent",
+      "question_id": "question-1"
+     },
+     "open_questions": [
+      "Direct offer first, or the timing quiz?"
+     ]
+    },
+    {
+     "entry_id": "t04",
+     "goal": "Duplicate run after a lease takeover",
+     "status": "active",
+     "tasks": true,
+     "checks": true,
+     "created_at": "2026-12-28T08:00:00Z",
+     "updated_at": "2026-12-28T09:00:00Z",
+     "open": true,
+     "area": "api-bugs",
+     "criteria": [
+      {
+       "text": "One run per lease",
+       "state": "pending"
+      },
+      {
+       "text": "A takeover cancels the old run",
+       "state": "pending"
+      },
+      {
+       "text": "Test covers it",
+       "state": "pending"
+      }
+     ],
+     "from": [
+      "p1"
+     ]
+    },
+    {
+     "entry_id": "t05",
+     "goal": "Search filters on small screens",
+     "status": "active",
+     "tasks": true,
+     "checks": true,
+     "created_at": "2026-12-28T08:00:00Z",
+     "updated_at": "2026-12-28T09:00:00Z",
+     "open": true,
+     "area": "web-design",
+     "criteria": [
+      {
+       "text": "Filters fit on 375 pt",
+       "state": "pending"
+      },
+      {
+       "text": "Apply stays visible",
+       "state": "pending"
+      }
+     ],
+     "from": [
+      "p2"
+     ]
+    },
+    {
+     "entry_id": "t06",
+     "goal": "Endpoint takes one connection as two",
+     "status": "active",
+     "tasks": true,
+     "checks": true,
+     "created_at": "2026-12-28T08:00:00Z",
+     "updated_at": "2026-12-28T09:30:00Z",
+     "area": "api-bugs",
+     "criteria": [
+      {
+       "text": "One connection per handshake",
+       "state": "pending"
+      },
+      {
+       "text": "Reconnect keeps its session",
+       "state": "pending"
+      },
+      {
+       "text": "Test covers it",
+       "state": "pending"
+      }
+     ],
+     "sessions": [
+      {
+       "session_id": "01MAEHNA1MQSK2W04FJ2BWBJ77",
+       "host_id": "devbox"
+      }
+     ]
+    },
+    {
+     "entry_id": "t07",
+     "goal": "Map pins vanish after zooming out",
+     "status": "active",
+     "tasks": true,
+     "checks": true,
+     "created_at": "2026-12-28T08:00:00Z",
+     "updated_at": "2026-12-28T09:20:00Z",
+     "area": "web-bugs",
+     "criteria": [
+      {
+       "text": "Pins stay at every zoom",
+       "state": "pending"
+      },
+      {
+       "text": "Clusters split on zoom in",
+       "state": "pending"
+      },
+      {
+       "text": "Test covers it",
+       "state": "pending"
+      }
+     ],
+     "sessions": [
+      {
+       "session_id": "01MAEHNBMT713AHNBNWGTY6P0T",
+       "host_id": "devbox"
+      }
+     ]
+    },
+    {
+     "entry_id": "t08",
+     "goal": "Streamed answers in the support widget",
+     "status": "blocked",
+     "tasks": true,
+     "checks": true,
+     "created_at": "2026-12-28T08:00:00Z",
+     "updated_at": "2026-12-28T09:00:00Z",
+     "area": "web-support",
+     "criteria": [
+      {
+       "text": "Answers stream word by word",
+       "state": "passed",
+       "evidence": "Test passed"
+      },
+      {
+       "text": "Widget keeps scroll",
+       "state": "passed",
+       "evidence": "Screenshot"
+      },
+      {
+       "text": "No flicker",
+       "state": "pending"
+      },
+      {
+       "text": "Errors show inline",
+       "state": "pending"
+      }
+     ],
+     "blocked_on": {
+      "kind": "pr",
+      "url": "https://github.com/acme/web/pull/3414"
+     },
+     "prs": [
+      "https://github.com/acme/web/pull/3414"
+     ]
+    },
+    {
+     "entry_id": "t09",
+     "goal": "Streamed replies lose spaces",
+     "status": "active",
+     "tasks": true,
+     "checks": true,
+     "created_at": "2026-12-28T08:00:00Z",
+     "updated_at": "2026-12-28T09:00:00Z",
+     "checking": true,
+     "area": "web-bugs",
+     "criteria": [
+      {
+       "text": "Words keep their spaces in streamed replies",
+       "state": "passed",
+       "evidence": "Test streaming_keeps_spaces passed"
+      },
+      {
+       "text": "Line breaks in a reply are kept",
+       "state": "passed",
+       "evidence": "Screenshot of a 3-paragraph reply"
+      },
+      {
+       "text": "Internal search tags never show, even for a moment",
+       "state": "pending",
+       "evidence": "Checker is replaying 20 streamed replies"
+      },
+      {
+       "text": "Replies that don't stream look the same as before",
+       "state": "passed",
+       "evidence": "Visual diff: no change on 12 pages"
+      }
+     ],
+     "checked_by": "checker-2",
+     "evidence": [
+      {
+       "kind": "pr",
+       "url": "https://github.com/acme/web/pull/3410"
+      }
+     ],
+     "sessions": [
+      {
+       "session_id": "01MAEHNBMT713AHNBNWGTY6P0T",
+       "host_id": "devbox"
+      }
+     ],
+     "refs": [
+      {
+       "task": {
+        "tracker": "basecamp",
+        "task_id": "9004",
+        "url": "https://3.basecamp.com/100/buckets/1/todos/9004"
+       },
+       "role": "completes",
+       "title": "Ask replies run words together"
+      }
+     ],
+     "from": [
+      "p3"
+     ]
+    },
+    {
+     "entry_id": "t10",
+     "goal": "Rerun-safe cancel workflow",
+     "status": "active",
+     "tasks": true,
+     "checks": true,
+     "created_at": "2026-12-28T08:00:00Z",
+     "updated_at": "2026-12-28T09:00:00Z",
+     "checking": true,
+     "criteria": [
+      {
+       "text": "Cancel survives a rerun",
+       "state": "passed",
+       "evidence": "Workflow run 812"
+      },
+      {
+       "text": "Reopen keeps its runs",
+       "state": "passed",
+       "evidence": "Workflow run 813"
+      },
+      {
+       "text": "Docs say how",
+       "state": "passed",
+       "evidence": "README diff"
+      },
+      {
+       "text": "No stray runs",
+       "state": "pending"
+      }
+     ],
+     "checked_by": "checker-3",
+     "evidence": [
+      {
+       "kind": "pr",
+       "url": "https://github.com/acme/infra/pull/1520"
+      }
+     ],
+     "sessions": [
+      {
+       "session_id": "01MAEHNAPRM4J5CAD6PR5PJ3ZE",
+       "host_id": "studio"
+      }
+     ]
+    },
+    {
+     "entry_id": "t11",
+     "goal": "Refund estimate names points as points",
+     "status": "done",
+     "tasks": true,
+     "checks": true,
+     "created_at": "2026-12-28T08:00:00Z",
+     "updated_at": "NOW",
+     "area": "web-support",
+     "criteria": [
+      {
+       "text": "a",
+       "state": "passed"
+      },
+      {
+       "text": "b",
+       "state": "passed"
+      },
+      {
+       "text": "c",
+       "state": "passed"
+      }
+     ],
+     "evidence": [
+      {
+       "kind": "pr",
+       "url": "https://github.com/acme/web/pull/3400"
+      }
+     ],
+     "checked_by": "checker-4"
+    },
+    {
+     "entry_id": "t12",
+     "goal": "Hub keeps the agent on its tasks",
+     "status": "done",
+     "tasks": true,
+     "checks": true,
+     "created_at": "2026-12-28T08:00:00Z",
+     "updated_at": "NOW",
+     "area": "api-infra",
+     "criteria": [
+      {
+       "text": "0",
+       "state": "passed"
+      },
+      {
+       "text": "1",
+       "state": "passed"
+      },
+      {
+       "text": "2",
+       "state": "passed"
+      },
+      {
+       "text": "3",
+       "state": "passed"
+      },
+      {
+       "text": "4",
+       "state": "passed"
+      },
+      {
+       "text": "5",
+       "state": "passed"
+      },
+      {
+       "text": "6",
+       "state": "passed"
+      },
+      {
+       "text": "7",
+       "state": "passed"
+      },
+      {
+       "text": "8",
+       "state": "passed"
+      }
+     ],
+     "evidence": [
+      {
+       "kind": "pr",
+       "url": "https://github.com/acme/api/pull/1411"
+      }
+     ],
+     "checked_by": "checker-5"
+    },
+    {
+     "entry_id": "t13",
+     "goal": "Notes to the agent arrive in order",
+     "status": "done",
+     "tasks": true,
+     "checks": true,
+     "created_at": "2026-12-28T08:00:00Z",
+     "updated_at": "NOW",
+     "area": "api-infra",
+     "criteria": [
+      {
+       "text": "0",
+       "state": "passed"
+      },
+      {
+       "text": "1",
+       "state": "passed"
+      },
+      {
+       "text": "2",
+       "state": "passed"
+      },
+      {
+       "text": "3",
+       "state": "passed"
+      }
+     ],
+     "evidence": [
+      {
+       "kind": "pr",
+       "url": "https://github.com/acme/api/pull/1445"
+      }
+     ],
+     "checked_by": "checker-6"
+    },
+    {
+     "entry_id": "t14",
+     "goal": "Product card icons in dark mode",
+     "status": "done",
+     "tasks": true,
+     "checks": true,
+     "created_at": "2026-12-28T08:00:00Z",
+     "updated_at": "NOW",
+     "area": "web-design",
+     "criteria": [
+      {
+       "text": "a",
+       "state": "passed"
+      },
+      {
+       "text": "b",
+       "state": "passed"
+      }
+     ],
+     "evidence": [
+      {
+       "kind": "pr",
+       "url": "https://github.com/acme/web/pull/3405"
+      }
+     ],
+     "checked_by": "checker-7"
+    },
+    {
+     "entry_id": "t15",
+     "goal": "Old cleanup",
+     "status": "done",
+     "tasks": true,
+     "checks": true,
+     "created_at": "2026-12-28T08:00:00Z",
+     "updated_at": "2026-12-01T09:00:00Z",
+     "area": "web-bugs",
+     "criteria": [
+      {
+       "text": "a",
+       "state": "passed"
+      }
+     ],
+     "evidence": [
+      {
+       "kind": "pr",
+       "url": "https://github.com/acme/web/pull/3001"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "command": {
+   "type": "list_tasks"
+  },
+  "result": {
+   "type": "tasks",
+   "tasks": [
+    {
+     "tracker": "basecamp",
+     "task_id": "9001",
+     "url": "https://3.basecamp.com/100/buckets/1/todos/9001",
+     "title": "Review assistant replies",
+     "tracker_project": "1",
+     "tracker_project_name": "Web",
+     "section": "assigned_to_me",
+     "project_id": "github.com/acme/web",
+     "state": "new",
+     "area_id": "web-support"
+    },
+    {
+     "tracker": "basecamp",
+     "task_id": "9002",
+     "url": "https://3.basecamp.com/100/buckets/1/todos/9002",
+     "title": "Pricing documentation review",
+     "tracker_project": "1",
+     "tracker_project_name": "Web",
+     "section": "assigned_to_me",
+     "project_id": "github.com/acme/web",
+     "state": "new",
+     "area_id": "web-growth"
+    },
+    {
+     "tracker": "basecamp",
+     "task_id": "9003",
+     "url": "https://3.basecamp.com/100/buckets/1/todos/9003",
+     "title": "Date picker skips the 31st",
+     "tracker_project": "1",
+     "tracker_project_name": "Web",
+     "section": "assigned_to_me",
+     "project_id": "github.com/acme/web",
+     "state": "new",
+     "area_id": "web-bugs"
+    },
+    {
+     "tracker": "jira",
+     "task_id": "WEB-88",
+     "url": "https://acme.atlassian.net/browse/WEB-88",
+     "title": "Saved carts sync across devices",
+     "tracker_project": "1",
+     "tracker_project_name": "Web",
+     "section": "assigned_to_me",
+     "project_id": "github.com/acme/web",
+     "state": "new",
+     "area_id": "web-features"
+    },
+    {
+     "tracker": "basecamp",
+     "task_id": "9004",
+     "url": "https://3.basecamp.com/100/buckets/1/todos/9004",
+     "title": "Ask replies run words together",
+     "tracker_project": "1",
+     "tracker_project_name": "Web",
+     "section": "assigned_to_me",
+     "project_id": "github.com/acme/web",
+     "state": "running",
+     "area_id": "web-bugs"
+    }
+   ]
+  }
+ },
+ {
+  "command": {
+   "type": "list_project_areas",
+   "project_id": "github.com/acme/web"
+  },
+  "result": {
+   "type": "project_areas",
+   "project_id": "github.com/acme/web",
+   "areas": [
+    {
+     "area_id": "web-support",
+     "name": "Support",
+     "links": [
+      {
+       "kind": "basecamp_list",
+       "list_id": "5001"
+      }
+     ]
+    },
+    {
+     "area_id": "web-design",
+     "name": "Design",
+     "links": [
+      {
+       "kind": "basecamp_list",
+       "list_id": "5002"
+      },
+      {
+       "kind": "jira_label",
+       "name": "ui"
+      }
+     ]
+    },
+    {
+     "area_id": "web-bugs",
+     "name": "Bugs",
+     "default": true,
+     "links": [
+      {
+       "kind": "basecamp_list",
+       "list_id": "5003"
+      }
+     ]
+    },
+    {
+     "area_id": "web-features",
+     "name": "Features",
+     "links": [
+      {
+       "kind": "jira_component",
+       "name": "Features"
+      }
+     ]
+    },
+    {
+     "area_id": "web-growth",
+     "name": "Growth"
+    }
+   ]
+  }
+ },
+ {
+  "command": {
+   "type": "list_project_areas",
+   "project_id": "github.com/acme/api"
+  },
+  "result": {
+   "type": "project_areas",
+   "project_id": "github.com/acme/api",
+   "areas": [
+    {
+     "area_id": "api-bugs",
+     "name": "Bugs",
+     "default": true
+    },
+    {
+     "area_id": "api-infra",
+     "name": "Infra"
+    }
+   ]
+  }
+ },
+ {
+  "command": {
+   "type": "list_project_areas",
+   "project_id": "github.com/acme/infra"
+  },
+  "result": {
+   "type": "project_areas",
+   "project_id": "github.com/acme/infra",
+   "areas": []
+  }
+ }
+]

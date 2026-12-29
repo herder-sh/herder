@@ -332,6 +332,9 @@ struct BoardView: View {
     let fleet: Fleet
     /// Where an opened task opens on iPad and the Mac; `nil` pushes it.
     var selection: Binding<SessionKey?>?
+    /// The draft open on iPhone, where the Board leads with the drafts' rows (`DraftRows`).
+    var draft: Binding<Draft?>?
+    var drafts: PromptDrafts = .shared
     var query = ""
     @AppStorage(BoardSort.boardKey) private var sort = BoardSort.standard
     @State private var showsArchived = false
@@ -348,14 +351,13 @@ struct BoardView: View {
             // Only while a machine is not connected, on every device: the header's status keeps
             // to the tasks.
             ConnectionLine(machines: lists.machines.filter { !$0.hub }).taskListRow()
-            #if os(iOS)
-            if selection == nil {
-                // The phone shows no draft cards beside the Board, as the iPad and the Mac do.
-                ForEach(fleet.starting.filter { !$0.draft.isChat }) { StartingCard(start: $0, fleet: fleet).taskListRow() }
+            if let draft {
+                DraftRows(fleet: fleet, draft: draft, drafts: drafts, query: query, listed: true) { !$0.isChat }
             }
-            #endif
             let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
-            if sections.isEmpty {
+            let drafted = searching && draft != nil
+                && !DraftRows.isEmpty(in: fleet, drafts: drafts, query: query) { !$0.isChat }
+            if sections.isEmpty && !drafted {
                 Group {
                     if !searching {
                         EmptyState(symbol: "square.stack.3d.up", title: "Nothing open",

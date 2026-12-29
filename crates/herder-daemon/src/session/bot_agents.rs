@@ -18,8 +18,8 @@ use std::time::Duration;
 
 use herder_protocol::{
     AgentPost, AgentPrompt, AgentPromptOutcome, AgentPromptResult, AgentStop, Answer, CommandBody,
-    HostMessage, HubMessage, PersonId, Role, SessionId, SessionStatus, TaskReply, TaskReplyOutcome,
-    TaskReplyResult, UserId,
+    ErrorCode, ErrorInfo, HostMessage, HubMessage, PersonId, Role, SessionId, SessionStatus,
+    TaskReply, TaskReplyOutcome, TaskReplyResult, UserId,
 };
 use tokio::sync::{broadcast, oneshot};
 
@@ -330,7 +330,7 @@ impl SessionManager {
             session.status,
             SessionStatus::Running | SessionStatus::WaitingForCapacity | SessionStatus::NeedsYou
         ) {
-            return refuse("Your personal agent is not working on anything.".to_owned());
+            return refuse(NOT_WORKING.to_owned());
         }
         let command = CommandBody::Interrupt {
             session_id: session.session_id,
@@ -340,16 +340,59 @@ impl SessionManager {
                 queued: false,
                 answered: false,
             },
-            Err(error) => refuse(format!(
-                "Your personal agent did not stop: {}",
-                error.message
-            )),
+            Err(error) => {
+                let now = self
+                    .agent_here(&stop.person, stop.session_id.as_ref())
+                    .await
+                    .map_or(session.status, |(_, _, session)| session.status);
+                refuse(not_stopped(&error, now))
+            }
         }
     }
+}
+
+/// Answers a Stop while the person's agent runs no turn.
+const NOT_WORKING: &str = "Your personal agent is not working on anything.";
+
+/// Why the person's agent did not stop, its session's status being `now`. The turn may have
+/// ended just before the Stop came; but a session with no turn can still be at work, with
+/// agents in the background or a prompt that waits for room on the machine.
+fn not_stopped(error: &ErrorInfo, now: SessionStatus) -> String {
+    let at_work = matches!(
+        now,
+        SessionStatus::Running | SessionStatus::WaitingForCapacity
+    );
+    if error.code == ErrorCode::Conflict && !at_work {
+        return NOT_WORKING.to_owned();
+    }
+    format!("Your personal agent did not stop: {}", error.message)
 }
 
 /// The prompt a person's `text`, their reply to their task `entry_id`, goes to their agent
 /// as: it names the task, so the agent knows which one it is about.
 fn reply_prompt(entry_id: &herder_protocol::LedgerEntryId, text: &str) -> String {
     format!("(About my task {entry_id}) {text}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stop_says_nothing_is_running_only_when_so() {
+        let refused = ErrorInfo {
+            code: ErrorCode::Conflict,
+            message: "no turn is running".to_owned(),
+        };
+        for ended in [SessionStatus::Idle, SessionStatus::NeedsYou] {
+            assert_eq!(not_stopped(&refused, ended), NOT_WORKING);
+        }
+        // Agents in the background, or a prompt waiting for room: it is still at work.
+        for at_work in [SessionStatus::Running, SessionStatus::WaitingForCapacity] {
+            assert_eq!(
+                not_stopped(&refused, at_work),
+                "Your personal agent did not stop: no turn is running"
+            );
+        }
+    }
 }

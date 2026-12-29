@@ -143,6 +143,10 @@ kept for state), so hub and machine rows never look alike. `Scope` also gives `p
 - Don't: a badge for a default, a badge as a button, a sentence in a badge.
 - Wrappers: `StatusChip`, `Chip`, `Pill`.
 
+`CountBadge(count:)`: how many things wait on the person, in a small system-red capsule, as iOS
+badges an app (Tasks' Needs you, the sidebar's Tasks). The only red count; every other count is
+tertiary text beside its title.
+
 ### SectionHeader (`SectionHeader.swift`)
 `SectionHeader(title:count:tint:trailing:)` or `SectionHeader("Accounts", count: 3)`.
 - Do: sentence case, a count, at most one small trailing action or a `MoreMenu`.
