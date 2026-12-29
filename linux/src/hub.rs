@@ -56,7 +56,7 @@ pub struct HubEntry {
 }
 
 /// A machine that runs sessions: its name, how this device reaches it, whether you are a
-/// member there, and how many sessions run on it.
+/// member there, and its workload: its figures, its agents working and what overloads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MachineRow {
     pub host_id: HostId,

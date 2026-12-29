@@ -10,11 +10,12 @@ use herder_protocol::{
     FleetHost, HostId, HostStats, HostWarning, SessionHead, SessionId, SessionStatus, Timestamp,
 };
 
-use crate::hub_page::{ago, span};
+use crate::hub_page::span;
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 
-/// What the hubs say of `host_id`: the newest sample any of them keeps, else any listing.
+/// What the hubs say of `host_id`: a hub that hears from it now first, then the newest
+/// sample, so an offline listing's stale stats never stand in for an online one.
 pub fn host<'a>(host_id: &HostId, all: &'a [Machine]) -> Option<&'a FleetHost> {
     let listed = all
         .iter()
@@ -22,8 +23,8 @@ pub fn host<'a>(host_id: &HostId, all: &'a [Machine]) -> Option<&'a FleetHost> {
         .filter(|host| &host.host_id == host_id);
     listed.max_by_key(|host| {
         (
-            host.stats.as_ref().map(|stats| stats.sampled_at),
             host.online,
+            host.stats.as_ref().map(|stats| stats.sampled_at),
             host.last_seen,
         )
     })
@@ -150,6 +151,15 @@ pub fn uptime(seconds: u64) -> String {
         ..3600 => format!("{} min", (seconds / 60).max(1)),
         3600..86_400 => unit(seconds / 3600, "hour"),
         _ => unit(seconds / 86_400, "day"),
+    }
+}
+
+/// A time past: "just now" under a minute, else "3 min. ago" as the Mac says it.
+fn ago(at: Timestamp, now: Timestamp) -> String {
+    if now.as_second() - at.as_second() < 60 {
+        "just now".to_owned()
+    } else {
+        crate::hub_page::ago(at, now)
     }
 }
 
@@ -554,6 +564,38 @@ pub mod tests {
         let found = host(&HostId::new("box"), &all).expect("listed");
         assert!(found.online);
         assert_eq!(host(&HostId::new("other"), &all), None);
+    }
+
+    #[test]
+    fn a_hub_that_hears_from_the_machine_wins_over_stale_stats() {
+        use crate::lists::tests::machine;
+        let stale = fleet_host(false, Some(stats(90.0, 1.0, 8, vec![HostWarning::Load])));
+        let mut one = machine("hub-1", "hub-1", Vec::new());
+        one.hosts = vec![stale];
+        let mut two = machine("hub-2", "hub-2", Vec::new());
+        two.hosts = vec![fleet_host(true, None)];
+        let all = [one, two];
+        let found = host(&HostId::new("box"), &all).expect("listed");
+        assert!(found.online);
+        assert_eq!(found.stats, None);
+    }
+
+    #[test]
+    fn under_a_minute_ago_is_just_now() {
+        let now = Timestamp::from_second(1_000_000).expect("a time");
+        let mut sample = stats(34.0, 12.1, 32, Vec::new());
+        sample.sampled_at = Timestamp::from_second(1_000_000 - 20).expect("a time");
+        let mut offline = fleet_host(false, Some(sample));
+        offline.last_seen = Timestamp::from_second(1_000_000 - 5).expect("a time");
+        let section = Section::of(Some(&offline), now).expect("a section");
+        assert_eq!(
+            section.last_seen.as_deref(),
+            Some("Offline · last seen just now")
+        );
+        assert_eq!(
+            section.last_known.as_deref(),
+            Some("Last known figures, from just now")
+        );
     }
 
     #[test]
