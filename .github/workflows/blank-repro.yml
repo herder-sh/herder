@@ -15,13 +15,13 @@ jobs:
     timeout-minutes: 90
     env:
       GH_TOKEN: ${{ github.token }}
-      NEW: a02087557505e6f1106eb8676aacc3fee20ce205
-      NEW_RUN: 52415882413
+      NEW: 9260346aef0fa689bbc36a1eeffa3980ed4c52ef
+      NEW_RUN: 52453056819
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: a02087557505e6f1106eb8676aacc3fee20ce205
+          ref: 9260346aef0fa689bbc36a1eeffa3980ed4c52ef
           path: target/pr1534
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -42,20 +42,29 @@ jobs:
             apple/scripts/build-ffi.sh
           fi
       - run: xcodebuild -downloadComponent MetalToolchain
-      - name: The final test on old main and on the new head
+      - name: The shapes on old main and on the new head
         run: |
           for tree in . target/pr1534; do
             python3 apple/scripts/insert-new-test.py $tree
             swift build --disable-index-store --package-path $tree/apple/HerderKit --build-tests
           done
           echo "trees: $(git rev-parse HEAD) $(git -C target/pr1534 rev-parse HEAD)"
-          for i in 1 2 3; do for tree in . target/pr1534; do
-            log=target/blank/final-$i-$(basename "$(cd $tree && pwd)").log
-            status=0
-            HERDER_FAKE_DAEMON=$(cd $tree && pwd)/target/debug/examples/fake_daemon swift test --disable-index-store --skip-build \
-              --package-path $tree/apple/HerderKit --filter aShorterViewKeepsItsRowsOnScreen > $log 2>&1 || status=$?
-            echo "RESULT $log exit=$status"; grep -E "^STEP|Test run|error:" $log | cut -c1-300 || tail -20 $log
-          done; done
+          run() { # <tree> <name> <cases>, a process of its own
+            log=target/blank/$2.log; status=0
+            BLANK_CASES="$3" HERDER_FAKE_DAEMON=$(cd $1 && pwd)/target/debug/examples/fake_daemon swift test --disable-index-store --skip-build \
+              --package-path $1/apple/HerderKit --filter blankShapes > $log 2>&1 || status=$?
+            echo "RESULT $2 exit=$status"; grep -E "^SHAPE|Test run|error:" $log | cut -c1-1800 || tail -20 $log
+          }
+          for i in 1 2; do
+            run . old-$i-live "566 live"
+            run . old-$i-final "566 final"
+            run . old-$i-plain-live "566 plain,566 live"
+            run . old-$i-plain-final "566 plain,566 final"
+            run . old-$i-other "566 typing,430 final,620 final"
+          done
+          run target/pr1534 new-live "566 live"
+          run target/pr1534 new-plain-final "566 plain,566 final"
+          run target/pr1534 new-other "566 typing,430 final,620 final"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
