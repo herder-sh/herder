@@ -1,6 +1,6 @@
 # herder-client-core public API
 
-`CLIENT_API_VERSION = 36`
+`CLIENT_API_VERSION = 37`
 
 This is the reviewed reference for the API the TUI, the `herder` CLI and the native apps
 (SwiftUI, GTK4, Compose) build on. The rustdoc of each item is the detailed contract; this file
@@ -87,6 +87,10 @@ says what exists, why, and how it maps to foreign languages.
   acceptance criteria passed, and whether it needs its person and why, computed once here so
   every app agrees (`docs/specs/agent-todos.md`, Decided in P43.5). The FFI exports them as
   `task_stage`, `task_check_count` and `task_needs_you`.
+  P45.1 added `Machine::pending_asks`, version 37 (a new field breaks struct literals): a
+  hub's asks this person may answer (`PendingAsk`, `AskRequest`), as its `pending_asks`
+  message last listed them, and `Client::answer_ask`, which sends `AnswerAsk` to the hub
+  (`docs/specs/asks.md`). The FFI mirrors both.
 
 ## Shape, and how it maps to UniFFI
 
@@ -146,7 +150,7 @@ the daemon does not remember it, so a resend after a reconnect asks again.
 | PRs       | `PrLinked` / `PrUpdated` / `PrUnlinked` events                       | `send`: `LinkPr`, `UnlinkPr`                                                              |
 | Accounts  | `Machine::accounts`, `failover` (the pin; every account takes part in rotation), `Machine::providers` (each runnable CLI on the machine); `AccountSwitched` / `ProviderSwitched` events | `Client::add_account` with `NewAccount` (a login terminal), `install_provider` (an install terminal; owners only), `log_in_account` (a login terminal for an account whose login expired), `close_terminal` (cancels a login: no account, the config dir the machine created removed); `send`: `SwitchAccount`, `SwitchProvider`. `provider_catalog`, `catalog_entry`, `next_account_id` and `provider_hints` are the shared add-account and model lists |
 | Skills    | `Machine::skills` (the library as that daemon has it: whether it is the hub's (`hub`), each skill's `name`, `description`, whether `enabled` and the `providers` it reaches, and per provider when a running session sees a change: `live`, `next_turn` or `next_session`), `Machine::session_skills` (per live session, the library, project and account skills its agent may use, each with its `source`); `SkillsStatus::accounts` lists each account's own skills, for a session not started yet | owners: `send`: `PutSkill`, `DeleteSkill`, `ImportSkill`, `SetSkillEnabled`; members are refused with `forbidden`. On a hub, and on a machine linked to one, the library is the hub's: a write sent to any of them reaches every one, and is refused with `unavailable` while a host cannot reach its hub. A machine with no hub has a library of its own |
-| Fleet     | `Machine::hosts` (a hub), `Machine::hub` (what it holds of each host, live), `Machine::placements` (a hub's best-machine requests, live; `PlaceSession`, `CancelPlacement`), `SessionHead::host_id`, `Machine::projects`, `resources`, `session_usage` | read-only: a hub rejects commands with `read_only`. To fork any session (its host up or gone) onto a host, call `Client::fork_session` with the machine that lists it and the destination (owners of the destination only) → `CommandResult::SessionForked`; the new session joins the destination's list, the original is left as it is. It forks a session of the destination from its own journal, else relays the history from a connected machine that lists it (its own machine, else a hub the client is signed in to); hosts never read each other's sessions |
+| Fleet     | `Machine::hosts` (a hub), `Machine::hub` (what it holds of each host, live), `Machine::placements` (a hub's best-machine requests, live; `PlaceSession`, `CancelPlacement`), `Machine::pending_asks` (a hub's asks this person may answer, live; `Client::answer_ask`), `SessionHead::host_id`, `Machine::projects`, `resources`, `session_usage` | read-only: a hub rejects commands with `read_only`. To fork any session (its host up or gone) onto a host, call `Client::fork_session` with the machine that lists it and the destination (owners of the destination only) → `CommandResult::SessionForked`; the new session joins the destination's list, the original is left as it is. It forks a session of the destination from its own journal, else relays the history from a connected machine that lists it (its own machine, else a hub the client is signed in to); hosts never read each other's sessions |
 
 ## Reference
 

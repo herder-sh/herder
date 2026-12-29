@@ -31,7 +31,8 @@ use herder_client_core::{
 };
 use herder_protocol::{
     AccountId, CommandBody, CommandResult, ErrorInfo, Event, HostId, Item, LedgerEntry,
-    PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PushRegistration, SessionId, SignIn,
+    PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PushRegistration, SessionAnswerBody,
+    SessionId, SignIn,
     SignInRefusal, TerminalId,
 };
 use tokio::runtime::{Handle, Runtime};
@@ -470,6 +471,22 @@ impl Client {
         let client = self.inner.clone();
         call(&self.handle, async move {
             client.approve_action(host_id, request_id).await
+        })
+        .await
+    }
+
+    /// Answers one of a hub's `pending_asks`: `hub` is the hub that listed it, `host_id` and
+    /// `session_id` are the ask's.
+    pub async fn answer_ask(
+        &self,
+        hub: HostId,
+        host_id: HostId,
+        session_id: SessionId,
+        answer: SessionAnswerBody,
+    ) -> Result<(), HerderError> {
+        let client = self.inner.clone();
+        call(&self.handle, async move {
+            client.answer_ask(hub, host_id, session_id, answer).await
         })
         .await
     }

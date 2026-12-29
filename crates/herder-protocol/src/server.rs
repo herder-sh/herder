@@ -142,6 +142,14 @@ pub enum ServerMessage {
         /// The requests, oldest first.
         placements: Vec<crate::Placement>,
     },
+    /// The asks the client's person may answer: every open question or approval request that
+    /// waits for a person, of sessions on machines where the person is an owner or a member.
+    /// Sent by a hub only, after hello and whenever the list changes for that person; a hub of
+    /// 0.34.2 or older never sends it.
+    PendingAsks {
+        /// The asks, oldest first.
+        asks: Vec<crate::PendingAsk>,
+    },
     /// Every project with a clone on this daemon's host; sent after hello and whenever any of
     /// it changes. Clients merge the lists of all their daemons by `project_id`.
     Projects {

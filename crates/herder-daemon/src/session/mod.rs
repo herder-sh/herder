@@ -1379,6 +1379,12 @@ impl SessionManager {
                     "this machine is not a hub: personal agents live on the hub it is linked to",
                 ));
             }
+            CommandBody::AnswerAsk { .. } => {
+                return Err(error(
+                    ErrorCode::Unsupported,
+                    "this machine is not a hub: answer asks on the hub it is linked to",
+                ));
+            }
             CommandBody::PlaceSession { .. }
             | CommandBody::ListPlacements
             | CommandBody::CancelPlacement { .. } => {
