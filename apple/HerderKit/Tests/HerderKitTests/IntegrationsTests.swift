@@ -59,7 +59,6 @@ import Testing
         fleet.setMachinesForTesting([machine("shared", name: "shared", sessions: [], role: .member)])
         #expect(!fleet.showsIntegrations)
         #expect(!Sidebar.sections(fleet).map(\.title).contains("Integrations"))
-        #expect(!CompactTab.shown(fleet).contains(.integrations))
         fleet.setMachinesForTesting([machine("shared", name: "shared", sessions: [], role: .member),
                                      machine("devbox", name: "devbox", sessions: [])])
         #expect(fleet.showsIntegrations)
@@ -67,9 +66,8 @@ import Testing
         #expect(Sidebar.sections(fleet).map(\.title) == ["Sessions", "Tasks", "Hub", "Integrations", "Bots"])
         #expect(try Fleet.demo().showsIntegrations)
         #expect(Page.integrations.title(in: fleet) == "Integrations")
-        // Its own tab on iPhone, for owners only.
-        #expect(CompactTab(.integrations) == .integrations)
-        #expect(CompactTab.shown(fleet).contains(.integrations))
+        // On iPhone it is in Hub, which links to it.
+        #expect(CompactTab(.integrations) == .hub)
     }
 
     /// Web artifacts are an integration: Integrations lists them for each hub this device

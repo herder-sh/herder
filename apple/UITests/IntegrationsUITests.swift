@@ -1,13 +1,13 @@
 import XCTest
 
-/// Integrations is a tab of its own, here inside the demo, whose devbox runs the Slack bots
+/// Integrations opens from Hub, here inside the demo, whose devbox runs the Slack bots
 /// `trash-can` and `acme-ops`: one row each for Slack, Telegram and web artifacts; Slack's page
 /// lists both bots and opens `trash-can`'s page; Telegram, with none, offers Set up, which opens
 /// Add Bot. Attaches each as a screenshot (`ios-integrations*.png`, which the apple workflow
 /// uploads).
 final class IntegrationsUITests: XCTestCase {
     @MainActor
-    func testIntegrationsTabHasOneRowPerIntegration() throws {
+    func testIntegrationsHasOneRowPerIntegration() throws {
         let app = XCUIApplication()
         app.launchEnvironment["HERDER_PROFILE"] = "integrations-\(UUID().uuidString)"
         app.launch()
@@ -15,11 +15,13 @@ final class IntegrationsUITests: XCTestCase {
         let explore = app.buttons["explore-demo"].firstMatch
         XCTAssertTrue(explore.waitForExistence(timeout: 15), "the empty state offers no demo")
         explore.tap()
-        // While the demo replaces the empty state, both can show a tab bar for a moment.
-        // Integrations is a tab of its own for owners, as the demo's user is.
-        let tab = app.tabBars.buttons["Integrations"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 10), "the demo has no Integrations tab")
-        tab.tap()
+        XCTAssertTrue(app.buttons["leave-demo"].waitForExistence(timeout: 10), "the demo did not open")
+        app.select(tab: "Hub")
+        // Hub links to it for owners, as the demo's user is.
+        let link = app.buttons["integrations-link"].firstMatch
+        XCTAssertTrue(link.waitForExistence(timeout: 10), "Hub does not link to Integrations")
+        for _ in 0..<5 where !link.isHittable { app.swipeUp() }
+        link.tap()
 
         let slack = app.descendants(matching: .any)["integration-slack"].firstMatch
         XCTAssertTrue(slack.waitForExistence(timeout: 10), "Integrations has no Slack row")
