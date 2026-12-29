@@ -68,14 +68,17 @@ enum Repro {
                 let paused = Date.now.timeIntervalSince(last)
                 last = .now
                 if paused > 5 { log.error("REPRO paused \(paused, privacy: .public)") }
+                let before = stuckFor
                 stuckFor = Date.now.timeIntervalSince(beat.withLock { $0 }) > 3 ? stuckFor + 1 : 0
+                if stuckFor == 0 && before > 9 { log.error("REPRO recovered after \(before, privacy: .public)") }
+                if stuckFor > 0 && stuckFor % 20 == 0 { log.error("REPRO stuck \(stuckFor, privacy: .public)") }
                 let stuck = stuckFor > 9
                 if stuck != told {
                     told = stuck
                     if stuck { FileManager.default.createFile(atPath: "/tmp/herder-repro-stuck", contents: Data("\(getpid())".utf8)) }
                     else { try? FileManager.default.removeItem(atPath: "/tmp/herder-repro-stuck") }
                 }
-                if stuckFor > 37 {
+                if stuckFor > 150 {
                     let (counts, first) = notes.withLock { ($0.counts, $0.first) }
                     for (line, count) in counts.sorted(by: { $0.value > $1.value }).prefix(150) {
                         log.error("REPRO count \(count, privacy: .public) \(line, privacy: .public)")

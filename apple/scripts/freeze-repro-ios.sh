@@ -22,7 +22,7 @@ fresh() {
 # While the app says it is stuck, what its main thread does.
 rm -f /tmp/herder-repro-stuck; mkdir -p "$out/samples"
 ( while sleep 2; do pid=$(cat /tmp/herder-repro-stuck 2>/dev/null) || continue
-    sample "$pid" 3 -mayDie -file "$out/samples/$(date +%H%M%S).txt" > /dev/null 2>&1 || true; sleep 6
+    sample "$pid" 2 -mayDie -file "$out/samples/$(date +%H%M%S).txt" >> "$out/samples/sample-log.txt" 2>&1 || true; sleep 4
   done ) & monitor=$!
 trap 'kill $monitor 2>/dev/null || true' EXIT
 started=$(date "+%Y-%m-%d %H:%M:%S"); fresh
@@ -46,6 +46,7 @@ for round in $(seq 60); do
       --predicate 'subsystem == "sh.herder.Herder" AND category == "transcript"' > "$out/case.log" 2>&1 || true
     if grep -q "REPRO froze" "$out/case.log"; then r=FROZE; elif [ $status = 0 ]; then r=passed; else r="failed($status)"; fi
     rm -f /tmp/herder-repro-stuck
+    grep -oE "REPRO (recovered|stuck).*" "$out/case.log" | sed "s/^/RESULT $off /" || true
     echo "RESULT round=$round off=$off $r $((SECONDS - t))s paused=$(grep -c "REPRO paused" "$out/case.log" || true) blanks=$({ grep -oE "drawn after=[0-9]+ms" "$out/case.log" || true; } | tr -dc "0-9\n" | awk '$1>=200{n++;s+=$1} END{print n+0 "/" s+0 "ms"}')"
     grep -oE "REPRO busy.*" "$out/case.log" | awk -v v="$off" '{gsub("%","");n++;s+=$3;t+=$7} END{if(n)print "RESULT " v " busy avg " int(s/n) "% turns avg " int(t/n)}' || true
     if [ "$r" != passed ]; then
