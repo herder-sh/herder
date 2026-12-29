@@ -122,7 +122,7 @@ struct ProviderAccounts: Equatable {
         /// is no hub login.
         var stateOnHub: ProviderLoginState? {
             guard hubLogin != nil else { return nil }
-            return listed?.state ?? (on.contains { !$0.signedOut.isEmpty } ? .needsSignIn : nil)
+            return on.contains { !$0.signedOut.isEmpty } ? .needsSignIn : .active
         }
 
         /// Whether it is a hub login that is signed out, so on every machine of its hub at once.
