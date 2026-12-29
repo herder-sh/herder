@@ -1155,6 +1155,9 @@ private struct FollowsEnd: ViewModifier {
                 // which looks like a tap on the status bar.
                 movedAt = .now
                 latest.shown = true
+                // Left from a page that came in as the transcript was hidden: these rows are laid
+                // out anew.
+                place.pushed = nil
                 log.appeared(key, blocks: blocks.count)
                 latest.blocks = blocks
                 place.rowsMoved = { checkPlaceSoon() }
