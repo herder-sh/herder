@@ -137,7 +137,7 @@ import Testing
         }
         var bridged = ApprovalTests.login(.known(client: "herder-web/0.34.0", address: "192.168.1.20", route: .direct,
                                                  startedAt: "2026-10-29T12:00:00Z", device: "cd", peer: "192.168.1.20:51234"))
-        bridged.thisComputer = .init(origin: "https://herder.sh")
+        bridged.thisComputer = .init(origin: "https://app.herder.sh")
         let oneTap = Approval(bridged, authenticator: FakeAuthenticator()) { _, _ in nil }
         try await shootAll("approve-login-this-computer", layer: .sheet) {
             ApprovalSheet(approval: oneTap, biometry: "Touch ID", now: asked)

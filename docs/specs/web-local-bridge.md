@@ -278,6 +278,19 @@ the inner connection, as it does to every connection. The bridge adds limits of 
     allowed. Otherwise it holds loopback back and shows
     "Connect to herder on this computer" on the machine. A click runs the steps above, then
     allows loopback.
+  - **Known gap:** Chrome 142–144 gated loopback under the old `local-network-access` name,
+    which the web app never queries because it crashes older renderers. There it reads the
+    permission as unknown, so a saved bridge address may raise the browser's question as the
+    page loads rather than from a click. The person still has to allow it.
+- **When the first connection doesn't settle.** The web app waits 2 minutes for the probe
+  to close while the browser asks, and 10 s otherwise. Then it closes the probe and says
+  "herder on this computer didn't answer. Another program may be using its port, 7450:
+  restart herder there, then try again." That way a program squatting on 7450 can't leave
+  the button waiting.
+- **A constructor that throws outside Safari.** The Safari message shows only on WebKit
+  browsers, by the user agent. Anywhere else, a `WebSocket` constructor that throws says
+  "Your browser refused to connect to herder on this computer. Check that no setting or
+  extension blocks this page from reaching apps on this device, then try again."
 - **When nothing reaches the hub.** The web app shows P40.30's message (#1576, PR #1580),
   unchanged, followed by its "Set up remote access" link (`paste::REMOTE_ACCESS`):
   - With a hub: "Your hub, *&lt;name&gt;*, has no address a browser can reach. Give it a wss://

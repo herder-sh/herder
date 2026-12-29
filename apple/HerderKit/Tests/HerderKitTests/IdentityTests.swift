@@ -96,7 +96,7 @@ struct ApprovalTests {
         let told = HerderKit.ApprovalRequest.Login.known(
             client: "herder-web", address: "192.168.1.20", route: .direct, startedAt: "2026-10-29T12:00:00Z",
             device: String(repeating: "cd", count: 32), peer: "192.168.1.20:51234")
-        let stream = CommandResult.bridgeStream(origin: "https://herder.sh", openedAt: "2026-10-29T12:00:00Z")
+        let stream = CommandResult.bridgeStream(origin: "https://app.herder.sh", openedAt: "2026-10-29T12:00:00Z")
         let notFound = HerderError.Rejected(info: ErrorInfo(code: .notFound, message: "no such stream"))
         var asked: [(HostId, CommandBody)] = []
         let check = { (login: HerderKit.ApprovalRequest.Login?, gateway: GatewayState, answer: Result<CommandResult, HerderError>) in
@@ -106,7 +106,7 @@ struct ApprovalTests {
             }
         }
         let own = GatewayState.through(hostId: "this-mac")
-        #expect(await check(told, own, .success(stream))?.origin == "https://herder.sh")
+        #expect(await check(told, own, .success(stream))?.origin == "https://app.herder.sh")
         // The machine's fingerprint and its word for the socket, asked of this computer's daemon.
         guard case .inspectBridge(let target, let peer)? = asked.last?.1 else {
             Issue.record("asked nothing")
@@ -128,10 +128,10 @@ struct ApprovalTests {
 
         // The sheet's facts: the page it says it is, not this computer's own address.
         var request = Self.login(told)
-        request.thisComputer = .init(origin: "https://herder.sh")
+        request.thisComputer = .init(origin: "https://app.herder.sh")
         let now = try #require(Timestamp.date("2026-10-29T12:03:10Z"))
         #expect(request.facts(now: now).map(\.name) == ["From", "Calls itself", "Started"])
-        #expect(request.facts(now: now).first?.value == "A page that says it is https://herder.sh")
+        #expect(request.facts(now: now).first?.value == "A page that says it is https://app.herder.sh")
         // Approving names the device the machine said waits.
         #expect(request.login?.device == String(repeating: "cd", count: 32))
         #expect(HerderKit.ApprovalRequest.Login.untold.device == nil)
