@@ -66,6 +66,9 @@ pub(crate) const OUTCOME_GRACE: Duration = Duration::from_secs(60);
 /// it so after the hub restarts.
 const CLOSED: &str = "closed in tracker";
 
+/// Why a task's run that opened a pull request failed after all.
+const PR_CLOSED: &str = "its pull request was closed without merging";
+
 /// Both trackers.
 const TRACKERS: [Tracker; 2] = [Tracker::Basecamp, Tracker::Jira];
 
@@ -1535,7 +1538,9 @@ struct Standing {
 }
 
 /// Where the task `task_id` stands from its latest run: `unrun` before it has one, and closed
-/// in tracker when `closed` or its run ended so.
+/// in tracker when `closed` or its run ended so. A run whose pull request its session shows
+/// closed without merging is recorded as ending without one, for good: once the hub prunes
+/// the session, nothing else would say so.
 fn standing(
     store: &mut HubStore,
     tracker: Tracker,
@@ -1543,58 +1548,49 @@ fn standing(
     closed: bool,
     unrun: TaskState,
 ) -> super::store::Result<Standing> {
-    let latest = store.task_runs(tracker, task_id)?.into_iter().next();
-    let spec = match &latest {
+    let mut latest = store.task_runs(tracker, task_id)?.into_iter().next();
+    let mut spec = match &latest {
         Some(run) => store.task_run(&run.run_id)?,
         None => None,
     };
+    if let (Some(run), Some(kept)) = (&mut latest, &mut spec)
+        && !run.message.as_deref().is_some_and(|m| m.ends_with(CLOSED))
+        && let (Some(host), Some(session), Some(pr_url)) =
+            (&run.host_id, &run.session_id, &kept.pr_url)
+        && store.summary(host, session)?.is_some_and(|summary| {
+            summary
+                .prs
+                .iter()
+                .any(|pr| &pr.url == pr_url && pr.state == PrState::Closed)
+        })
+    {
+        kept.pr_url = None;
+        run.message = Some(PR_CLOSED.to_owned());
+        store.put_task_run(kept)?;
+        store.put_run(run)?;
+    }
     let pr_url = spec.and_then(|spec| spec.pr_url);
-    // The run's session as the hub holds it, for whether it was archived and how its pull
-    // request stands now.
-    let session = match latest.as_ref().map(|run| (&run.host_id, &run.session_id)) {
-        Some((Some(host), Some(session))) => store.summary(host, session)?,
-        _ => None,
-    };
-    let archived = session
-        .as_ref()
-        .is_some_and(|session| session.status == SessionStatus::Archived);
-    let pr_closed = session.as_ref().is_some_and(|session| {
-        session
-            .prs
-            .iter()
-            .any(|pr| Some(&pr.url) == pr_url.as_ref() && pr.state == PrState::Closed)
-    });
     let closed = closed
         || latest
             .as_ref()
             .and_then(|run| run.message.as_deref())
             .is_some_and(|message| message.ends_with(CLOSED));
-    let mut why = None;
     let state = match (&latest, closed) {
         (_, true) => TaskState::ClosedInTracker,
         (None, false) => unrun,
         (Some(run), false) => match run.state {
             RunState::Pending => TaskState::Queued,
-            RunState::Running if archived => {
-                why = Some("its session was archived");
-                TaskState::Failed
-            }
             RunState::Running => TaskState::Running,
-            RunState::Done if pr_closed => {
-                why = Some("its pull request was closed without merging");
-                TaskState::Failed
-            }
             RunState::Done if pr_url.is_some() => TaskState::PrOpen,
             RunState::Done | RunState::Failed | RunState::Missed => TaskState::Failed,
             RunState::Skipped => TaskState::ClosedInTracker,
         },
     };
-    let message = (state == TaskState::Failed).then(|| match why {
-        Some(why) => why.to_owned(),
-        None => latest
+    let message = (state == TaskState::Failed).then(|| {
+        latest
             .as_ref()
             .and_then(|run| run.message.clone())
-            .unwrap_or_else(|| "it ended without a pull request".to_owned()),
+            .unwrap_or_else(|| "it ended without a pull request".to_owned())
     });
     Ok(Standing {
         state,

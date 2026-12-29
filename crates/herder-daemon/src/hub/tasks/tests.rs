@@ -246,16 +246,8 @@ mod board {
             .unwrap();
     }
 
-    fn listed(store: &mut HubStore) -> Vec<(String, TaskState, Option<String>)> {
-        agent_tasks(store, &HashSet::new())
-            .unwrap()
-            .into_iter()
-            .map(|task| (task.task.task_id, task.state, task.message))
-            .collect()
-    }
-
     #[test]
-    fn a_closed_pull_request_or_an_archived_session_is_not_working() {
+    fn a_pull_request_closed_unmerged_fails_its_task_for_good() {
         let dir = tempfile::tempdir().unwrap();
         let mut store = store(&dir);
         link(&mut store, "48");
@@ -264,17 +256,34 @@ mod board {
         picked(&mut store, "48", "1", done, archived, Some(PrState::Open));
         picked(&mut store, "48", "2", done, archived, Some(PrState::Closed));
         picked(&mut store, "48", "3", running, idle, None);
-        picked(&mut store, "48", "4", running, archived, None);
         let closed = "its pull request was closed without merging".to_owned();
-        let gone = "its session was archived".to_owned();
+        let listed = agent_tasks(&mut store, &HashSet::new()).unwrap();
+        let states: Vec<_> = listed
+            .iter()
+            .map(|task| (task.task.task_id.as_str(), task.state, task.message.clone()))
+            .collect();
         assert_eq!(
-            listed(&mut store),
+            states,
             [
-                ("1".into(), TaskState::PrOpen, None),
-                ("2".into(), TaskState::Failed, Some(closed)),
-                ("3".into(), TaskState::Running, None),
-                ("4".into(), TaskState::Failed, Some(gone)),
+                ("1", TaskState::PrOpen, None),
+                ("2", TaskState::Failed, Some(closed.clone())),
+                ("3", TaskState::Running, None),
             ]
+        );
+        assert_eq!(listed[0].pr_url.as_deref(), Some(PR));
+        assert_eq!(
+            listed[1].pr_url, None,
+            "no app shows it as an open pull request"
+        );
+
+        // Once the hub prunes the session, the task still failed.
+        let later: Timestamp = "2099-01-01T00:00:00Z".parse().unwrap();
+        let pruned = store.prune(&[HostId::new("devbox")], later).unwrap();
+        assert!(pruned.contains(&(HostId::new("devbox"), SessionId::new("session-2"))));
+        let again = agent_tasks(&mut store, &HashSet::new()).unwrap();
+        assert_eq!(
+            (again[1].state, again[1].message.clone()),
+            (TaskState::Failed, Some(closed))
         );
     }
 }

@@ -421,13 +421,14 @@ in a source became a run.
 The production hub showed the owner's Tasks board full of trip1 to-dos as "PR open", from
 the pickup P42.9 stopped, and Basecamp to-dos as new.
 
-- **A task's state follows its run's session.** The hub reads the session the latest run
-  started, as it holds it. A `done` run whose pull request, as the session tracks it, is
-  closed without merging is **failed**, saying "its pull request was closed without
-  merging". A `running` run whose session is archived is **failed**, saying "its session
-  was archived". Neither shows as working. The state is worked out each time tasks are
-  listed, so runs stored before need no rewrite. A merged pull request still shows PR open,
-  as there is no state for it yet.
+- **A pull request closed without merging fails its task.** When tasks are listed, a `done`
+  run whose pull request the session, as the hub holds it, shows closed without merging is
+  recorded as ending without one: its `task_runs.pr_url` is cleared and its `message` says
+  "its pull request was closed without merging". The task is then **failed**, as any run
+  that ended without a pull request, and stays so after the hub prunes the session. No app
+  shows the closed pull request as open, since the task no longer carries it. A merged pull
+  request still shows PR open, as there is no state for it yet; a run closed in tracker
+  keeps its mark.
 - **A dropped source takes its pickups along, always.** `set_task_settings` already deleted
   the picked-up tasks of a source it drops. A hub store migration deletes the ones whose
   source went some other way: the trip1 source row deleted by hand on 2026-12-28 left 24
@@ -435,7 +436,6 @@ the pickup P42.9 stopped, and Basecamp to-dos as new.
 - **Basecamp's assigned to-dos name the person.** Both **Assigned to me** and the agent's
   tasks keep only to-dos whose assignees include the connection's person, whatever else
   Basecamp's assigned report lists.
-- **The web board** shows a failed item's pull request in no chip: it was closed.
 
 ## Work items
 
@@ -450,4 +450,4 @@ the pickup P42.9 stopped, and Basecamp to-dos as new.
 | [P42.7 · Basecamp and Jira in Integrations](https://github.com/herder-sh/herder/issues/1326) | Integration pages on Mac, iPhone and Linux: connections, machines, turning on and off. Project settings: sources, template, **At once**, provider, model, account and permission. `docs/screens.toml` entries, with web as `todo`. |
 | [P42.8 · The Tasks screen](https://github.com/herder-sh/herder/issues/1327) | The Tasks screen and the project count on Mac, iPhone and Linux. `docs/screens.toml` entries, with web as `todo`. |
 | [P42.9 · [CONTRACT] Tracker runs only on a project's opt-in, never through a person's own account](https://github.com/herder-sh/herder/issues/1567) | `auto_pickup` on a project's task settings, off by default and after the upgrade; refusing a person's own account as the project connection, and an error and no pickup on a hub that has one. The switch on Mac, iPhone and Linux. |
-| [P42.10 · Tasks board drops stale tracker items](https://github.com/herder-sh/herder/issues/1654) | A task's state follows its run's session (closed pull request, archived session); a migration forgets a removed source's pickups; Basecamp to-dos must name the person among their assignees. |
+| [P42.10 · Tasks board drops stale tracker items](https://github.com/herder-sh/herder/issues/1654) | A pull request closed without merging fails its task, for good; a migration forgets a removed source's pickups; Basecamp to-dos must name the person among their assignees. |
