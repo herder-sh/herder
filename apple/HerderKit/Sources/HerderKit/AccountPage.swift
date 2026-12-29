@@ -143,20 +143,22 @@ struct AccountPage: View {
     @State private var directory = ""
     @State private var error: String?
     @State private var removing: DestructiveAction?
+    /// The hub login being signed in again.
+    @State private var signingIn: LoginAdder?
     @State private var saves = Autosave()
     @FocusState private var editingLabel: Bool
     private let period = UsagePeriod.week
 
     private var login: ProviderAccounts.Login? {
-        ProviderAccounts(machines: fleet.machines).groups.flatMap(\.logins).first { $0.id == (movedTo ?? loginId) }
+        ProviderAccounts(machines: fleet.machines, hubLogins: fleet.providerLogins).groups.flatMap(\.logins)
+            .first { $0.id == (movedTo ?? loginId) }
     }
 
     var body: some View {
         let login = login
         let rows = login.map { AccountMachine.rows($0, machines: fleet.machines, summaries: fleet.lists.machines) } ?? []
         DetailPage(title: login?.title ?? "Account",
-                   chip: rows.contains { if case .signedOut = $0.state { true } else { false } }
-                       ? StatusChip(text: "Signed out", urgency: .needsYou) : login.flatMap(Self.scope).map { StatusChip(text: $0) },
+                   chip: login.flatMap { Self.chip($0, rows: rows) },
                    status: login.map(status) ?? "") {
             if let login { ProviderMark(provider: login.provider, size: 28) }
         } actions: {
@@ -210,6 +212,9 @@ struct AccountPage: View {
             }
         }
         .task { await fleet.refreshUsage(over: period) }
+        .task(id: login?.hubLogin == nil ? [] : fleet.loginHubs) {
+            if login?.hubLogin != nil { await fleet.refreshProviderLogins() }
+        }
         .task(id: login?.endpoint) {
             // Whether each machine reaches the hub's logins at this endpoint, to offer its key.
             if login?.endpoint != nil { await fleet.refreshHubLogins(on: editable(rows).map(\.0)) }
@@ -232,6 +237,26 @@ struct AccountPage: View {
             Text("Leave it empty for the provider’s default login. Archive every session on the machine first.")
         }
         .destructiveConfirmation($removing)
+        .sheet(item: Binding(get: { signingIn.map(AdderItem.init) }, set: { if $0 == nil { signingIn = nil } })) { item in
+            AddProviderLoginSheet(adder: item.adder, hub: login?.hub?.name ?? "")
+        }
+    }
+
+    /// Beside the title: what stops the login, signed out on a machine or as its hub reports it;
+    /// else a hub login's scope.
+    static func chip(_ login: ProviderAccounts.Login, rows: [AccountMachine], now: Date = .now) -> StatusChip? {
+        if let state = login.stateOnHub, state != .active, let text = login.hubState(now: now)?.text {
+            let urgency: Urgency = switch state {
+            case .needsSignIn: .needsYou
+            case .error: .failing
+            case .active, .coolingDown, .disabled: .quiet
+            }
+            return StatusChip(text: text, urgency: urgency)
+        }
+        if rows.contains(where: { if case .signedOut = $0.state { true } else { false } }) {
+            return StatusChip(text: "Signed out", urgency: .needsYou)
+        }
+        return scope(login).map { StatusChip(text: $0) }
     }
 
     /// The fields as the login has them.
@@ -272,6 +297,9 @@ struct AccountPage: View {
         let hub = Self.hub(of: rows.compactMap { $0.account == nil ? nil : $0.place.hostId }, in: fleet.machines)
         VStack(alignment: .leading, spacing: Space.p8) {
             SectionHeader("Hub").frame(minHeight: Theme.sectionHeight)
+            if login.signedOutOnHub {
+                HubSignedOutCallout(login: login) { signingIn = LoginAdder(fleet: fleet, again: login) }
+            }
             Callout(tone: .info, title: hub.map { "Shared by \($0.name) with every machine connected to it" }
                         ?? "Shared by the hub with every machine connected to it",
                     message: Self.hubNote(owner: hub?.role == .owner)) {
@@ -288,7 +316,7 @@ struct AccountPage: View {
     nonisolated static func hubNote(owner: Bool) -> String {
         owner
             ? "Its name and fallback setting are the hub’s. Change or remove it in the hub’s Logins tab."
-            : "Its name and fallback setting are the hub’s. Only the hub’s owners change or remove it."
+            : "Its name and fallback setting are the hub’s. Only the hub’s owners see its state, sign it in again, change or remove it."
     }
 
     /// The hub that serves `hosts`: the one listing the first of them as its host.
@@ -425,7 +453,7 @@ struct AccountPage: View {
                     Text(row.place.name).font(Theme.body).foregroundStyle(Theme.text)
                         .truncationMode(.middle)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    state(row).frame(width: Self.stateWidth, alignment: .leading)
+                    state(login, row).frame(width: Self.stateWidth, alignment: .leading)
                     Text(directory(row)).font(Theme.monoSmall).foregroundStyle(Theme.secondary)
                         .truncationMode(.middle)
                         .frame(width: Self.directoryWidth, alignment: .leading)
@@ -454,7 +482,7 @@ struct AccountPage: View {
                     VStack(alignment: .leading, spacing: Space.p4) {
                         HStack(spacing: Space.p8) {
                             Text(row.place.name).font(Theme.body).foregroundStyle(Theme.text)
-                            state(row)
+                            state(login, row)
                         }
                         if row.account != nil {
                             Text("\(directory(row)) · \(row.sessions == 1 ? "1 session" : "\(row.sessions) sessions")")
@@ -472,10 +500,20 @@ struct AccountPage: View {
         }
     }
 
-    @ViewBuilder private func state(_ row: AccountMachine) -> some View {
+    @ViewBuilder private func state(_ login: ProviderAccounts.Login, _ row: AccountMachine) -> some View {
+        if let onHub = login.hubState(short: true) {
+            // A hub login stands the same on every machine: as its hub reports it.
+            Badge(row.place.connected ? onHub.text : "Not connected", tone: row.place.connected ? onHub.tone : .neutral,
+                  dot: true)
+        } else {
+            ownState(row)
+        }
+    }
+
+    @ViewBuilder private func ownState(_ row: AccountMachine) -> some View {
         switch row.state {
         case .signedIn:
-            let ready = row.account?.endpoint == nil && row.account?.hubLogin == nil ? "Signed in" : "Ready"
+            let ready = row.account?.endpoint == nil ? "Signed in" : "Ready"
             Badge(row.place.connected ? ready : "Not connected", tone: row.place.connected ? .success : .neutral,
                   dot: true)
         case .signedOut(let since):
@@ -509,12 +547,12 @@ struct AccountPage: View {
                     .buttonStyle(.secondary)
                     .controlSize(.small)
                     .disabled(!canManage)
-            case .signedOut:
+            case .signedOut where login.hubLogin == nil:
                 Button("Sign in again") { row.signIn(in: fleet) }
                     .buttonStyle(.secondary)
                     .controlSize(.small)
                     .disabled(!canManage)
-            case .signedIn:
+            case .signedIn, .signedOut:
                 EmptyView()
             }
             if hasMore { more(row) } else { Color.clear.frame(width: ControlHeight.sm, height: 1) }

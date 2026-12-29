@@ -141,7 +141,7 @@ struct HubPage: View {
 }
 
 /// The login being added, as a sheet item.
-private struct AdderItem: Identifiable {
+struct AdderItem: Identifiable {
     let adder: LoginAdder
     var id: ObjectIdentifier { ObjectIdentifier(adder) }
 }

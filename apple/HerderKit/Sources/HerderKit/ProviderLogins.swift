@@ -12,17 +12,25 @@ final class HubLogins {
 
     let hub: HostId
     private let send: Send
-    private(set) var list: Load<[ProviderLogin]> = .asking
+    /// Told of each list the hub answers with.
+    private let listed: @MainActor ([ProviderLogin]) -> Void
+    private(set) var list: Load<[ProviderLogin]> = .asking {
+        didSet { if case .loaded(let logins) = list { listed(logins) } }
+    }
 
-    init(hub: HostId, send: @escaping Send) {
+    init(hub: HostId, listed: @escaping @MainActor ([ProviderLogin]) -> Void = { _ in }, send: @escaping Send) {
         self.hub = hub
+        self.listed = listed
         self.send = send
     }
 
-    /// The logins of `hub`, sent through `fleet`.
+    /// The logins of `hub`, sent through `fleet`, which keeps each list for Providers and the
+    /// account pages (`Fleet.providerLogins`).
     convenience init(fleet: Fleet, hub: HostId) {
         let client = fleet.client
-        self.init(hub: hub) { try await client.send(hostId: hub, command: $0) }
+        self.init(hub: hub, listed: { fleet.providerLogins[hub] = $0 }) {
+            try await client.send(hostId: hub, command: $0)
+        }
     }
 
     var logins: [ProviderLogin] {
@@ -220,6 +228,22 @@ final class HubLogins {
 
 }
 
+extension Fleet {
+    /// The hubs that tell this device their logins: the connected ones its user owns. A hub
+    /// refuses anyone else.
+    var loginHubs: [HostId] {
+        machines.filter { $0.isHub && $0.role == .owner && $0.connection == .connected }.map(\.hostId)
+    }
+
+    /// Asks each of `loginHubs` for its logins, at once, into `providerLogins`; a hub that does
+    /// not answer keeps what it said before.
+    func refreshProviderLogins() async {
+        let hubs = loginHubs.map { HubLogins(fleet: self, hub: $0) }
+        await withTaskGroup(of: Void.self) { group in
+            for hub in hubs { group.addTask { await hub.reload() } }
+        }
+    }
+}
 
 /// Adding a login: pick a provider, sign in at the URL the proxy gives, then paste the address
 /// the browser ended on. Or logging one in `again`, as its own provider and account, in place.
@@ -240,6 +264,13 @@ final class LoginAdder {
         self.logins = logins
         self.again = again
         if let again { provider = again.provider }
+    }
+
+    /// Signs `login`, one of the logins of a hub the user owns, in again there; nil when it is
+    /// not one the hub listed.
+    convenience init?(fleet: Fleet, again login: ProviderAccounts.Login) {
+        guard let listed = login.listed, let hub = login.hub, hub.owner else { return nil }
+        self.init(logins: HubLogins(fleet: fleet, hub: hub.hostId), again: listed)
     }
 
     func start() async {

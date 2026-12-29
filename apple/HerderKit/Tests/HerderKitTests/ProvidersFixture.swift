@@ -123,6 +123,14 @@ enum ProvidersFixture {
         ]
     }
 
+    /// The logins of `tidyMachines`' hub as it lists them, all in use.
+    static let tidyLogins: [HostId: [ProviderLogin]] = [
+        "hub": ["sam@example.com", "sam.security@example.com", "spare@example.com"].map { email in
+            ProviderLogin(name: "claude-\(email).json", provider: "claude", label: email, email: email, pin: email,
+                          state: .active, until: nil, message: nil)
+        },
+    ]
+
     /// A fleet of long names: an email of 40-odd characters as a hub login and as a machine
     /// login, a long display label, and machines whose names run long.
     static func longNameMachines(now: Date = .now) -> [Machine] {
@@ -146,7 +154,7 @@ enum ProvidersFixture {
     /// The Providers page over `tidyMachines`.
     static func tidyOverview(now: Date = .now) -> ProvidersOverview {
         let machines = tidyMachines(now: now)
-        return ProvidersOverview(accounts: ProviderAccounts(machines: machines, now: now),
+        return ProvidersOverview(accounts: ProviderAccounts(machines: machines, hubLogins: tidyLogins, now: now),
                                  versions: ProviderVersions(machines: machines), installs: [:])
     }
 
