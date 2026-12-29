@@ -19,7 +19,8 @@ name: web
 # trunk's loader script; frame-ancestors, which a <meta> policy can't set, is a header.
 #
 # Needs the secrets CLOUDFLARE_API_TOKEN (Account > Cloudflare Pages > Edit) and
-# CLOUDFLARE_ACCOUNT_ID. Without them it warns and deploys nothing.
+# CLOUDFLARE_ACCOUNT_ID, in the web-deploy environment (deployments from main only). Without
+# them it warns and deploys nothing.
 
 on:
   workflow_dispatch:
@@ -36,6 +37,10 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-24.04
+    # The secrets live in this environment, which only main may deploy from.
+    environment:
+      name: web-deploy
+      url: https://app.herder.sh
     steps:
       - name: Check for the Cloudflare secrets
         id: secrets
