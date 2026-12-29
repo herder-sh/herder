@@ -101,6 +101,21 @@ enum TaskWords {
         "Couldn’t start “\(title)”. \(sentence(why))"
     }
 
+    /// The quiet note for the hubs herder doesn't reach, each with whether it listed its tasks
+    /// before: "devbox offline", or "2 hubs offline", with what that means for the board. `nil`
+    /// while every hub is reached.
+    static func offline(_ hubs: [(name: String, listed: Bool)]) -> HeaderNote? {
+        guard let first = hubs.first else { return nil }
+        func why(_ listed: Bool) -> String {
+            listed ? "These are its tasks as it last listed them." : "Its tasks show once herder reaches it again."
+        }
+        if hubs.count == 1 {
+            return HeaderNote(text: "\(first.name) offline", detail: "\(first.name) is offline. \(why(first.listed))")
+        }
+        let lines = hubs.map { "\($0.name) is offline. \(why($0.listed))" }
+        return HeaderNote(text: "\(hubs.count) hubs offline", detail: lines.joined(separator: "\n"))
+    }
+
     /// Why something the person did on a task failed: "Couldn’t send it back. …".
     static func failed(_ what: String, why: String) -> String {
         "Couldn’t \(what). \(sentence(why))"

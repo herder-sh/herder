@@ -102,6 +102,8 @@ struct TasksView: View {
     var model = FleetTasks.shared
     /// Draws the iPhone's layout, for screenshots drawn on the Mac; nil to follow the device.
     var phone: Bool?
+    /// Whether the page's header shows the offline hubs' note, so the board leaves it out.
+    var noteInHeader = false
     @State private var project: ProjectId?
     @State private var area: AreaId?
     @State private var query = ""
@@ -119,10 +121,11 @@ struct TasksView: View {
     #endif
 
     init(fleet: Fleet, only: ProjectId? = nil, model: FleetTasks = .shared, phone: Bool? = nil,
-         selected: String? = nil, stage: BoardColumn = .toDo) {
+         selected: String? = nil, stage: BoardColumn = .toDo, noteInHeader: Bool = false) {
         self.fleet = fleet
         self.model = model
         self.phone = phone
+        self.noteInHeader = noteInHeader
         _project = State(initialValue: only)
         _selected = State(initialValue: selected)
         _stage = State(initialValue: stage)
@@ -142,6 +145,17 @@ struct TasksView: View {
         let lookup = TaskLookup(fleet: fleet, model: model)
         let project = BoardLaneChoices.shared.project
         return TaskBoard.status(TaskBoard(lookup.cards, projectId: project, areaId: nil, query: "").counts())
+    }
+
+    /// The header's quiet note on the hubs herder doesn't reach, `nil` while it reaches them all.
+    @MainActor static func offlineNote(_ fleet: Fleet, model: FleetTasks = .shared) -> HeaderNote? {
+        offlineNote(TaskLookup(fleet: fleet, model: model))
+    }
+
+    @MainActor private static func offlineNote(_ lookup: TaskLookup) -> HeaderNote? {
+        TaskWords.offline(lookup.hubs.filter { $0.connection != .connected }.map { hub in
+            (hub.name, lookup.model.answered(hubs: [hub.hostId]))
+        })
     }
 
     var body: some View {
@@ -178,7 +192,8 @@ struct TasksView: View {
 
     // MARK: Shared
 
-    /// Problems above the board: a refusal, a hub that couldn't list, one that is offline.
+    /// Problems above the board: a refusal, a hub that couldn't list. An offline hub is a quiet
+    /// note instead, in the header or beside the project menu (`offlineNote`).
     @ViewBuilder private func notices(_ lookup: TaskLookup) -> some View {
         if let refusal {
             Callout(tone: .danger, title: refusal) {
@@ -186,14 +201,33 @@ struct TasksView: View {
             }
         }
         ForEach(lookup.hubs, id: \.hostId) { hub in
-            if hub.connection != .connected {
-                Callout(.info, title: "\(hub.name) is offline",
-                        message: lookup.model.answered(hubs: [hub.hostId])
-                            ? "These are its tasks as it last listed them." : "Its tasks show once herder reaches it again.")
-            } else if let why = lookup.model.failure(hub: hub.hostId) {
+            if hub.connection == .connected, let why = lookup.model.failure(hub: hub.hostId) {
                 Callout(tone: .danger, title: "Couldn’t list the tasks on \(hub.name)", message: why) {
                     Button("Try again") { Task { await fleet.refreshTasks(model) } }.buttonStyle(.secondary)
                 }
+            }
+        }
+    }
+
+    /// In place of the board while no hub has listed its tasks and none is reached: why it
+    /// waits, which the header's note would only say on hover. `nil` otherwise.
+    private func unreached(_ lookup: TaskLookup) -> EmptyState<EmptyView>? {
+        guard !lookup.hubs.isEmpty, !model.answered(hubs: lookup.hubs.map(\.hostId)),
+              !lookup.hubs.contains(where: { $0.connection == .connected }) else { return nil }
+        if let only = lookup.hubs.first, lookup.hubs.count == 1 {
+            return EmptyState(symbol: TaskWords.symbol, title: "\(only.name) is offline",
+                              message: "Its tasks show once herder reaches it again.")
+        }
+        return EmptyState(symbol: TaskWords.symbol, title: "Your hubs are offline",
+                          message: "Their tasks show once herder reaches them again.")
+    }
+
+    /// The project menu, then the offline hubs' note unless the header shows it.
+    private func projectRow(_ lookup: TaskLookup) -> some View {
+        HStack(spacing: Space.p8) {
+            projectMenu(lookup)
+            if !noteInHeader, let note = Self.offlineNote(lookup) {
+                HeaderNoteView(note: note).lineLimit(1)
             }
         }
     }
@@ -310,7 +344,7 @@ struct TasksView: View {
         let counts = board.counts()
         return VStack(alignment: .leading, spacing: Space.p12) {
             HStack(spacing: Space.p8) {
-                projectMenu(lookup)
+                projectRow(lookup)
                 Spacer(minLength: Space.p8)
                 Picker("Lanes", selection: lanesOn) {
                     Text("No lanes").tag(false)
@@ -324,7 +358,9 @@ struct TasksView: View {
             }
             areaBar(lookup, board)
             notices(lookup)
-            if !model.answered(hubs: lookup.hubs.map(\.hostId)) {
+            if let offline = unreached(lookup) {
+                offline.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if !model.answered(hubs: lookup.hubs.map(\.hostId)) {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if lookup.cards.isEmpty {
                 EmptyState(symbol: TaskWords.symbol, title: "No tasks yet",
@@ -408,10 +444,12 @@ struct TasksView: View {
         let needsYou = counts[.needsYou] ?? 0
         return ScrollView {
             VStack(alignment: .leading, spacing: Space.p16) {
-                projectMenu(lookup)
+                projectRow(lookup)
                 areaBar(lookup, board)
                 notices(lookup)
-                if !model.answered(hubs: lookup.hubs.map(\.hostId)) {
+                if let offline = unreached(lookup) {
+                    offline.frame(maxWidth: .infinity, minHeight: 240)
+                } else if !model.answered(hubs: lookup.hubs.map(\.hostId)) {
                     ProgressView().controlSize(.small).frame(maxWidth: .infinity, minHeight: 160)
                 } else if lookup.cards.isEmpty {
                     EmptyState(symbol: TaskWords.symbol, title: "No tasks yet",

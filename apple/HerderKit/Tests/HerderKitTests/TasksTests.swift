@@ -119,6 +119,17 @@ struct TasksTests {
 
     private func titles(_ cards: [BoardCard]?) -> [String] { (cards ?? []).map(\.title) }
 
+    @Test func offlineHubsAreAQuietNoteThatExplainsItself() {
+        #expect(TaskWords.offline([]) == nil)
+        let one = TaskWords.offline([("draugelis", false)])
+        #expect(one?.text == "draugelis offline")
+        #expect(one?.detail == "draugelis is offline. Its tasks show once herder reaches it again.")
+        let two = TaskWords.offline([("draugelis", false), ("devbox", true)])
+        #expect(two?.text == "2 hubs offline")
+        #expect(two?.detail == "draugelis is offline. Its tasks show once herder reaches it again.\n"
+            + "devbox is offline. These are its tasks as it last listed them.")
+    }
+
     @Test func eachTaskGoesInItsColumnAndNeedsYouOverlaysTheStages() {
         let board = TaskBoard(TaskFixtures.cards(), projectId: nil, areaId: nil, query: "")
         #expect(Set(titles(board.column(.needsYou))) == ["Pick the refund policy for annual plans",

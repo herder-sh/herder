@@ -237,6 +237,30 @@
   gap: 6px;
 }
 
+/* An offline hub: a quiet note in the counts' grey, its explanation on hover or tap. */
+.tasks-counts .offline-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tasks-counts .offline-note button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: help;
+}
+
+.tasks-counts .offline-note button:hover {
+  color: var(--tk-text);
+}
+
+.tasks-counts .offline-why {
+  white-space: normal;
+}
+
 .tasks-tools {
   margin-left: auto;
   display: flex;
