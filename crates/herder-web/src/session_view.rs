@@ -54,12 +54,12 @@ pub struct Opened {
     pub session_id: SessionId,
 }
 
-/// A session view in the personal agent's chat: the page behind the chat, which the next
-/// message tells the agent of, and what takes it off.
+/// A session view in the personal agent's chat: the page behind the chat, which its attach menu
+/// offers, and the page the person added, which the next message tells the agent of.
 #[derive(Clone, Copy)]
 pub struct InChat {
-    pub about: Signal<Option<String>>,
-    pub about_off: Callback<()>,
+    pub behind: Memo<Option<String>>,
+    pub added: RwSignal<Option<String>>,
 }
 
 /// What the header and the composer's controls show.
@@ -1319,10 +1319,20 @@ fn SessionComposer(
             })
         })
     };
-    // The page behind the chat, but not in an answer.
-    let about = Memo::new(move |_| {
-        let chat = chat.filter(|_| live.questions.with(Vec::is_empty))?;
-        chat.about.get()
+    // The page the person added, and the one they may add, but not in an answer.
+    let page = move |of: fn(InChat) -> Option<String>| {
+        Memo::new(move |_| of(chat.filter(|_| live.questions.with(Vec::is_empty))?))
+    };
+    let about = page(|chat| chat.added.get());
+    let offered = page(|chat| {
+        chat.behind
+            .get()
+            .filter(|_| chat.added.with(Option::is_none))
+    });
+    let add_page = Callback::new(move |page: String| {
+        if let Some(chat) = chat {
+            chat.added.set(Some(page));
+        }
     });
     let client = ctx.client.clone();
     let via = opened.via.clone();
@@ -1331,6 +1341,8 @@ fn SessionComposer(
         Callback::new(move |()| {
             let prompt = text.get_untracked();
             let attached = images.get_untracked();
+            // The page goes with one message; a command carries none, and leaves it.
+            let page = about.get_untracked().filter(|_| !prompt.starts_with('/'));
             let command = match question() {
                 Some(question) if attached.is_empty() => CommandBody::AnswerQuestion {
                     session_id: session_id.clone(),
@@ -1343,8 +1355,8 @@ fn SessionComposer(
                 },
                 _ => CommandBody::SendPrompt {
                     session_id: session_id.clone(),
-                    text: match about.get_untracked() {
-                        Some(page) => herder_agent_line::with_page(&prompt, &page),
+                    text: match &page {
+                        Some(page) => herder_agent_line::with_page(&prompt, page),
                         None => prompt.clone(),
                     },
                     images: attached.iter().map(|a| a.image.clone()).collect(),
@@ -1353,6 +1365,9 @@ fn SessionComposer(
             };
             text.set(String::new());
             images.set(Vec::new());
+            if let Some(chat) = chat.filter(|_| page.is_some()) {
+                chat.added.set(None);
+            }
             error.set(None);
             sending.set(true);
             live.following.set(true);
@@ -1368,7 +1383,13 @@ fn SessionComposer(
                         };
                     });
                     let _ = images.try_update(|images| drop(images.splice(..0, attached)));
-                    let _ = error.try_set(Some(err.to_string()));
+                    // Closing the chat took the page off, so it comes back only to an open one.
+                    let gone = error.try_set(Some(err.to_string())).is_some();
+                    if let Some(chat) = chat.filter(|_| !gone && page.is_some()) {
+                        let _ = chat.added.try_update(|added| {
+                            added.get_or_insert_with(|| page.unwrap_or_default());
+                        });
+                    }
                 }
                 let _ = sending.try_set(false);
             });
@@ -1447,7 +1468,7 @@ fn SessionComposer(
                     title="Remove"
                     aria-label="Do not tell your agent which page is open"
                     data-action="agent-about-off"
-                    on:click=move |_| chat.about_off.run(())
+                    on:click=move |_| chat.added.set(None)
                 >
                     "×"
                 </button>
@@ -1463,6 +1484,8 @@ fn SessionComposer(
             send=submit
             stop=stop
             skills=skills
+            page=offered
+            add_page=add_page
         >
             <ModelPicker
                 accounts=accounts
