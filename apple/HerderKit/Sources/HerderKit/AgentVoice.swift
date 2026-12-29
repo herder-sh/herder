@@ -62,6 +62,8 @@ final class AgentVoice {
     /// A key held for less is a tap, which leaves herder listening until the next.
     static let tap = Duration.milliseconds(350)
     static let undoTime = Duration.seconds(2)
+    /// Far longer than anybody talks to it: by then they went away with herder listening.
+    static let longest = Duration.seconds(300)
     static let noteTime = Duration.seconds(2)
     static let answerTime = Duration.seconds(8)
     /// It is asked once, so it waits longer.
@@ -114,12 +116,15 @@ final class AgentVoice {
         try await fleet.deliver(command, about: key)
     }
     @ObservationIgnored private let undoTime: Duration
+    @ObservationIgnored private let longest: Duration
     @ObservationIgnored private let clock = ContinuousClock()
 
     @ObservationIgnored private var pressed: ContinuousClock.Instant?
     /// The recording under way, so that a late end of an earlier one changes nothing.
     @ObservationIgnored private var recording: UUID?
     @ObservationIgnored private var heard = ""
+    /// The recording under way ran for `longest`: what it heard is kept, not sent.
+    @ObservationIgnored private var tooLong = false
     @ObservationIgnored private var withKey = false
     /// Sent once the two seconds are over.
     @ObservationIgnored private var waiting: Said?
@@ -129,9 +134,11 @@ final class AgentVoice {
     @ObservationIgnored private var leaving: Task<Void, Never>?
     @ObservationIgnored private var answering: Task<Void, Never>?
 
-    init(dictation: Dictation = Dictation(), undoTime: Duration = AgentVoice.undoTime) {
+    init(dictation: Dictation = Dictation(), undoTime: Duration = AgentVoice.undoTime,
+         longest: Duration = AgentVoice.longest) {
         self.dictation = dictation
         self.undoTime = undoTime
+        self.longest = longest
     }
 
     /// Whether the person is talking, or their words are still being written down.
@@ -207,6 +214,7 @@ final class AgentVoice {
         tapped = false
         let id = UUID()
         recording = id
+        tooLong = false
         state = .listening
         let choice = Speech.chosen()
         heard = ""
@@ -215,6 +223,12 @@ final class AgentVoice {
         Task { [weak self] in
             await job?.value
             self?.ended(id)
+        }
+        Task { [weak self, longest] in
+            try? await Task.sleep(for: longest)
+            guard let self, recording == id, state == .listening else { return }
+            tooLong = true
+            finish()
         }
     }
 
@@ -238,7 +252,7 @@ final class AgentVoice {
     private func ended(_ id: UUID) {
         guard recording == id else { return }
         recording = nil
-        let finished = state == .finishing
+        let finished = state == .finishing && !tooLong
         // What the preview had, when the recording ended without its words.
         let words = heard.isEmpty ? dictation.lastPartial : heard
         switch dictation.failure {

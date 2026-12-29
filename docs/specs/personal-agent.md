@@ -700,6 +700,8 @@ is.
   Nor does it start anything while that composer still writes its last words down.
 - **A recording that breaks off**, as when headphones come or go, is not sent: its words are kept,
   and the capsule says so.
+- **Nobody ends it**, as when the person walks away: after five minutes herder stops listening and
+  keeps the words, unsent, as above.
 - **Words are never lost.** Unless the person stops them with Escape or Undo, words that cannot
   be sent go to the end of the draft in the agent's chat. With part of the speech written down,
   that part is kept. If herder quits within the two seconds, they are kept too.

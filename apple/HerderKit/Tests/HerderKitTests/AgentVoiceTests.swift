@@ -33,7 +33,7 @@ import KeyboardShortcuts
         init(_ words: String) { self.words = words }
     }
 
-    init(_ words: String, fleet: Fleet, undo: Duration = .milliseconds(20),
+    init(_ words: String, fleet: Fleet, undo: Duration = .milliseconds(20), longest: Duration = AgentVoice.longest,
          prepare: @escaping Dictation.Prepare = {}, access: AVAuthorizationStatus = .authorized) {
         self.fleet = fleet
         let ear = Ear(words)
@@ -46,7 +46,7 @@ import KeyboardShortcuts
         }, decode: { _, _ in
             if let failure = ear.failure { throw failure }
             return ear.words
-        }, authorize: { .granted }), undoTime: undo)
+        }, authorize: { .granted }), undoTime: undo, longest: longest)
         voice.fleet = fleet
         voice.drafts = drafts
         voice.microphone = AgentVoice.Microphone(status: { access }, ask: {})
@@ -238,6 +238,22 @@ extension DictationTests {
             #expect(await talk.rests(.problem(.notSent)))
             #expect(talk.kept == "Half a sentence")
             #expect(talk.sent.isEmpty)
+        }
+
+        /// Left listening, herder stops by itself and keeps what it heard, which nobody meant to send.
+        @Test func aForgottenRecordingEndsAndIsKept() async throws {
+            let talk = Talk("Somebody else in the room", fleet: try AgentSample.fleet(), longest: .milliseconds(600))
+            talk.voice.press()
+            talk.voice.release()
+            #expect(talk.voice.tapped)
+            #expect(await talk.came(to: .problem(.notSent)))
+            #expect(talk.kept == "Somebody else in the room")
+            #expect(talk.sent.isEmpty)
+            #expect(!Dictation.isActive)
+            // The next one is sent as ever, by the person.
+            let next = Talk("Now I mean it", fleet: try AgentSample.fleet())
+            await next.hold()
+            #expect(await eventually(within: 20) { next.prompts == ["Now I mean it"] })
         }
 
         /// What is said answers the agent's question: a choice by its name, else in words.
