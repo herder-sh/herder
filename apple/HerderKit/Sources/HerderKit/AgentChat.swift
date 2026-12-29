@@ -53,7 +53,8 @@ struct AgentChat {
             // An item shows by its turn's view and, in a folded turn, by which message is its last.
             if was != nil, was != view || view == .folded { for item in current { show(item, in: next) } }
             if next.ended, before?.ended != true, view != .hidden {
-                if case .turnFailed = event.body {} else { answers += 1 }
+                // One set aside for a newer message, or stopped, answered nothing.
+                if case .turnCompleted = event.body { answers += 1 }
             }
         }
         switch event.body {

@@ -336,6 +336,16 @@ struct FleetView: View {
             }
             // The iPhone shows one sheet at a time, and what opens under the chat is not seen.
             .onChange(of: sheet != nil || actionRequest != nil || draft != nil) { _, over in if over { leaveAgentSheet() } }
+            // What is said to the agent names the page on screen, while herder is in front, unless
+            // the person took it off the agent's messages.
+            .onChange(observing: { agentAccess.page() == agentPageDropped ? nil : agentAccess.page() }, initial: true) { _, page in
+                if AgentVoice.shared.fleet === fleet { AgentVoice.shared.pageBehind = page }
+            }
+            .onAppear { AppCommands.shared.windows += 1 }
+            .onDisappear {
+                AppCommands.shared.windows -= 1
+                if AgentVoice.shared.fleet === fleet { AgentVoice.shared.pageBehind = nil }
+            }
             .onChange(observing: { fleet.machines.filter { $0.connection == .connected }.map(\.hostId) }) { _, _ in
                 performPending()
             }
@@ -649,10 +659,19 @@ struct FleetView: View {
             linkProblem = nil
             linked = key
             resolveLink()
-        case .agentChat:
+        case .agentChat(let toggles):
+            // Asked for outright, as from the capsule, it closes what would cover it.
+            if !toggles {
+                sheet = nil
+                if compact { draft = nil }
+            }
             // Under another sheet it would show only once that one closes.
             let covered = sheet != nil || actionRequest != nil || compact && draft != nil
-            if agentOpen || !agentInFull && !covered { agentOpen.toggle() }
+            if agentOpen {
+                agentOpen = !toggles
+            } else {
+                agentOpen = !agentInFull && !covered
+            }
         case .reconnect:
             fleet.wake()
         case .wait:

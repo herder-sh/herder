@@ -13,6 +13,9 @@ import UIKit
 final class Dictation {
     enum Access: Sendable { case granted, microphoneDenied }
 
+    /// What `error` is about.
+    enum Failure { case access, microphone, recognition, silence }
+
     enum Engine: String, CaseIterable {
         case apple, whisper
         static let preferenceKey = "dictationEngine"
@@ -55,6 +58,9 @@ final class Dictation {
     private(set) var waveform: [Float] = []
     private(set) var partial = ""
     private(set) var error: String?
+    @ObservationIgnored private(set) var failure: Failure?
+    /// The preview when the last recording ended, for one that ended without its words.
+    @ObservationIgnored private(set) var lastPartial = ""
     var canRetry: Bool { recentRecording != nil }
 
     private struct Recording { let segments: [[Float]]; let decode: Decode }
@@ -83,9 +89,11 @@ final class Dictation {
         self.decode = decode
     }
 
+    /// `opensFirst` records from the start, while the speech model still loads, so that the first
+    /// words are heard; else the microphone opens once the model is ready.
     @discardableResult
     func start(language: String? = nil, engine: Engine = .whisper, preferred: Set<String> = [],
-               whisperModel: ComposerWhisper.Model = .turbo, heard: @escaping @MainActor (String) -> Void) -> Task<Void, Never>? {
+               whisperModel: ComposerWhisper.Model = .turbo, opensFirst: Bool = false, heard: @escaping @MainActor (String) -> Void) -> Task<Void, Never>? {
         guard generation == nil else { return nil }
         let prepare: Prepare
         let recognize: Decode
@@ -107,7 +115,7 @@ final class Dictation {
         Self.keepAwake(true)
         let job = Task { [weak self] in
             guard let self else { return }
-            await run(id: id, language: language, prepare: prepare, decode: recognize, heard: heard)
+            await run(id: id, language: language, opensFirst: opensFirst, prepare: prepare, decode: recognize, heard: heard)
         }
         self.job = job
         return job
@@ -119,6 +127,8 @@ final class Dictation {
         let id = UUID()
         generation = id
         error = nil
+        failure = nil
+        lastPartial = ""
         return id
     }
 
@@ -148,27 +158,24 @@ final class Dictation {
         return job
     }
 
-    private func run(id: UUID, language: String?, prepare: Prepare, decode: @escaping Decode, heard: @MainActor (String) -> Void) async {
+    private func run(id: UUID, language: String?, opensFirst: Bool, prepare: Prepare, decode: @escaping Decode,
+                     heard: @MainActor (String) -> Void) async {
         defer { if generation == id { reset() } }
         guard generation == id else { return }
         guard await authorize() == .granted else {
-            if generation == id { error = "Allow microphone access for herder in Settings." }
+            if generation == id { fail(.access, "Allow microphone access for herder in Settings.") }
             return
         }
         guard generation == id else { return }
 
         do {
+            let (stream, audio) = Samples.makeStream()
+            if opensFirst { try open(audio) }
             preparingModel = true
             try await prepare()
             guard generation == id else { return }
             preparingModel = false
-
-            let (stream, audio) = Samples.makeStream()
-            let close = try capture(audio)
-            stopCapture = {
-                close()
-                audio.finish()
-            }
+            if !opensFirst { try open(audio) }
 
             waveform = Array(repeating: 0, count: Self.waveformBars)
             var current: [Float] = []
@@ -219,7 +226,7 @@ final class Dictation {
             guard generation == id else { return }
             if current.count >= Self.sampleRate / 4, Self.hasSpeech(current) { segments.append(current) }
             guard !segments.isEmpty else {
-                error = "No speech heard. Try a slightly longer phrase."
+                fail(.silence, "No speech heard. Try a slightly longer phrase.")
                 return
             }
             await segmentJob?.value
@@ -247,15 +254,29 @@ final class Dictation {
             }
             if let failure {
                 let action = words.isEmpty ? "Speech recognition failed" : "Part of the dictation could not be transcribed"
-                error = "\(action): \(describe(failure))"
+                fail(.recognition, "\(action): \(describe(failure))")
             } else if words.isEmpty {
-                error = "No speech heard."
+                fail(.silence, "No speech heard.")
             }
         } catch {
             guard generation == id else { return }
             // The microphone's errors are already plain sentences (`record`).
-            self.error = preparingModel ? "Speech recognition unavailable: \(describe(error))" : describe(error)
+            fail(preparingModel ? .recognition : .microphone,
+                 preparingModel ? "Speech recognition unavailable: \(describe(error))" : describe(error))
         }
+    }
+
+    private func open(_ audio: Samples.Continuation) throws {
+        let close = try capture(audio)
+        stopCapture = {
+            close()
+            audio.finish()
+        }
+    }
+
+    private func fail(_ failure: Failure, _ error: String) {
+        self.failure = failure
+        self.error = error
     }
 
     private static func hasSpeech(_ samples: [Float]) -> Bool {
@@ -351,6 +372,7 @@ final class Dictation {
         previewJob?.cancel()
         previewJob = nil
         waveform = []
+        lastPartial = partial
         partial = ""
         stopCapture?()
         stopCapture = nil

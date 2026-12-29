@@ -534,8 +534,21 @@ public final class Fleet {
         try? client.showSessions(hostId: hostId, sessionIds: shown)
     }
 
+    @ObservationIgnored private var keepsFollowing = false
+
+    /// Follows the client's changes for as long as the app runs, with or without a window.
+    func keepFollowing() {
+        guard !keepsFollowing else { return }
+        keepsFollowing = true
+        Task { await followChanges() }
+    }
+
     /// Follows the client's changes until it stops; runs for as long as the fleet is shown.
     public func follow() async {
+        if !keepsFollowing { await followChanges() }
+    }
+
+    private func followChanges() async {
         await joinFakeFleet()
         #if os(macOS)
         _ = Self.scrollMonitor
@@ -813,7 +826,7 @@ public final class Fleet {
 
     /// Sends `command` about `key`'s session to the host that runs it, throwing what refused
     /// it. Out of reach, it waits for the host, however long that takes.
-    private func deliver(_ command: CommandBody, about key: SessionKey) async throws {
+    func deliver(_ command: CommandBody, about key: SessionKey) async throws {
         let hostId = origin(of: key).hostId
         // In a span of the app's while it shares diagnostics, which the client core's and the
         // machine's join.
