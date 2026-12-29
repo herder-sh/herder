@@ -752,9 +752,9 @@ async fn logins_parked_through_the_bridge_leave_the_hosts_link_room() {
     let page = Page::at(WEB_APP, fleet.bridge).await;
     let url = page.url(&fleet.hub_fingerprint);
     // Every connection the door took so far is the host link's. The hub lists the host online
-    // while the link's first check is connected, before the link opens its own sockets; once
-    // the door carries two, its control socket is among them, as the check hangs up before
-    // the link starts.
+    // while the link's first check is connected, before the link opens its own sockets. Those
+    // come in order, the check, then control, then backup, which waits for control's hello:
+    // once the door carries two, its control socket is among them.
     let deadline = tokio::time::Instant::now() + TIMEOUT;
     while fleet.hub_at.open() < 2 {
         assert!(
