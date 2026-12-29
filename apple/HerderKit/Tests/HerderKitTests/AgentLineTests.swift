@@ -141,6 +141,8 @@ import AppKit
         let one = LedgerSession(sessionId: "1", hostId: "a"), elsewhere = LedgerSession(sessionId: "1", hostId: "b")
         let two = LedgerSession(sessionId: "2", hostId: "a"), three = LedgerSession(sessionId: "3", hostId: "a")
         #expect(AgentLine.followed([]) == 0)
+        // Finished work that a checker still checks is not done.
+        #expect(AgentLine.followed([entry("c", .checking, [three])]) == 1)
         #expect(AgentLine.followed([entry("w", .active, [one, two]), entry("x", .blocked, [one]), entry("y", .open, [elsewhere]),
                                     entry("z", .done, [three]), entry("v", .dropped, [three]), entry("u", .open, [])]) == 3)
     }

@@ -104,7 +104,7 @@ struct AgentLine: Equatable {
 
     /// The sessions on `ledger`'s unfinished tasks, each once.
     static func followed(_ ledger: [LedgerEntry]) -> Int {
-        let unfinished = ledger.filter { [.open, .active, .blocked].contains($0.spec.status) }
+        let unfinished = ledger.filter { [.open, .active, .checking, .blocked].contains($0.spec.status) }
         return Set(unfinished.flatMap { $0.spec.sessions.map { SessionKey(hostId: $0.hostId, sessionId: $0.sessionId) } }).count
     }
 }
