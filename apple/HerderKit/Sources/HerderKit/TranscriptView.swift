@@ -9,10 +9,17 @@ extension EnvironmentValues {
     /// The heights artifact cards' pages measured, kept by the transcript's view: a card drawn
     /// again has its height at once, not a placeholder's that grows as it lands.
     @Entry var pageHeights: PageHeights?
+    /// What a row asks of the transcript's view.
+    @Entry var transcriptActions: TranscriptActions?
+}
+
+/// What a row asks of the transcript's view. One object for as long as the view is there, not
+/// closures in the environment: new ones on each update had every text view laid out update.
+@MainActor final class TranscriptActions {
     /// Scrolls the transcript to put a block's anchor point at the same point of the view.
-    @Entry var transcriptScroll: @MainActor (String, UnitPoint) -> Void = { _, _ in }
+    var scroll: (String, UnitPoint) -> Void = { _, _ in }
     /// Opens the session's inspector on its agents, with the child's reports open.
-    @Entry var showAgents: @MainActor (SessionId) -> Void = { _ in }
+    var showAgents: (SessionId) -> Void = { _ in }
 }
 
 /// The heights artifact cards' pages measured, by attachment. A plain box, not observed: a
@@ -60,12 +67,16 @@ struct PagePicture {
 }
 
 /// One block of a transcript: prose in focus, tool calls as quiet one-line rows.
-struct TranscriptBlockView: View {
+struct TranscriptBlockView: View, Equatable {
     let block: TranscriptBlock
     let fleet: Fleet
     let key: SessionKey
     /// Opens a child session; `nil` pushes it.
     let open: ((SessionKey) -> Void)?
+    /// Drawn again only for a block that changed: a turn that streams updates the transcript many
+    /// times a second. What else a row shows it observes, or has from the environment.
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.block == b.block && a.key == b.key }
+
     @Environment(\.prLinks) private var prLinks
     @Environment(\.findHighlight) private var find
     private var hostId: HostId { key.hostId }
@@ -177,7 +188,7 @@ private struct TurnWorkView: View {
     let key: SessionKey
     let open: ((SessionKey) -> Void)?
     @Environment(\.transcriptExpanded) private var expanded
-    @Environment(\.transcriptScroll) private var scroll
+    @Environment(\.transcriptActions) private var actions
     /// Where the bottom line sits in the transcript's view, read only when it is clicked; a
     /// plain box, so scrolling does not redraw the turn.
     @State private var bottom = FoldSpot()
@@ -208,7 +219,7 @@ private struct TurnWorkView: View {
     private var hide: some View {
         Button {
             expanded.wrappedValue.remove(work.id)
-            scroll(work.id, bottom.anchor)
+            actions?.scroll(work.id, bottom.anchor)
         } label: {
             HStack(spacing: Space.p4) {
                 Text("Hide work")

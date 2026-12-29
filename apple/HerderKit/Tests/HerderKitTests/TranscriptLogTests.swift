@@ -106,6 +106,30 @@ struct TranscriptLogTests {
         #expect(state(offset: 4300, content: 4950).follow(from: atEnd, follows: true, readerScrolled: true) == .init(follows: false, move: .none))
     }
 
+    /// On a busy iPhone a jump to the end landed after the next block had come: back up at the
+    /// end before that block, with nothing resizing. Taken as a tap on the status bar, it let go
+    /// of the end while the reader touched nothing, and the arrow they had just pressed came back.
+    @Test func aJumpThatLandsOnTheLastEndIsNotATapOnTheStatusBar() {
+        let atEnd = state(offset: 20302, content: 20473, height: 171)
+        let late = state(offset: 20006, content: 20473, height: 171)
+        #expect(!late.scrollsToTop(from: atEnd, ends: [19118, 20006, 20302]))
+        #expect(state(offset: 20250, content: 20473, height: 171).scrollsToTop(from: atEnd, ends: [19118, 20006, 20302]))
+        #expect(!state(offset: 20250, content: 20769, height: 171).scrollsToTop(from: atEnd, ends: [20302]))
+    }
+
+    /// Kept for good, an end from minutes ago took a tap on the status bar for a late jump.
+    @Test func onlyTheEndsOfTheLastSecondsAreKept() {
+        let start = ContinuousClock.now
+        var ends = TranscriptEnds()
+        ends.add(20006, at: start)
+        // The view rested there for a minute, until a block came.
+        ends.add(20302, at: start + .seconds(60))
+        #expect(ends.recent(at: start + .seconds(62)) == [20006, 20302])
+        ends.add(20598, at: start + .seconds(64))
+        #expect(ends.recent(at: start + .seconds(66)) == [20302, 20598])
+        #expect(ends.recent(at: start + .seconds(70)).isEmpty)
+    }
+
     /// A send or the arrow takes the reader to the end, and the jump lands short: on the
     /// stack's guess of its height, or before the block just sent is laid out. It moved the
     /// view down, or not at all, so it is not the reader leaving: on to the end, still

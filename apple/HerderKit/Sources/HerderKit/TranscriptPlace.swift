@@ -7,9 +7,6 @@ import Foundation
 /// what they read, or took them to the start of what came in. Plain, not observed: rows that
 /// report their frames redraw nothing.
 @MainActor final class TranscriptPlace {
-    /// The coordinate space of the transcript's content, which the rows' frames are in.
-    static let space = "transcript-content"
-
     /// Each laid-out row's frame in the content, by block id.
     private(set) var frames: [String: CGRect] = [:]
     /// The rows in view when the reader last was where they meant to be, by the tops of those
@@ -20,10 +17,10 @@ import Foundation
     /// Checks the reader's place: the rows moved.
     var rowsMoved: (@MainActor () -> Void)?
 
-    /// A row was laid out at `frame`, or left the layout.
-    func laid(_ id: String, _ frame: CGRect?) {
-        guard frames[id] != frame else { return }
-        frames[id] = frame
+    /// The rows were laid out, at `rows`.
+    func laid(_ rows: [String: CGRect]) {
+        guard frames != rows else { return }
+        frames = rows
         rowsMoved?()
     }
 
@@ -35,6 +32,9 @@ import Foundation
             .map { (id: $0.key, top: $0.value.minY) }
         held = rows.isEmpty ? nil : Held(rows: rows, viewTop: visible.minY)
     }
+
+    /// The last row in view when the place was held.
+    var lastRead: String? { held?.rows.last?.id }
 
     private struct Held {
         let rows: [(id: String, top: CGFloat)]
@@ -52,10 +52,11 @@ import Foundation
     /// Forgets the reader's place, for a jump of the app's own: the place is where it lands.
     func letGo() { held = nil }
 
-    /// Forgets every row, for another session.
+    /// Forgets the reader's place, for another session. Not the rows: the layout tells all of
+    /// them at once, and can have told the other session's before this.
     func reset() {
-        frames = [:]
         held = nil
+        cameAbove = false
     }
 
     enum Place: Equatable {
