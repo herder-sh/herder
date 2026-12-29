@@ -490,8 +490,11 @@ import AppKit
         let panel = AgentPanel(fleet: try Self.fleet("ready"), access: Self.access(open: true), drafts: drafts)
         let host = NSHostingView(rootView: panel.frame(width: AgentPanel.size.width, height: AgentPanel.size.height))
         host.frame = NSRect(origin: .zero, size: AgentPanel.size)
-        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.contentView = host
+        // The page goes on at the chat's right.
+        let page = NSView(frame: NSRect(x: 0, y: 0, width: AgentPanel.size.width + 200, height: AgentPanel.size.height))
+        page.addSubview(host)
+        let window = NSWindow(contentRect: page.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = page
         func find(_ view: NSView) -> ImageCatcher.Catcher? {
             if let catcher = view as? ImageCatcher.Catcher { return catcher }
             for child in view.subviews { if let catcher = find(child) { return catcher } }
@@ -519,8 +522,10 @@ import AppKit
         #expect(!catcher.pastes(with: text))
         text.isEditable = false
         #expect(catcher.pastes(with: text))
-        let beside = NSView(frame: NSRect(x: 2000, y: 20, width: 100, height: 40))
-        host.addSubview(beside)
+        let beside = NSView(frame: NSRect(x: AgentPanel.size.width + 50, y: 20, width: 100, height: 40))
+        page.addSubview(beside)
+        #expect(!catcher.pastes(with: beside))
+        beside.isHidden = true
         #expect(!catcher.pastes(with: beside))
     }
 

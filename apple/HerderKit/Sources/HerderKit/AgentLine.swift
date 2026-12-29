@@ -275,7 +275,9 @@ struct ImageCatcher: NSViewRepresentable {
         func pastes(with responder: NSResponder?) -> Bool {
             guard let view = responder as? NSView else { return responder == nil || responder === window }
             if (view as? NSText)?.isEditable == true { return false }
-            return bounds.contains(convert(view.convert(NSPoint(x: view.visibleRect.midX, y: view.visibleRect.midY), to: nil), from: nil))
+            let shown = view.visibleRect
+            guard !shown.isEmpty else { return false }
+            return bounds.contains(convert(view.convert(NSPoint(x: shown.midX, y: shown.midY), to: nil), from: nil))
         }
 
         func take(_ board: NSPasteboard) -> Bool { intake.paste?(board) ?? false }
