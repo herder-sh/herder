@@ -985,15 +985,15 @@ private struct FollowsEnd: ViewModifier {
         let blocks = latest.blocks
         let screen = state.container.height
         let range = window.range(in: blocks)
-        if range.lowerBound > 0, state.offsetY < (readerMoves ? 0.25 : 5) * screen {
+        if range.lowerBound > 0, state.offsetY < (readerMoves ? Self.aheadInMotion : 5) * screen {
             latest.extended = state
             growsAbove = true
-            window.extendUp(in: blocks)
-            // Once they are laid out, in this turn of the run loop.
-            onMainRunLoop(after: 0.1) {
-                growsAbove = false
-                checkPlaceSoon()
+            let first = blocks[range.lowerBound].id
+            place.pushed = place.frames[first].map {
+                PushedRow(id: first, top: $0.minY, height: state.contentHeight, offset: state.offsetY)
             }
+            window.extendUp(in: blocks)
+            endGrowth()
         } else if !readerMoves, range.count > TranscriptWindow.most, state.endOffset - state.offsetY > 10 * screen,
                   let read = place.lastRead {
             latest.extended = state
@@ -1002,6 +1002,48 @@ private struct FollowsEnd: ViewModifier {
             latest.extended = state
             window.extendDown(in: blocks)
         }
+    }
+
+    /// How many screens from the first row laid out more come in above while the view moves. On
+    /// the Mac before a flick can get there, where it would stop short.
+    #if os(macOS)
+    private static let aheadInMotion: CGFloat = 1
+    #else
+    private static let aheadInMotion: CGFloat = 0.25
+    #endif
+
+    /// Lets go of the end once the rows coming in above are laid out and the view has moved with
+    /// them. Not after a set time: a page of tall rows took the Mac longer.
+    private func endGrowth(tries: Int = 20) {
+        onMainRunLoop(after: 0.1) {
+            // Another session's view may have taken this one's place, and `place` with it.
+            guard latest.shown else { return growsAbove = false }
+            let landed = place.pushed?.landed ?? true
+            let moves = keepPushedRow()
+            // A row no longer laid out, in a turn that folded, never lands.
+            let gone = place.pushed.map { place.frames[$0.id] == nil } ?? true
+            guard landed && !moves || gone || tries == 0 else { return endGrowth(tries: tries - 1) }
+            growsAbove = false
+            place.pushed = nil
+            checkPlaceSoon()
+        }
+    }
+
+    /// Under the reader's hand on the Mac, moves the view with the row that was the first as
+    /// others come in above it; whether it had to. A flick that had reached that row stayed at
+    /// the top as they came, so more did, and it went on to the session's start. Standing still,
+    /// `checkPlace` keeps the place; on the iPhone the scroll view does, and setting it would end
+    /// a flick.
+    @discardableResult private func keepPushedRow() -> Bool {
+        guard let state = latest.state, let top = place.pushed.flatMap({ place.frames[$0.id]?.minY }),
+              let offset = place.pushed?.offsetToKeep(top: top, height: state.contentHeight, offset: state.offsetY) else { return false }
+        #if os(macOS)
+        guard !follows, scrolling || moving.now || handJustMoved || wheeled else { return false }
+        scroll(toOffset: offset)
+        return true
+        #else
+        return false
+        #endif
     }
 
     private func scrollPhaseChanged(_ phase: ScrollPhase, state: TranscriptScrollState?) {
@@ -1064,6 +1106,7 @@ private struct FollowsEnd: ViewModifier {
                 latest.state = state
                 // A clamp has moved the view: let go of its offset.
                 if position.y != nil { position = ScrollPosition() }
+                keepPushedRow()
                 checkPlaceSoon()
                 guard !scrolling else { return }
                 #if os(macOS)
