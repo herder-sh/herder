@@ -259,7 +259,8 @@ fn HubCard(ctx: Ctx, entry: HubEntry, links: HubLinks) -> impl IntoView {
     }
 }
 
-/// A machine that runs sessions: how it stands, and how many sessions run there.
+/// A machine that runs sessions: how it stands; then its workload, its CPU, memory and the
+/// agents running there, and what overloads it.
 #[component]
 fn MachineLine(row: MachineRow, open: Callback<HostId>) -> impl IntoView {
     let host_id = row.host_id.clone();
@@ -267,9 +268,17 @@ fn MachineLine(row: MachineRow, open: Callback<HostId>) -> impl IntoView {
     if row.member {
         line.push("Member".to_owned());
     }
-    if row.running > 0 {
-        line.push(format!("{} running", row.running));
-    }
+    let workload = row.workload.clone().map(
+        |workload| view! { <span class="task-line secondary-text workload">{workload}</span> },
+    );
+    let warning = row.warning.clone().map(|warning| {
+        view! {
+            <span class="task-line workload-warning">
+                <span class="glyph warning" aria-hidden="true"></span>
+                {warning}
+            </span>
+        }
+    });
     view! {
         <li class="session machine-line" data-host=row.host_id.to_string()>
             <button class="task-row" on:click=move |_| open.run(host_id.clone())>
@@ -277,6 +286,8 @@ fn MachineLine(row: MachineRow, open: Callback<HostId>) -> impl IntoView {
                 <span class="task-text">
                     <span class="session-title">{row.name.clone()}</span>
                     <span class="task-line secondary-text">{line.join(" · ")}</span>
+                    {workload}
+                    {warning}
                 </span>
                 <span class="chevron" aria-hidden="true">"›"</span>
             </button>

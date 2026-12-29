@@ -68,6 +68,11 @@ pub struct MachineRow {
     pub online: bool,
     pub member: bool,
     pub running: usize,
+    /// "CPU 34% · 12.1 / 32 GB · 3 agents": its figures while its hub sees it online, and
+    /// the agents running on it; `None` when it has neither.
+    pub workload: Option<String>,
+    /// What overloads it, while its hub sees it online: "High load · Low memory".
+    pub warning: Option<String>,
 }
 
 impl Structure {
@@ -81,24 +86,36 @@ impl Structure {
         let mut rows: Vec<MachineRow> = machines
             .iter()
             .filter(|m| !is_hub(m))
-            .map(|machine| MachineRow {
-                host_id: machine.host_id.clone(),
-                name: machine.name.clone(),
-                reach: match &machine.connection {
-                    ConnectionState::Connected => "Connected".to_owned(),
-                    ConnectionState::Connecting => "Connecting…".to_owned(),
-                    ConnectionState::Disconnected { .. } if heard.contains(&&machine.host_id) => {
-                        "On another network".to_owned()
-                    }
-                    ConnectionState::Disconnected { .. } => "Offline".to_owned(),
-                },
-                online: machine.connection == ConnectionState::Connected,
-                member: machine.role == Some(Role::Member),
-                running: machine
+            .map(|machine| {
+                let running = machine
                     .sessions
                     .iter()
                     .filter(|head| head.status == SessionStatus::Running)
-                    .count(),
+                    .count();
+                // Figures of a machine its hub sees offline would be stale: its page has them,
+                // labelled as last known.
+                let stats = crate::workload::heard(machines, &machine.host_id)
+                    .filter(|heard| heard.online)
+                    .and_then(|heard| heard.stats);
+                MachineRow {
+                    host_id: machine.host_id.clone(),
+                    name: machine.name.clone(),
+                    reach: match &machine.connection {
+                        ConnectionState::Connected => "Connected".to_owned(),
+                        ConnectionState::Connecting => "Connecting…".to_owned(),
+                        ConnectionState::Disconnected { .. }
+                            if heard.contains(&&machine.host_id) =>
+                        {
+                            "On another network".to_owned()
+                        }
+                        ConnectionState::Disconnected { .. } => "Offline".to_owned(),
+                    },
+                    online: machine.connection == ConnectionState::Connected,
+                    member: machine.role == Some(Role::Member),
+                    running,
+                    workload: crate::workload::row_line(stats.as_ref(), running),
+                    warning: stats.as_ref().and_then(crate::workload::warnings),
+                }
             })
             .collect();
         rows.sort_by_key(|row| row.name.to_lowercase());

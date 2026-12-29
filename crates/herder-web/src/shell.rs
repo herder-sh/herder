@@ -295,7 +295,7 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
         Page::Fleet => view! { <FleetPage places=places only=None open=open_session people=open /> }.into_any(),
         Page::Machine(host) => view! {
             <FleetPage places=places only=Some(host.clone()) open=open_session people=open />
-            <MachinePage ctx=ctx.clone() host_id=host.clone() />
+            <MachinePage ctx=ctx.clone() host_id=host.clone() open=open_session />
             <ProjectList ctx=ctx.clone() host_id=host open=Callback::new(move |id| page.set(Page::ProjectSettings(id))) />
         }
         .into_any(),
