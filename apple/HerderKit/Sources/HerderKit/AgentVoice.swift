@@ -360,7 +360,8 @@ final class AgentVoice {
 
     private func deliver(_ said: Said) {
         underway.append(said)
-        if unseen.contains(.offScreen) { draftUnderway() }
+        // The control works with herder off the screen.
+        if outside || unseen.contains(.offScreen) { draftUnderway() }
         let withKey = withKey
         delivering[said.id] = Task { [weak self] in
             guard let self else { return }
