@@ -335,6 +335,20 @@ extension DictationTests {
             #expect(test.kept == nil)
         }
 
+        /// Kept words are the agent's draft alone: never one of the new sessions listed as unsent,
+        /// neither now nor once herder starts anew.
+        @Test func keptWordsAreNoNewSessionsDraft() async throws {
+            let test = Control("Merge it.", fleet: try AgentSample.fleet(), sends: false)
+            try await test.control.press()
+            try await test.control.press()
+            #expect(await test.ends()?.title == "Kept in the chat. Nothing was sent.")
+            #expect(test.kept == "Merge it.")
+            #expect(test.drafts.unsent.isEmpty && test.drafts.sent.isEmpty)
+            let anew = PromptDrafts(directory: test.drafts.directory)
+            #expect(anew.load(PromptDrafts.agentKey)?.text == "Merge it.")
+            #expect(anew.unsent.isEmpty && anew.sent.isEmpty)
+        }
+
         /// Pressed too late to take it back, it records nothing: the end of an empty recording would
         /// say that nothing was sent.
         @Test func aLatePressDoesNotHideTheMessage() async throws {
