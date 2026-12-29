@@ -61,7 +61,8 @@ jobs:
             runner: ubuntu-24.04-arm
           - target: aarch64-apple-darwin
             runner: macos-latest
-    runs-on: ${{ matrix.runner }}
+    # MAC_RUNNER, as for the macOS app below, for the Apple silicon build.
+    runs-on: ${{ matrix.runner == 'macos-latest' && vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || matrix.runner }}
     permissions:
       contents: read
       # For actions/attest: its signing certificate, and storing the attestation.
@@ -139,7 +140,9 @@ jobs:
     name: build macOS app
     # The app bundles the Apple silicon herder binary, as its daemon.
     needs: build
-    runs-on: macos-latest
+    # MAC_RUNNER (as in apple.yml) sends it to the self-hosted Mac when hosted ones are short;
+    # never for a pull request from a fork, which runs its own copy of this file.
+    runs-on: ${{ vars.MAC_RUNNER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && fromJSON(vars.MAC_RUNNER) || 'macos-latest' }}
     permissions:
       contents: read
       # For actions/attest: its signing certificate, and storing the attestation.
