@@ -33,6 +33,9 @@ struct TranscriptText: View {
     @State private var selection: PassageComment?
     @State private var selectionRect = CGRect.zero
     @State private var commenting = false
+    /// Some of it is selected: kept as it is however far it goes from the view.
+    @State private var selecting = false
+    @Environment(\.nearView) private var nearView
     #endif
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var scale
@@ -45,7 +48,7 @@ struct TranscriptText: View {
         let anchor = segment + "/" + (monospaced ? "code" : "text")
         let marked = highlighted(text, anchor: anchor)
         #if os(iOS)
-        let selectable = SelectableTextView(text: marked, lineLimit: lineLimit, comment: message != nil && comments != nil ? { range, rect in
+        let selectable = SelectableTextView(text: marked, lineLimit: lineLimit, selecting: { selecting = $0 }, comment: message != nil && comments != nil ? { range, rect in
             guard let message, range.length > 0, NSMaxRange(range) <= text.length else { return }
             let quote = text.passageQuote(range)
             guard !quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -54,19 +57,25 @@ struct TranscriptText: View {
             selectionRect = rect
             commenting = true
         } : nil)
-        // Built once there is a passage to comment on: one on every text of the transcript slowed
-        // its scrolling.
-        selectable.background {
-            if let selection {
-                Color.clear.popover(isPresented: $commenting, attachmentAnchor: .rect(.rect(selectionRect))) {
-                    PassageCommentField(quote: selection.preview) { value in
-                        var item = selection
-                        item.comment = value
-                        comments?.items.append(item)
-                        commenting = false
-                    } cancel: { commenting = false }
-                    .presentationCompactAdaptation(.popover)
+        Group {
+            if nearView || selecting || commenting {
+                // Built once there is a passage to comment on: one on every text of the transcript
+                // slowed its scrolling.
+                selectable.background {
+                    if let selection {
+                        Color.clear.popover(isPresented: $commenting, attachmentAnchor: .rect(.rect(selectionRect))) {
+                            PassageCommentField(quote: selection.preview) { value in
+                                var item = selection
+                                item.comment = value
+                                comments?.items.append(item)
+                                commenting = false
+                            } cancel: { commenting = false }
+                            .presentationCompactAdaptation(.popover)
+                        }
+                    }
                 }
+            } else {
+                FarText(text: marked, lineLimit: lineLimit)
             }
         }
             .alignmentGuide(.firstTextBaseline) { _ in font?.ascender ?? 0 }
@@ -366,7 +375,7 @@ private extension Font.TextStyle {
 }
 
 /// The size of `text` laid out in `proposal`'s width, in at most `lineLimit` lines.
-@MainActor private func fit(_ text: NSAttributedString, in proposal: ProposedViewSize, lineLimit: Int?) -> CGSize {
+func fit(_ text: NSAttributedString, in proposal: ProposedViewSize, lineLimit: Int?) -> CGSize {
     let width = proposal.width.map { $0.isFinite ? $0 : .greatestFiniteMagnitude } ?? .greatestFiniteMagnitude
     let fit = text.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
                                 options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
@@ -385,6 +394,8 @@ private extension Font.TextStyle {
 private struct SelectableTextView: UIViewRepresentable {
     let text: NSAttributedString
     let lineLimit: Int?
+    /// Told as a selection begins and ends.
+    let selecting: (Bool) -> Void
     var comment: ((NSRange, CGRect) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -412,6 +423,7 @@ private struct SelectableTextView: UIViewRepresentable {
         context.coordinator.openURL = context.environment.openURL
         context.coordinator.message = context.environment.messageText
         context.coordinator.comment = comment
+        context.coordinator.selecting = selecting
         // Setting the same text again would drop a selection, as a streaming message redraws.
         if context.coordinator.text != text {
             context.coordinator.text = text
@@ -429,6 +441,15 @@ private struct SelectableTextView: UIViewRepresentable {
         var message: String?
         var comment: ((NSRange, CGRect) -> Void)?
         var openURL: OpenURLAction?
+        var selecting: ((Bool) -> Void)?
+        private var selects = false
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            guard selects != (textView.selectedRange.length > 0) else { return }
+            selects.toggle()
+            // Not in the middle of an update of the view, which setting its text is.
+            Task { @MainActor in selecting?(selects) }
+        }
 
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange,
                       suggestedActions: [UIMenuElement]) -> UIMenu? {

@@ -71,6 +71,8 @@ private struct SessionPane: View {
     @State private var followsEnd = true
     /// Where the reader is up the transcript, by the rows they read; see `TranscriptPlace`.
     @State private var place = TranscriptPlace()
+    /// The rows whose texts can be selected from; see `NearRows`.
+    @State private var near = NearRows()
     /// The blocks laid out; see `TranscriptWindow`.
     @State private var window = TranscriptWindow()
     @State private var find = TranscriptFind()
@@ -148,6 +150,8 @@ private struct SessionPane: View {
                         TranscriptBlockView(block: block, fleet: fleet, key: key, open: open)
                             .equatable()
                             .environment(\.findHighlight, find.highlight(block.id))
+                            // The last ones, and one that comes at the end, are in view at once.
+                            .near(near.row(block.id, near: blocks.suffix(8).contains { $0.id == block.id }))
                             .layoutValue(key: TranscriptColumn.Row.self, value: block.id)
                     }
                     // A turn waiting for its usage limit to reset says so in its failure's card.
@@ -170,7 +174,7 @@ private struct SessionPane: View {
             .scrollDismissesKeyboard(.interactively)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { transcriptWidth = $0 }
             .accessibilityIdentifier("transcript")
-            .modifier(FollowsEnd(key: opened, blocks: blocks, top: top, place: place, proxy: proxy, follows: $followsEnd,
+            .modifier(FollowsEnd(key: opened, blocks: blocks, top: top, place: place, near: near, proxy: proxy, follows: $followsEnd,
                                  window: $window))
             .onChange(of: blocks.count, initial: true) {
                 actions.scroll = { id, anchor in jump(to: id, anchor: anchor, blocks, proxy) }
@@ -713,6 +717,7 @@ private struct FollowsEnd: ViewModifier {
     let blocks: [TranscriptBlock]
     let top: TranscriptTop
     let place: TranscriptPlace
+    let near: NearRows
     let proxy: ScrollViewProxy
     @Binding var follows: Bool
     @Binding var window: TranscriptWindow
@@ -885,6 +890,7 @@ private struct FollowsEnd: ViewModifier {
     /// under it; else takes where they are as their place.
     private func checkPlace() {
         guard let state = latest.state else { return }
+        near.moved(place.frames, visible: state.visible)
         let readerMoves = scrolling || moving.now || handJustMoved || wheeled
         guard !follows, !readerMoves || place.cameAbove else {
             place.hold(state.visible)
