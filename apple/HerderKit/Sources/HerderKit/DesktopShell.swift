@@ -40,6 +40,8 @@ struct DesktopShell: View {
             panes
                 .environment(\.underAgentPanel, showsAgentChat)
                 .overlay { agentChat }
+                // Closed while it is dragged, it opens again where it was kept.
+                .onChange(of: showsAgentChat) { agentMoved = .zero }
             if agent != nil {
                 AgentLineBar(fleet: fleet, toggle: { perform(.agentChat) }, open: {
                     if agent?.open == false { perform(.agentChat) }

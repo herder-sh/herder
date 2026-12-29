@@ -436,16 +436,16 @@ extension DictationTests {
             #expect(talk.pictures == [[image]])
 
             // herder quits meanwhile: the words are written down by then, and kept.
+            let never = NSItemProvider()
+            never.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { @Sendable _ in nil }
             let quits = Talk("And this one.", fleet: try AgentSample.fleet())
-            await quits.hold { quits.voice.add([provider]) }
+            await quits.hold { quits.voice.add([never]) }
             #expect(await eventually { quits.voice.words == "And this one." })
             quits.voice.keepAll()
             #expect(quits.kept == "And this one.")
             quits.voice.cancel()
 
             // One that never comes does not hold them for ever.
-            let never = NSItemProvider()
-            never.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { @Sendable _ in nil }
             let waits = Talk("Never mind it.", fleet: try AgentSample.fleet())
             await waits.hold { waits.voice.add([never]) }
             #expect(await waits.rests(.problem(.notSent)))

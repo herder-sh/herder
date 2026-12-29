@@ -295,9 +295,9 @@ import AppKit
         #expect(moved == AgentPlace(right: 300, bottom: 50))
         // No further than the window's edges.
         #expect(moved.shown(in: window, moved: CGSize(width: 900, height: 900)) == AgentPlace())
-        #expect(moved.shown(in: window, moved: CGSize(width: -2000, height: -2000)) == AgentPlace(right: 860, bottom: 120))
+        #expect(moved.shown(in: window, moved: CGSize(width: -2000, height: -2000)) == AgentPlace(right: 860, bottom: 92))
         let small = CGSize(width: 500, height: 400)
-        #expect(AgentPlace.size(in: small) == CGSize(width: 356, height: 376))
+        #expect(AgentPlace.size(in: small) == CGSize(width: 356, height: 348))
         #expect(moved.shown(in: small) == AgentPlace(right: 120, bottom: 0))
         #expect(moved.shown(in: window) == moved)
     }

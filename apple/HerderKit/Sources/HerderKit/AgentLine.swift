@@ -354,7 +354,7 @@ struct AgentPanel: View {
     @State private var page: String?
 
     /// The size over a window; a smaller window makes it smaller.
-    static let size = CGSize(width: 356, height: 580)
+    nonisolated static let size = CGSize(width: 356, height: 580)
 
     var body: some View {
         let agent = fleet.lists.agent
@@ -443,17 +443,24 @@ struct AgentPlace: Equatable {
     var bottom = 0.0
 
     static let rightKey = "agentChatRight", bottomKey = "agentChatBottom"
+    /// Kept free above it: on the Mac the title bar, which the page runs under and where a drag of
+    /// the chat's header would move the window.
+    #if os(macOS)
+    static let top: CGFloat = 40
+    #else
+    static let top = Space.p12
+    #endif
 
     static func size(in window: CGSize) -> CGSize {
         CGSize(width: max(0, min(AgentPanel.size.width, window.width - 2 * Space.p12)),
-               height: max(0, min(AgentPanel.size.height, window.height - 2 * Space.p12)))
+               height: max(0, min(AgentPanel.size.height, window.height - Space.p12 - Self.top)))
     }
 
     /// This place, `moved` so far, as a window of this size has it.
     func shown(in window: CGSize, moved: CGSize = .zero) -> AgentPlace {
         let size = Self.size(in: window)
         return AgentPlace(right: min(max(right - moved.width, 0), max(0, window.width - size.width - 2 * Space.p12)),
-                          bottom: min(max(bottom - moved.height, 0), max(0, window.height - size.height - 2 * Space.p12)))
+                          bottom: min(max(bottom - moved.height, 0), max(0, window.height - size.height - Space.p12 - Self.top)))
     }
 }
 
