@@ -1203,6 +1203,7 @@ fn DesktopBoard(
 
 /// A card: its title, the ask of a Needs-you card, project · area, what runs, and a foot with
 /// its checks, PR and tracker. `lane` drops what the lane already says.
+// screen: task-card
 #[component]
 fn TaskCard(
     card: Card,
@@ -1480,6 +1481,7 @@ fn PhoneBoard(
 }
 
 /// A task opened: beside the board on a wide window, a page of its own on a phone.
+// screen: task-page
 #[component]
 fn TaskPanel(
     tasks: TasksData,
@@ -1649,6 +1651,32 @@ fn TaskPanel(
         }
     });
     let linked = linked_rows(&tasks, &card, entry.as_ref(), item.as_ref(), open_session);
+    let timeline = entry.as_ref().map(|entry| {
+        let today = today();
+        let rows = tasks::timeline(entry)
+            .into_iter()
+            .map(|(at, what)| {
+                let zoned = at.to_zoned_datetime(jiff::tz::TimeZone::system());
+                let when = if at >= today {
+                    zoned.strftime("%H:%M").to_string()
+                } else {
+                    zoned.strftime("%b %-d, %H:%M").to_string()
+                };
+                view! {
+                    <li class="timeline-row">
+                        <span class="timeline-when">{when}</span>
+                        <span>{what}</span>
+                    </li>
+                }
+            })
+            .collect_view();
+        view! {
+            <section class="panel-section" data-section="timeline">
+                <h3>"Timeline"</h3>
+                <ul class="group">{rows}</ul>
+            </section>
+        }
+    });
     let projects = tasks.projects;
     let start = card.start.then(|| {
         view! { <StartButton card=card.clone() act=act small=false projects=projects /> }
@@ -1718,6 +1746,7 @@ fn TaskPanel(
             {spec}
             {answer}
             {linked}
+            {timeline}
         </aside>
     }
 }
@@ -1749,12 +1778,34 @@ fn area_picker(tasks: &TasksData, card: &Card, entry: Option<LedgerEntry>) -> Op
     let tasks = tasks.clone();
     let choose = move |ev: leptos::ev::Event| {
         let value = event_target_value(&ev);
-        let mut spec = entry.spec.clone();
-        spec.area = (!value.is_empty()).then(|| AreaId::new(value));
+        let area = (!value.is_empty()).then(|| AreaId::new(value));
         let (tasks, entry_id) = (tasks.clone(), entry.entry_id.clone());
         let client = tasks.ctx.client.clone();
         let hub = tasks.hub.get_untracked();
         spawn_local(async move {
+            // The task is read afresh and put back unchanged but for its area, so a change
+            // the agent made since the board last loaded is kept.
+            let spec =
+                match TasksData::send(client.clone(), hub.clone(), CommandBody::ListLedger).await {
+                    Ok(CommandResult::Ledger { entries }) => entries
+                        .into_iter()
+                        .find(|one| one.entry_id == entry_id)
+                        .map(|one| one.spec),
+                    Ok(_) => None,
+                    Err(why) => {
+                        failed.set(Some(format!("not moved: {why}")));
+                        return;
+                    }
+                };
+            let Some(mut spec) = spec else {
+                failed.set(Some(
+                    "not moved: the task is no longer in your agent's list".to_owned(),
+                ));
+                return;
+            };
+            spec.area = area;
+            spec.tasks = true;
+            spec.checks = true;
             let command = CommandBody::PutLedgerEntry {
                 entry_id: Some(entry_id),
                 entry: spec,
@@ -2045,7 +2096,7 @@ fn AreasSheetView(
 }
 
 /// A project's areas: each with its count, reorder for owners, and Add area.
-// screen: tasks
+// screen: project-areas
 #[component]
 fn AreasList(
     project_name: String,
@@ -2189,7 +2240,7 @@ fn AreasList(
 
 /// An area's page: its name, Default area, the tracker places whose items go into it, and
 /// Archive area.
-// screen: tasks
+// screen: area-page
 #[component]
 fn AreaPage(
     areas: Memo<Vec<ProjectArea>>,

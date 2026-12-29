@@ -762,6 +762,19 @@
   margin-top: 1px;
 }
 
+.timeline-row {
+  display: flex;
+  gap: 12px;
+  padding: 9px 12px;
+}
+
+.timeline-when {
+  flex: none;
+  min-width: 96px;
+  color: var(--tk-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
 .tasks .footnote {
   padding: 6px 4px 0;
   color: var(--tk-tertiary);

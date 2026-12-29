@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use herder_client_core::{CheckCount, NeedsYou, TaskStage, check_count, needs_you, task_stage};
 use herder_protocol::{
     AreaId, HostId, LedgerEntry, LedgerEntryId, LedgerEvidence, LedgerRefRole, LedgerRefTarget,
-    LedgerStatus, LedgerWait, ProjectArea, ProjectId, SessionId, SessionStatus, TaskState,
-    Timestamp, Tracker, TrackerTask,
+    LedgerStatus, LedgerWait, LedgerWriteBackState, ProjectArea, ProjectId, SessionId,
+    SessionStatus, TaskState, Timestamp, Tracker, TrackerTask,
 };
 
 use crate::fleet::Place;
@@ -412,24 +412,26 @@ pub fn ask(needs: &NeedsYou) -> Ask {
             action: Action::Answer,
         },
         NeedsYou::NeedsPerson { criterion, .. } => Ask {
-            text: format!("Needs your check: {criterion}"),
+            text: format!("Needs your call: {criterion}"),
             glyph: Glyph::Person,
             action: Action::Review,
         },
         NeedsYou::ChecksFailed {
             failures,
             criterion,
-            ..
+            evidence,
         } => {
-            let failed = match failures {
+            let mut text = match failures {
+                1 => "Checks failed once".to_owned(),
                 2 => "Checks failed twice".to_owned(),
                 n => format!("Checks failed {n} times"),
             };
+            if let Some(why) = evidence.as_deref().or(criterion.as_deref()) {
+                text.push_str(" · ");
+                text.push_str(why);
+            }
             Ask {
-                text: match criterion {
-                    Some(criterion) => format!("{failed}: {criterion}"),
-                    None => failed,
-                },
+                text,
                 glyph: Glyph::Failed,
                 action: Action::Review,
             }
@@ -443,7 +445,7 @@ pub fn ask(needs: &NeedsYou) -> Ask {
             action: Action::Merge(pr.clone()),
         },
         NeedsYou::Stalled => Ask {
-            text: "Stalled: no progress after three reminders".to_owned(),
+            text: "Stalled: the agent stopped coming back to it".to_owned(),
             glyph: Glyph::Stalled,
             action: Action::Review,
         },
@@ -827,6 +829,37 @@ pub fn source_name(tracker: Tracker) -> &'static str {
     tracker_name(tracker)
 }
 
+/// What a task's record says happened to it, oldest first: when it was made, answered,
+/// completed in its tracker, and last changed.
+pub fn timeline(entry: &LedgerEntry) -> Vec<(Timestamp, String)> {
+    let made = if entry.spec.from.is_empty() {
+        "Task made"
+    } else {
+        "Task made from your message"
+    };
+    let mut events = vec![(entry.created_at, made.to_owned())];
+    if let Some(answered) = entry.answered_at {
+        events.push((answered, "Answered".to_owned()));
+    }
+    for write_back in &entry.write_backs {
+        if let LedgerWriteBackState::Made { at } = write_back.state {
+            let tracker = tracker_name(write_back.task.tracker);
+            events.push((at, format!("Completed in {tracker}")));
+        }
+    }
+    if entry.updated_at > entry.created_at {
+        let stage = task_stage(entry).map_or("Dropped", |stage| match stage {
+            TaskStage::ToDo => "To do",
+            TaskStage::Working => "Working",
+            TaskStage::Checking => "Checking",
+            TaskStage::Done => "Done",
+        });
+        events.push((entry.updated_at, format!("Last change · {stage}")));
+    }
+    events.sort_by_key(|(at, _)| *at);
+    events
+}
+
 /// The columns a task's stepper walks, and where it is.
 pub fn stepper(stage: Column) -> Vec<(Column, Step)> {
     let at = Column::STAGES
@@ -859,7 +892,7 @@ pub enum Step {
 mod tests {
     use herder_protocol::{
         AreaLink, LedgerCriterion, LedgerCriterionState, LedgerEntrySpec, LedgerKind, LedgerRef,
-        LedgerSession, QuestionId, TaskRef, TaskSection,
+        LedgerSession, LedgerWriteBack, PromptId, QuestionId, TaskRef, TaskSection,
     };
 
     use super::*;
@@ -1036,7 +1069,7 @@ mod tests {
             criterion: Some("Card padding is 16 pt".into()),
             evidence: None,
         });
-        assert_eq!(failed.text, "Checks failed twice: Card padding is 16 pt");
+        assert_eq!(failed.text, "Checks failed twice · Card padding is 16 pt");
         assert_eq!(failed.glyph, Glyph::Failed);
         assert_eq!(failed.action.label(), "Review");
         let merge = ask(&NeedsYou::ReadyToMerge {
@@ -1055,7 +1088,7 @@ mod tests {
             criterion: "The card looks right".into(),
             evidence: None,
         });
-        assert_eq!(person.text, "Needs your check: The card looks right");
+        assert_eq!(person.text, "Needs your call: The card looks right");
         assert_eq!(person.glyph, Glyph::Person);
         // Only failed checks are red.
         for other in [&question, &merge, &person, &ask(&NeedsYou::Stalled)] {
@@ -1252,6 +1285,38 @@ mod tests {
             .collect();
         assert_eq!(live, ["Checker: 1 of 2 passed", "Waiting on PR #7"]);
         assert!(cards[0].live.as_ref().unwrap().checker);
+    }
+
+    #[test]
+    fn a_tasks_timeline_is_what_its_record_holds() {
+        let mut done = entry("1", "Fix the card", LedgerStatus::Done);
+        done.spec.from = vec![PromptId::new("p1")];
+        done.answered_at = Some(at("2026-12-28T08:30:00Z"));
+        done.write_backs = vec![LedgerWriteBack {
+            task: TaskRef {
+                tracker: Tracker::Jira,
+                task_id: "WEB-88".into(),
+                url: "https://acme.atlassian.net/browse/WEB-88".into(),
+            },
+            state: LedgerWriteBackState::Made {
+                at: at("2026-12-28T08:45:00Z"),
+            },
+        }];
+        let said: Vec<String> = timeline(&done).into_iter().map(|(_, what)| what).collect();
+        assert_eq!(
+            said,
+            [
+                "Task made from your message",
+                "Answered",
+                "Completed in Jira",
+                "Last change · Done",
+            ]
+        );
+
+        let mut fresh = entry("2", "New", LedgerStatus::Active);
+        fresh.updated_at = fresh.created_at;
+        let said: Vec<String> = timeline(&fresh).into_iter().map(|(_, what)| what).collect();
+        assert_eq!(said, ["Task made"]);
     }
 
     #[test]

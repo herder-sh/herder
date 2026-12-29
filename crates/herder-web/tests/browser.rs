@@ -2788,7 +2788,7 @@ async fn the_tasks_board_has_its_columns_lanes_and_area_filter() {
         ),
         (
             "entry:t02",
-            "Checks failed twice: Card padding is 16 pt",
+            "Checks failed twice · Padding is 12 pt",
             "Review",
         ),
         (
@@ -2968,6 +2968,44 @@ async fn send_back_returns_a_checking_task_to_working() {
     let panel = find(&root, ".task-panel[data-panel='entry:t09']").await;
     press_in(&panel, "Escape");
     gone(&root, ".task-panel").await;
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn the_area_picker_moves_a_task_and_keeps_the_rest_of_it() {
+    let fixture: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("tasks_board.json")).unwrap();
+    let entries = fixture
+        .iter()
+        .find(|answer| answer["result"]["type"] == "ledger")
+        .unwrap()["result"]["entries"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let mut moved = entries
+        .into_iter()
+        .find(|entry| entry["entry_id"] == "t07")
+        .unwrap();
+    moved["area"] = "web-features".into();
+    // The put is the task as the hub listed it, but for its area.
+    let mut spec = moved.clone();
+    for kept_by_the_hub in ["entry_id", "created_at", "updated_at"] {
+        spec.as_object_mut().unwrap().remove(kept_by_the_hub);
+    }
+    let (root, handle) = tasks_app(vec![(
+        serde_json::json!({ "type": "put_ledger_entry", "entry_id": "t07", "entry": spec }),
+        serde_json::json!({ "type": "ledger_entry", "entry": moved }),
+    )]);
+    click(&root, "button[data-action=tasks]").await;
+    select(&root, "select[data-action=project]", "github.com/acme/web").await;
+    find(&root, "[data-lane=Bugs] [data-card='entry:t07']").await;
+    click(&root, "[data-card='entry:t07']").await;
+    find(&root, ".task-panel[data-panel='entry:t07']").await;
+    find_text(&root, ".task-panel .timeline-row", "Task made").await;
+    select(&root, "select[data-action=task-area]", "web-features").await;
+    find(&root, "[data-lane=Features] [data-card='entry:t07']").await;
+    gone(&root, "[data-lane=Bugs] [data-card='entry:t07']").await;
     drop(handle);
     root.remove();
 }
