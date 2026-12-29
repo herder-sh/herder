@@ -3109,6 +3109,77 @@ async fn ended(ws: &mut Ws) -> bool {
     }
 }
 
+/// A host's workload as it would report it, `cpu_percent` busy.
+fn workload(cpu_percent: f64) -> herder_protocol::HostStats {
+    herder_protocol::HostStats {
+        sampled_at: Timestamp::now(),
+        cpu_cores: 24,
+        cpu_percent,
+        load_1m: 50.0,
+        load_5m: 50.0,
+        load_15m: 40.0,
+        memory_total_bytes: 64 << 30,
+        memory_used_bytes: 32 << 30,
+        swap_total_bytes: 0,
+        swap_used_bytes: 0,
+        disk_total_bytes: 1 << 40,
+        disk_free_bytes: 500 << 30,
+        uptime_secs: 86_400,
+        warnings: vec![herder_protocol::HostWarning::Load],
+    }
+}
+
+/// The workload the hub lists for the host, if it lists any.
+fn listed_workload(machine: &Machine) -> Option<&herder_protocol::HostStats> {
+    let host = machine.hosts.iter().find(|h| h.host_id == host_id())?;
+    host.stats.as_ref()
+}
+
+/// Clients get each host's latest workload on the host list, sent again at most once an
+/// interval as reports come, and still there once the host goes offline.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_hub_passes_each_hosts_latest_workload_on_coalesced_and_keeps_it_offline() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (host_dir, hub_dir) = (tmp.path().join("host"), tmp.path().join("hub"));
+    let hub = Hub::start(&hub_dir, 0).await;
+    let client = Client::open(
+        tmp.path().join("client").display().to_string(),
+        "test".into(),
+    )
+    .unwrap();
+    hub.join(&client).await;
+    let mut replication = replicating(&hub, &host_dir, false).await;
+    let online = machine_when(&client, |m| m.hosts.iter().any(|h| h.online)).await;
+    assert_eq!(listed_workload(&online), None, "no figures before a report");
+
+    // The first report goes at once.
+    say(&mut replication, &HostMessage::HostStats(workload(10.0))).await;
+    let shows =
+        |cpu: f64| move |m: &Machine| listed_workload(m).is_some_and(|s| s.cpu_percent == cpu);
+    machine_when(&client, shows(10.0)).await;
+    let first_shown = tokio::time::Instant::now();
+
+    // Those that come within the interval go together, the latest of them, once it ends.
+    say(&mut replication, &HostMessage::HostStats(workload(20.0))).await;
+    let latest = workload(30.0);
+    say(&mut replication, &HostMessage::HostStats(latest.clone())).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(
+        listed_workload(&client.machines()[0]).map(|s| s.cpu_percent),
+        Some(10.0),
+        "the list went again within the interval"
+    );
+    machine_when(&client, shows(30.0)).await;
+    let waited = first_shown.elapsed();
+    assert!(waited >= Duration::from_secs(12), "{waited:?}");
+
+    // Offline, the last figures stay.
+    drop(replication);
+    let offline = machine_when(&client, |m| m.hosts.iter().all(|h| !h.online)).await;
+    assert_eq!(listed_workload(&offline), Some(&latest));
+    hub.runtime.kill().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_hub_forwards_a_stream_between_a_device_and_a_host_unchanged() {
     let tmp = tempfile::tempdir().unwrap();

@@ -104,6 +104,8 @@ smoltcp = { version = "0.14", default-features = false, features = ["std", "medi
 slack-morphism = { version = "2.31", features = ["hyper"] }
 socket2 = { version = "0.6", features = ["all"] }
 syn = { version = "3", features = ["full"] }
+# A host's CPU, memory, swap, disk and uptime, sampled for the hub's machine list.
+sysinfo = { version = "0.40", default-features = false, features = ["disk", "system"] }
 tar = "0.4"
 tempfile = "3"
 textwrap = "0.16"
