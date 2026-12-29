@@ -241,7 +241,7 @@ struct DesktopShell: View {
                 }
             }
         case .tasks:
-            Pane(fleet: fleet, title: "Tasks", switcher: switcher) {
+            Pane(fleet: fleet, title: "Tasks", status: TasksView.status(fleet), switcher: switcher) {
                 TasksView(fleet: fleet)
             } actions: {
                 EmptyView()
@@ -556,7 +556,8 @@ struct Sidebar: View {
                 .padding(.bottom, Space.p12)
 
             ForEach(Self.sections(fleet), id: \.title) { section in
-                SidebarRow(title: section.title, symbol: section.symbol, selected: item.selects(section.item)) {
+                SidebarRow(title: section.title, symbol: section.symbol, selected: item.selects(section.item),
+                           badge: section.item == .tasks ? FleetTasks.shared.needsYou(hubs: fleet.knownTaskHubs.map(\.hostId)) : 0) {
                     select(section.item)
                 }
             }
@@ -799,6 +800,8 @@ private struct SidebarRow: View {
     let selected: Bool
     /// A sub-item of the row above: no icon, its label under that row's.
     var indented = false
+    /// How many things there need you, in a red badge at the trailing edge; none for 0.
+    var badge = 0
     let action: () -> Void
     @State private var hovering = false
 
@@ -812,6 +815,7 @@ private struct SidebarRow: View {
                     .foregroundStyle(selected ? Theme.text : Theme.secondary)
                 Text(title).foregroundStyle(indented && !selected ? Theme.secondary : Theme.text).lineLimit(1)
                 Spacer(minLength: 0)
+                if badge > 0 { CountBadge(count: badge) }
             }
             .font(Theme.body)
             .padding(.horizontal, Sidebar.inset)

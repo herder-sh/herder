@@ -25,15 +25,17 @@ extension SidebarItem {
     }
 }
 
-/// The tab bar's tabs on compact width: the sidebar's sections, with the projects as one tab,
-/// Skills and the Hub area's sections inside Hub, and Integrations for owners.
+/// The tab bar's tabs on compact width: the sidebar's sections, Tasks after Sessions as on the
+/// Mac, with the projects as one tab, Skills and the Hub area's sections inside Hub, and
+/// Integrations for owners.
 enum CompactTab: Hashable, CaseIterable {
-    case board, chats, projects, hub, integrations
+    case board, tasks, chats, projects, hub, integrations
 
     /// The tab that shows a sidebar entry.
     init(_ item: SidebarItem) {
         switch item {
-        case .project, .tasks: self = .projects
+        case .project: self = .projects
+        case .tasks: self = .tasks
         case .chats, .bots: self = .chats
         case .board: self = .board
         case .skills, .hub: self = .hub
@@ -44,6 +46,7 @@ enum CompactTab: Hashable, CaseIterable {
     var title: String {
         switch self {
         case .board: "Sessions"
+        case .tasks: "Tasks"
         case .chats: "Chats"
         case .projects: "Projects"
         case .hub: "Hub"
@@ -59,6 +62,7 @@ enum CompactTab: Hashable, CaseIterable {
     var symbol: String {
         switch self {
         case .board: Switcher.sessionsSymbol
+        case .tasks: TaskWords.symbol
         case .chats: Switcher.chatSymbol
         case .projects: "shippingbox"
         case .hub: Switcher.hubSymbol
@@ -86,6 +90,7 @@ struct FleetView: View {
     @State private var tab = CompactTab.board
     @State private var projectsPath: [NavRoute] = []
     @State private var boardPath: [NavRoute] = []
+    @State private var tasksPath: [NavRoute] = []
     @State private var chatsPath: [NavRoute] = []
     @State private var hubPath: [NavRoute] = []
     /// The Hub tab's section on iPhone, as the Mac and iPad keep it in `item`.
@@ -747,7 +752,7 @@ struct FleetView: View {
     /// Closes a session's pane, and pops it and what was pushed over it on every tab.
     private func close(_ key: SessionKey) {
         if session == key { session = nil }
-        for path in [$projectsPath, $boardPath, $chatsPath, $hubPath, $integrationsPath] {
+        for path in [$projectsPath, $boardPath, $tasksPath, $chatsPath, $hubPath, $integrationsPath] {
             if let index = path.wrappedValue.firstIndex(of: .session(key)) { path.wrappedValue.removeSubrange(index...) }
         }
     }
@@ -790,6 +795,7 @@ struct FleetView: View {
     private func path(_ tab: CompactTab) -> Binding<[NavRoute]> {
         switch tab {
         case .board: $boardPath
+        case .tasks: $tasksPath
         case .chats: $chatsPath
         case .projects: $projectsPath
         case .hub: $hubPath
@@ -804,7 +810,6 @@ struct FleetView: View {
                 ProjectsTab(fleet: fleet)
                     .toolbar {
                         ActivityToolbarButton(fleet: fleet) { sheet = .activity }
-                        Button("Tasks", systemImage: TaskWords.symbol) { projectsPath.append(.page(.tasks(projectId: nil))) }
                         Button("Add project", systemImage: "plus") { sheet = .newProject }
                     }
                     .navigationDestination(for: NavRoute.self, destination: destination)
@@ -845,6 +850,13 @@ struct FleetView: View {
                     .navigationDestination(for: NavRoute.self, destination: destination)
             }
             .environment(\.sessionPath, $boardPath)
+        case .tasks:
+            NavigationStack(path: $tasksPath) {
+                TasksView(fleet: fleet)
+                    .toolbar { ActivityToolbarButton(fleet: fleet) { sheet = .activity } }
+                    .navigationDestination(for: NavRoute.self, destination: destination)
+            }
+            .environment(\.sessionPath, $tasksPath)
         case .hub:
             NavigationStack(path: $hubPath) {
                 HubArea(fleet: fleet, people: people, sheet: $sheet, section: $hubSection)
@@ -1124,6 +1136,7 @@ private struct TabBadge: ViewModifier {
         let count = switch tab {
         case .board: fleet.lists.requests.count
         case .hub: HubProblem.found(fleet: fleet, directory: people.directory(fleet.machines)).needingYou.count
+        case .tasks: FleetTasks.shared.needsYou(hubs: fleet.knownTaskHubs.map(\.hostId))
         case .chats, .projects, .integrations: 0
         }
         return content.badge(count)

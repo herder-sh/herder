@@ -39,6 +39,25 @@ struct Badge: View {
     }
 }
 
+/// How many things need you, in a small system-red capsule, as iOS badges an app: Tasks' Needs
+/// you column, its row on iPhone and the sidebar's Tasks. The one red count in the apps.
+///
+/// Do: only for what waits on the person. Don't: counts of anything else (those are tertiary
+/// text beside a title, as `SectionHeader` draws them), or a badge of 0.
+struct CountBadge: View {
+    let count: Int
+
+    var body: some View {
+        Text("\(count)")
+            .font(Theme.caption.weight(.semibold).monospacedDigit())
+            .foregroundStyle(Theme.onAccent)
+            .padding(.horizontal, Space.p6)
+            .frame(minWidth: 18, minHeight: 18)
+            .background(Theme.failure, in: .capsule)
+            .accessibilityLabel("\(count) need\(count == 1 ? "s" : "") you")
+    }
+}
+
 /// Where something lives, and so what a change to it reaches: a hub (every machine on it), all
 /// of the user's machines, one machine, or this device. Two things that look the same but live
 /// in different places, such as a hub login and a machine login with one email, each carry a
