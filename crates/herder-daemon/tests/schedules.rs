@@ -1522,19 +1522,33 @@ async fn a_run_whose_lease_ran_out_while_its_daemon_was_down_stops_there() {
     let (dir, config, job_id, session) = cut_short(tmp.path(), &hub, &clock).await;
     clock.set("2027-01-15T03:04:30Z");
     let options = Options {
-        script: "resumed_hold.jsonl",
+        script: "scheduled_run_afresh.jsonl",
         clock: Some(clock.clone()),
         ..Options::default()
     };
     let laptop = HostDaemon::start_with(&dir, "laptop", "alice", on(), config, options).await;
-    laptop.status_when(&session, SessionStatus::Archived).await;
     let runs = hub
-        .runs_when(&job_id, |runs| runs[0].message.is_some())
+        .runs_when(&job_id, |runs| {
+            runs[0]
+                .session_id
+                .as_ref()
+                .is_some_and(|now| *now != session)
+        })
         .await;
-    let message = runs[0].message.as_deref().unwrap();
-    assert!(
-        message.starts_with("taken over from laptop: it stopped renewing its lease"),
-        "{message}"
+    let taken = runs[0].session_id.clone().unwrap();
+    laptop.status_when(&session, SessionStatus::Archived).await;
+    assert_eq!(laptop.turns(&session).await, 1, "its turn did not resume");
+    // The end of the old session is not the run's.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let runs = hub.runs(&job_id).await;
+    assert_eq!(
+        (runs[0].state, runs[0].session_id.as_ref()),
+        (RunState::Running, Some(&taken)),
+        "{runs:?}"
+    );
+    assert_eq!(
+        runs[0].message.as_deref(),
+        Some("taken over from laptop: it stopped renewing its lease")
     );
 }
 
