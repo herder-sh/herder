@@ -3708,9 +3708,9 @@ fn agent_chat_screenshots() {
     }
 }
 
-/// The agent's line and chat (P39.24), dark and light:
+/// The agent's line and chat (P39.24, P39.30), dark and light:
 /// `cargo test -p herder-gtk agent_line_screenshots -- --ignored` writes them to
-/// `docs/screenshots/p39-24/`.
+/// `docs/screenshots/p39-30/`.
 #[gtk::test]
 #[ignore = "writes the PR's screenshots; needs a display"]
 fn agent_line_screenshots_dark() {
@@ -3723,9 +3723,23 @@ fn agent_line_screenshots_light() {
     agent_line_shots(adw::ColorScheme::ForceLight, "light");
 }
 
+/// A made-up picture to attach: a card of one colour on a ground of another.
+fn picture((card, ground): (u32, u32)) -> Vec<u8> {
+    use gtk::gdk_pixbuf::{Colorspace, Pixbuf};
+    let filled = |width, height, colour| {
+        let part = Pixbuf::new(Colorspace::Rgb, true, 8, width, height).expect("a picture");
+        part.fill(colour);
+        part
+    };
+    let whole = filled(320, 240, ground);
+    filled(200, 40, card).copy_area(0, 0, 200, 40, &whole, 30, 40);
+    filled(260, 90, card).copy_area(0, 0, 260, 90, &whole, 30, 110);
+    whole.save_to_bufferv("png", &[]).expect("a png")
+}
+
 fn agent_line_shots(scheme: adw::ColorScheme, mode: &str) {
     use herder_protocol::{CommandBody, CommandResult, PersonalAgent, QuestionId, Route, TurnId};
-    let dir = out_dir("p39-24");
+    let dir = out_dir("p39-30");
     adw::init().expect("libadwaita initializes");
     crate::theme::load();
     if let Some(settings) = gtk::Settings::default() {
@@ -3799,6 +3813,23 @@ fn agent_line_shots(scheme: adw::ColorScheme, mode: &str) {
     window.open(&updates[2].0);
     window.act("win.agent-chat");
     shot("chat");
+    // Images on their way to it, then the page behind it too.
+    let view = window.agent_chat().view().clone();
+    view.type_prompt("Which of these two reads better?");
+    for colours in [(0x7aa2_f7ff, 0x1a1b_26ff), (0x9ece_6aff, 0x2f35_49ff)] {
+        view.attach_image(picture(colours));
+    }
+    while view.attached().len() < 2 {
+        settle(Duration::from_millis(20));
+    }
+    shot("chat-images");
+    view.activate("add-page");
+    shot("chat-page");
+    view.remove_about();
+    for _ in 0..2 {
+        view.remove_attached(0);
+    }
+    view.type_prompt("");
     window.pick_for_test(crate::lists::Section::Hub);
     window.act("win.agent-chat");
     shot("hub-following");

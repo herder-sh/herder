@@ -88,6 +88,8 @@ pub struct SessionView {
     inspect: gtk::ToggleButton,
     /// The keys that find in the transcript.
     find_keys: gtk::ShortcutController,
+    /// Takes the images dropped on the view.
+    drop: gtk::DropTarget,
     /// The session's menu, with the agent's activity last in a personal agent's chat.
     menu: gio::Menu,
     /// The session's actions: `link-pr`.
@@ -138,7 +140,7 @@ struct Composer {
     frame: gtk::Box,
     text: gtk::TextView,
     placeholder: gtk::Label,
-    /// The page the next message is about, over the rest; only in the personal agent's chat.
+    /// The page added to the next message, over the rest; only in the personal agent's chat.
     about: gtk::Box,
     about_label: gtk::Label,
     about_off: gtk::Button,
@@ -146,6 +148,8 @@ struct Composer {
     images: gtk::Box,
     images_row: gtk::ScrolledWindow,
     attach: gtk::Button,
+    /// In its place in the personal agent's chat, where the page behind it can be added too.
+    attach_menu: gtk::MenuButton,
     send: gtk::Button,
     stop: gtk::Button,
     account: gtk::MenuButton,
@@ -256,6 +260,8 @@ struct Pending {
     text: String,
     /// The text as typed, without the page it was sent with.
     typed: String,
+    /// The page the person added to it.
+    about: Option<String>,
     images: Vec<Attached>,
 }
 
@@ -402,8 +408,10 @@ struct State {
     in_chat: bool,
     /// Whether the keyboard was in this view as its request changed.
     had_focus: bool,
-    /// The page the next message is about.
+    /// The page the person added to the next message.
     about: Option<String>,
+    /// The page behind the chat, which the attach menu offers.
+    behind: Option<String>,
     sender: Option<Sender>,
     opener: Option<Rc<dyn Fn(SessionKey)>>,
     /// Whether `session` is only the latest events, the earlier ones on their way.
@@ -586,6 +594,7 @@ impl SessionView {
                 in_chat: false,
                 had_focus: false,
                 about: None,
+                behind: None,
                 sender: None,
                 opener: None,
             })
@@ -714,6 +723,7 @@ impl SessionView {
             menu_button,
             inspect,
             find_keys: gtk::ShortcutController::new(),
+            drop: gtk::DropTarget::new(glib::Type::INVALID, gdk::DragAction::COPY),
             menu,
             actions,
             prs,
@@ -791,10 +801,29 @@ impl SessionView {
             self.header.pack_end(button);
         }
         self.header.pack_end(&self.menu_button);
+        self.composer.attach.set_visible(false);
+        self.composer.attach_menu.set_visible(true);
+        self.offer_page();
+        // All of the chat takes images, its header too.
+        self.toasts.remove_controller(&self.drop);
+        self.page.add_controller(self.drop.clone());
         self.set_compact(true);
     }
 
-    /// Says over the composer that the next message is about `page`, and sends it so.
+    /// The header, which moves the chat.
+    pub fn header(&self) -> &adw::HeaderBar {
+        &self.header
+    }
+
+    /// Has the attach menu offer `page`, the one behind the chat.
+    pub fn set_behind(&self, page: Option<String>) {
+        if self.state.borrow().behind != page {
+            self.state.borrow_mut().behind = page;
+            self.offer_page();
+        }
+    }
+
+    /// Adds `page` to the next message, or takes it off, and says so over the composer.
     pub fn set_about(&self, page: Option<String>) {
         let c = &self.composer;
         c.about.set_visible(page.is_some());
@@ -802,11 +831,25 @@ impl SessionView {
             c.about_label.set_label(&herder_agent_line::about(page));
         }
         self.state.borrow_mut().about = page;
+        self.offer_page();
     }
 
-    /// Has `removed` told that the page was taken off.
-    pub fn connect_about_off(&self, removed: impl Fn() + 'static) {
-        self.composer.about_off.connect_clicked(move |_| removed());
+    /// Fills the attach menu of the agent's chat: images, and the page behind it unless the
+    /// message names that already.
+    fn offer_page(&self) {
+        let menu = gio::Menu::new();
+        menu.append(Some("Images…"), Some("session.attach-images"));
+        let state = self.state.borrow();
+        if let Some(page) = state
+            .behind
+            .as_ref()
+            .filter(|_| state.behind != state.about)
+        {
+            // An underscore alone would mark the letter after it as the item's key.
+            let label = herder_agent_line::this_page(page).replace('_', "__");
+            menu.append(Some(&label), Some("session.add-page"));
+        }
+        self.composer.attach_menu.set_menu_model(Some(&menu));
     }
 
     /// Takes the keyboard: in the composer, or on the request that waits in its place.
@@ -1325,13 +1368,19 @@ impl SessionView {
     /// Sends `prompt` again, as the composer sends one.
     fn resend(&self, prompt: String) {
         let Some(key) = self.key() else { return };
-        let pending = self.add_pending(&prompt, prompt.clone(), Vec::new());
+        let pending = self.add_pending(&prompt, prompt.clone(), None, Vec::new());
         self.redraw_streaming();
         self.deliver_prompt(key, pending);
     }
 
     /// Shows a prompt as sent until it joins the transcript, or is refused.
-    fn add_pending(&self, typed: &str, text: String, images: Vec<Attached>) -> Rc<Pending> {
+    fn add_pending(
+        &self,
+        typed: &str,
+        text: String,
+        about: Option<String>,
+        images: Vec<Attached>,
+    ) -> Rc<Pending> {
         let mut state = self.state.borrow_mut();
         // One count for every view, as a prompt may come back in another.
         let id = SENT.fetch_add(1, Ordering::Relaxed);
@@ -1339,6 +1388,7 @@ impl SessionView {
             id,
             text,
             typed: typed.to_owned(),
+            about,
             images,
         });
         state.pending.push(Rc::clone(&pending));
@@ -2534,11 +2584,18 @@ impl SessionView {
             state.returned.remove(&key);
             std::mem::take(&mut state.attached)
         };
-        let sent = match &self.state.borrow().about {
+        let mut about = self.state.borrow().about.clone();
+        let sent = match &about {
             Some(page) => herder_agent_line::with_page(text, page),
             None => text.to_owned(),
         };
-        let pending = self.add_pending(text, sent, attached);
+        // It goes with one message; a command, which never carries it, leaves it for the next.
+        if sent == text {
+            about = None;
+        } else {
+            self.set_about(None);
+        }
+        let pending = self.add_pending(text, sent, about, attached);
         buffer.set_text("");
         self.follow.set(true);
         self.redraw_streaming();
@@ -2606,6 +2663,45 @@ impl SessionView {
         }
     }
 
+    /// Attaches the image files `files` gives once it does, `None` when it fails, to the
+    /// prompt they were asked for, wherever it is by then. Send waits for them.
+    fn attach_from(&self, files: impl Future<Output = Option<Vec<gio::File>>> + 'static) {
+        let key = self.key();
+        let view = self.clone();
+        self.begin_load();
+        glib::spawn_future_local(async move {
+            let files = files.await;
+            let from = view;
+            let view = from.holder(key.as_ref());
+            if view.key() != key {
+                if let Some(key) = &key
+                    && view.draft_loads(key)
+                {
+                    let mut loaded = Vec::new();
+                    for file in files.unwrap_or_default() {
+                        loaded.push(images::load_file(file).await);
+                    }
+                    // Its session may show again by now.
+                    let view = from.holder(Some(key));
+                    if view.key().as_ref() == Some(key) {
+                        for image in loaded {
+                            view.attach(async move { image });
+                        }
+                        view.end_load(false);
+                    } else if let Err(message) = view.load_draft(key, loaded) {
+                        from.toast_of(key, &message);
+                    }
+                }
+                return;
+            }
+            let read = files.is_some();
+            if let Some(files) = files {
+                view.attach_files(files);
+            }
+            view.end_load(!read);
+        });
+    }
+
     /// Attaches the clipboard's image or image files, if it holds any; whether it did.
     fn paste_images(&self) -> bool {
         let key = self.key();
@@ -2613,42 +2709,13 @@ impl SessionView {
         let formats = clipboard.formats();
         // Reading the clipboard counts as loading too, so Send waits for it.
         if formats.contains_type(gdk::FileList::static_type()) {
-            let view = self.clone();
-            self.begin_load();
-            glib::spawn_future_local(async move {
-                let files = clipboard
+            self.attach_from(async move {
+                clipboard
                     .read_value_future(gdk::FileList::static_type(), glib::Priority::DEFAULT)
                     .await
                     .ok()
-                    .and_then(|value| value.get::<gdk::FileList>().ok());
-                let from = view;
-                let view = from.holder(key.as_ref());
-                if view.key() != key {
-                    if let Some(key) = &key
-                        && view.draft_loads(key)
-                    {
-                        let mut loaded = Vec::new();
-                        for file in files.map(|files| files.files()).unwrap_or_default() {
-                            loaded.push(images::load_file(file).await);
-                        }
-                        // Its session may show again by now.
-                        let view = from.holder(Some(key));
-                        if view.key().as_ref() == Some(key) {
-                            for image in loaded {
-                                view.attach(async move { image });
-                            }
-                            view.end_load(false);
-                        } else if let Err(message) = view.load_draft(key, loaded) {
-                            from.toast_of(key, &message);
-                        }
-                    }
-                    return;
-                }
-                let read = files.is_some();
-                if let Some(files) = files {
-                    view.attach_files(files.files());
-                }
-                view.end_load(!read);
+                    .and_then(|value| value.get::<gdk::FileList>().ok())
+                    .map(|files| files.files())
             });
             return true;
         }
@@ -2711,20 +2778,17 @@ impl SessionView {
             .default_filter(&filter)
             .build();
         let window = self.page.root().and_downcast::<gtk::Window>();
-        let view = self.clone();
-        let key = self.key();
-        glib::spawn_future_local(async move {
-            let Ok(files) = dialog.open_multiple_future(window.as_ref()).await else {
-                // Dismissed.
-                return;
-            };
-            if view.key() != key {
-                return;
-            }
-            let files = (0..files.n_items())
-                .filter_map(|at| files.item(at).and_downcast::<gio::File>())
-                .collect();
-            view.attach_files(files);
+        self.attach_from(async move {
+            let files = dialog.open_multiple_future(window.as_ref()).await;
+            // Dismissed, it gives none.
+            Some(files.map_or_else(
+                |_| Vec::new(),
+                |files| {
+                    (0..files.n_items())
+                        .filter_map(|at| files.item(at).and_downcast::<gio::File>())
+                        .collect()
+                },
+            ))
         });
     }
 
@@ -2831,7 +2895,19 @@ impl SessionView {
                     .pending
                     .retain(|p| !Rc::ptr_eq(p, &pending));
                 view.redraw_streaming();
-                view.holder(Some(&key)).restore_refused(&key, &pending);
+                let holder = view.holder(Some(&key));
+                holder.restore_refused(&key, &pending);
+                // Its page too, unless another was added since or the chat closed.
+                let restores = {
+                    let state = holder.state.borrow();
+                    state.in_chat
+                        && state.key.as_ref() == Some(&key)
+                        && state.about.is_none()
+                        && pending.about.is_some()
+                };
+                if restores {
+                    holder.set_about(pending.about.clone());
+                }
                 view.toast_of(&key, &message);
             }
         });
@@ -2997,10 +3073,24 @@ impl SessionView {
         c.stop.connect_clicked(move |_| view.interrupt());
         let view = self.clone();
         c.attach.connect_clicked(move |_| view.pick_images());
+        let attach = gio::SimpleAction::new("attach-images", None);
+        let view = self.clone();
+        attach.connect_activate(move |_, _| view.pick_images());
+        self.actions.add_action(&attach);
+        let add = gio::SimpleAction::new("add-page", None);
+        let view = self.clone();
+        add.connect_activate(move |_, _| {
+            let behind = view.state.borrow().behind.clone();
+            view.set_about(behind);
+            view.composer.text.grab_focus();
+        });
+        self.actions.add_action(&add);
+        let view = self.clone();
+        c.about_off.connect_clicked(move |_| view.set_about(None));
 
         // Images and image files dropped anywhere on the view join the prompt; ahead of the
         // editor, which would take a file list as text.
-        let drop = gtk::DropTarget::new(glib::Type::INVALID, gdk::DragAction::COPY);
+        let drop = self.drop.clone();
         drop.set_types(&[gdk::FileList::static_type(), gdk::Texture::static_type()]);
         drop.set_propagation_phase(gtk::PropagationPhase::Capture);
         let view = self.clone();
@@ -3218,6 +3308,56 @@ impl SessionView {
             self.composer.placeholder.label().to_string(),
             about.then(|| self.composer.about_label.label().to_string()),
         )
+    }
+
+    /// What the attach menu of the agent's chat offers, as its items read.
+    #[cfg(test)]
+    pub fn attach_offers(&self) -> Vec<String> {
+        assert!(self.composer.attach_menu.get_visible() && !self.composer.attach.get_visible());
+        let menu = self.composer.attach_menu.menu_model().expect("the menu");
+        (0..menu.n_items())
+            .filter_map(|at| {
+                menu.item_attribute_value(at, "label", None)?
+                    .get::<String>()
+            })
+            .collect()
+    }
+
+    /// Presses Ctrl+V in the prompt; whether that attached what the clipboard holds.
+    #[cfg(test)]
+    pub fn press_paste(&self) -> bool {
+        let controllers = self.composer.text.observe_controllers();
+        let key = glib::translate::IntoGlib::into_glib(gdk::Key::v);
+        (0..controllers.n_items())
+            .filter_map(|at| {
+                let item = controllers.item(at)?;
+                item.downcast::<gtk::EventControllerKey>().ok()
+            })
+            .filter(|keys| keys.propagation_phase() == gtk::PropagationPhase::Capture)
+            .any(|keys| {
+                let control = gdk::ModifierType::CONTROL_MASK;
+                keys.emit_by_name::<bool>("key-pressed", &[&key, &0_u32, &control])
+            })
+    }
+
+    /// Drops `value` on the view, and the widget all of which takes drops.
+    #[cfg(test)]
+    pub fn drop_on(&self, value: glib::Value) -> gtk::Widget {
+        let value = glib::BoxedValue(value);
+        let took = self
+            .drop
+            .emit_by_name::<bool>("drop", &[&value, &0.0_f64, &0.0_f64]);
+        assert!(took, "the drop is taken");
+        self.drop.widget().expect("where it takes drops")
+    }
+
+    /// Attaches the files `files` gives, as the file picker does once it closes.
+    #[cfg(test)]
+    pub fn pick(&self, files: impl Future<Output = Vec<std::path::PathBuf>> + 'static) {
+        self.attach_from(async move {
+            let files = files.await;
+            Some(files.into_iter().map(gio::File::for_path).collect())
+        });
     }
 
     /// Takes the page over the composer off, as its button does.
@@ -3738,6 +3878,13 @@ impl Composer {
             .css_classes(["flat", "control"])
             .valign(gtk::Align::Center)
             .build();
+        let attach_menu = gtk::MenuButton::builder()
+            .icon_name("list-add-symbolic")
+            .tooltip_text("Attach images (or paste or drop them), or add this page")
+            .css_classes(["flat", "control"])
+            .valign(gtk::Align::Center)
+            .visible(false)
+            .build();
         let about = hbox(4);
         about.add_css_class("agent-about");
         about.set_halign(gtk::Align::Start);
@@ -3844,6 +3991,7 @@ impl Composer {
             images,
             images_row,
             attach,
+            attach_menu,
             send,
             stop,
             account,
@@ -3895,6 +4043,7 @@ impl Composer {
         frame.append(&overlay);
         let controls = hbox(2);
         controls.append(&self.attach);
+        controls.append(&self.attach_menu);
         controls.append(&self.account);
         controls.append(&self.model);
         let spacer = gtk::Box::builder().hexpand(true).build();

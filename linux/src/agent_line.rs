@@ -24,6 +24,34 @@ const SHEET: i32 = 560;
 /// Room left around the chat.
 const MARGIN: i32 = 8;
 
+/// Where the chat floats over a wide window: how far it was moved from the bottom right, in
+/// pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Place {
+    pub right: i32,
+    pub bottom: i32,
+}
+
+/// What is told where the chat was moved to.
+type Moved = Rc<RefCell<Option<Rc<dyn Fn(Place)>>>>;
+
+impl Place {
+    /// This place, `left` and `up` from it, with the chat whole where it has `room` to move.
+    fn moved(self, left: i32, up: i32, room: (i32, i32)) -> Self {
+        Self {
+            right: self.right.saturating_add(left).clamp(0, room.0.max(0)),
+            bottom: self.bottom.saturating_add(up).clamp(0, room.1.max(0)),
+        }
+    }
+}
+
+/// The chat's size where it floats over `over`, and the room it has to move there.
+fn floating(over: &gtk::Overlay) -> ((i32, i32), (i32, i32)) {
+    let (width, height) = (over.width() - 2 * MARGIN, over.height() - 2 * MARGIN);
+    let size = (CHAT.0.min(width).max(1), CHAT.1.min(height).max(1));
+    (size, (width - size.0, height - size.1))
+}
+
 /// What a click in the line asks for.
 #[derive(Clone, Debug)]
 pub enum Act {
@@ -192,6 +220,10 @@ pub struct AgentChat {
     words: gtk::TextView,
     /// Whether it is a sheet over a narrow window.
     sheet: Rc<Cell<bool>>,
+    /// Where the person left it; it shows as near to there as the window has room.
+    place: Rc<Cell<Place>>,
+    /// Told where it was moved to.
+    moved: Moved,
 }
 
 impl AgentChat {
@@ -300,30 +332,30 @@ impl AgentChat {
         over.add_overlay(&root);
         let chat = root.clone();
         let sheet = Rc::new(Cell::new(false));
-        let sheet_now = Rc::clone(&sheet);
+        let place: Rc<Cell<Place>> = Rc::default();
+        let (sheet_now, place_now) = (Rc::clone(&sheet), Rc::clone(&place));
         over.connect_get_child_position(move |over, child| {
             if child != chat.upcast_ref::<gtk::Widget>() {
                 return None;
             }
-            let (over_width, over_height) = (over.width() - 2 * MARGIN, over.height() - 2 * MARGIN);
-            let (width, height) = if sheet_now.get() {
-                (SHEET.min(over_width), over_height)
-            } else {
-                (CHAT.0.min(over_width), CHAT.1.min(over_height))
-            };
-            let (width, height) = (width.max(1), height.max(1));
-            let left = if sheet_now.get() {
-                (over.width() - width) / 2
-            } else {
-                MARGIN
-            };
+            if sheet_now.get() {
+                let width = SHEET.min(over.width() - 2 * MARGIN).max(1);
+                let height = (over.height() - 2 * MARGIN).max(1);
+                let left = (over.width() - width) / 2;
+                return Some(gtk::gdk::Rectangle::new(left, MARGIN, width, height));
+            }
+            let ((width, height), room) = floating(over);
+            let place = place_now.get().moved(0, 0, room);
             Some(gtk::gdk::Rectangle::new(
-                left,
-                over.height() - MARGIN - height,
+                over.width() - MARGIN - width - place.right,
+                over.height() - MARGIN - height - place.bottom,
                 width,
                 height,
             ))
         });
+        let moved = Moved::default();
+        let headers = [view.header().clone(), header];
+        move_by(over, headers, &sheet, &place, &moved);
         Self {
             root,
             view,
@@ -334,7 +366,16 @@ impl AgentChat {
             placeholder,
             words,
             sheet,
+            place,
+            moved,
         }
+    }
+
+    /// Puts it where it was left, and has `moved` told where the person moves it to.
+    pub fn set_place(&self, place: Place, moved: impl Fn(Place) + 'static) {
+        self.place.set(place);
+        self.moved.replace(Some(Rc::new(moved)));
+        self.root.queue_resize();
     }
 
     pub fn is_open(&self) -> bool {
@@ -413,12 +454,82 @@ impl AgentChat {
     }
 }
 
-/// What this device keeps of the agent across launches: how far its person has seen it, and
-/// the unsent words written to it. Kept in `$XDG_CONFIG_HOME/herder-gtk/agent.ini`.
+/// Has a drag of one of `headers` move the chat over `over` to its `place`, and tells `moved`
+/// at its end. The gesture is `over`'s, which stays where it is as the chat moves.
+fn move_by(
+    over: &gtk::Overlay,
+    headers: [adw::HeaderBar; 2],
+    sheet: &Rc<Cell<bool>>,
+    place: &Rc<Cell<Place>>,
+    moved: &Moved,
+) {
+    let drag = gtk::GestureDrag::new();
+    // Ahead of the header bar itself, which would move the window.
+    drag.set_propagation_phase(gtk::PropagationPhase::Capture);
+    // Where the chat was as the drag began, while one moves it, and whether a button still has
+    // the press: it does until the pointer went far enough to be a drag.
+    let from: Rc<Cell<Option<(Place, bool)>>> = Rc::default();
+    let (sheet, start, now) = (Rc::clone(sheet), Rc::clone(&from), Rc::clone(place));
+    drag.connect_drag_begin(move |drag, x, y| {
+        start.set(None);
+        let Some(over) = drag.widget().and_downcast::<gtk::Overlay>() else {
+            return;
+        };
+        // A press in a menu over the header is the menu's.
+        let outside = drag
+            .current_event()
+            .is_some_and(|event| event.surface() != over.native().and_then(|n| n.surface()));
+        let pressed: Vec<gtk::Widget> = std::iter::successors(
+            over.pick(x, y, gtk::PickFlags::DEFAULT),
+            gtk::Widget::parent,
+        )
+        .collect();
+        let on_header = pressed
+            .iter()
+            .any(|w| headers.iter().any(|header| w == header));
+        if sheet.get() || outside || !on_header {
+            drag.set_state(gtk::EventSequenceState::Denied);
+            return;
+        }
+        let on_button = pressed.iter().any(|w| w.is::<gtk::Button>());
+        if !on_button {
+            drag.set_state(gtk::EventSequenceState::Claimed);
+        }
+        start.set(Some((now.get().moved(0, 0, floating(&over).1), on_button)));
+    });
+    let (dragged, now) = (Rc::clone(&from), Rc::clone(place));
+    drag.connect_drag_update(move |drag, x, y| {
+        let over = drag.widget().and_downcast::<gtk::Overlay>();
+        if let (Some(over), Some((from, on_button))) = (over, dragged.get()) {
+            let (x, y) = (x.round() as i32, y.round() as i32);
+            if on_button {
+                if !over.drag_check_threshold(0, 0, x, y) {
+                    return;
+                }
+                drag.set_state(gtk::EventSequenceState::Claimed);
+                dragged.set(Some((from, false)));
+            }
+            now.set(from.moved(-x, -y, floating(&over).1));
+            over.queue_allocate();
+        }
+    });
+    let (now, moved) = (Rc::clone(place), Rc::clone(moved));
+    drag.connect_drag_end(move |_, _, _| {
+        let moved = moved.borrow().clone();
+        if let (Some((_, false)), Some(moved)) = (from.take(), moved) {
+            moved(now.get());
+        }
+    });
+    over.add_controller(drag);
+}
+
+/// What this device keeps of the agent across launches: how far its person has seen it, the
+/// unsent words written to it, and where its chat was left. Kept in `$XDG_CONFIG_HOME/herder-gtk/agent.ini`.
 #[derive(Debug, Default)]
 pub struct Kept {
     pub seen: Option<Seen>,
     pub words: String,
+    pub place: Place,
     /// `None` keeps it only while the app runs.
     file: Option<PathBuf>,
 }
@@ -436,6 +547,10 @@ impl Kept {
         Self {
             seen: read("seen").and_then(|seen| Seen::read(&seen)),
             words: read("words").map(Into::into).unwrap_or_default(),
+            place: Place {
+                right: keys.integer("agent", "right").unwrap_or_default(),
+                bottom: keys.integer("agent", "bottom").unwrap_or_default(),
+            },
             file: Some(file),
         }
     }
@@ -448,6 +563,8 @@ impl Kept {
             keys.set_string("agent", "seen", &seen.kept());
         }
         keys.set_string("agent", "words", &self.words);
+        keys.set_integer("agent", "right", self.place.right);
+        keys.set_integer("agent", "bottom", self.place.bottom);
         if let Some(dir) = file.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
@@ -503,16 +620,45 @@ impl AgentChat {
 
     /// Clicks its header's button `tooltip`.
     pub fn click(&self, tooltip: &str) {
+        self.button(tooltip).emit_clicked();
+    }
+
+    /// The middle of its header's button `tooltip`, as a point of the chat.
+    pub fn centre_of(&self, tooltip: &str) -> (f32, f32) {
+        let place = self.button(tooltip).compute_bounds(&self.root);
+        let centre = place.expect("its place").center();
+        (centre.x(), centre.y())
+    }
+
+    fn button(&self, tooltip: &str) -> gtk::Button {
         let mut buttons: Vec<gtk::Button> = Vec::new();
         crate::window::find_all_for_test(&self.root.visible_child().expect("a page"), &mut buttons);
         buttons
             .into_iter()
             .find(|button| button.tooltip_text().as_deref() == Some(tooltip))
             .expect("the button")
-            .emit_clicked();
     }
 
     pub fn widget(&self) -> &gtk::Stack {
         &self.root
+    }
+
+    /// Drags from `start`, a point of the chat, by `by`, as the pointer does.
+    pub fn drag(&self, start: (f32, f32), by: (f64, f64)) {
+        let over = self.root.parent().expect("the overlay");
+        let start = gtk::graphene::Point::new(start.0, start.1);
+        let start = self.root.compute_point(&over, &start).expect("a point");
+        let (x, y) = (f64::from(start.x()), f64::from(start.y()));
+        let controllers = over.observe_controllers();
+        let drag = (0..controllers.n_items())
+            .find_map(|at| {
+                let item = controllers.item(at)?;
+                item.downcast::<gtk::GestureDrag>().ok()
+            })
+            .expect("the overlay's drag");
+        drag.emit_by_name::<()>("drag-begin", &[&x, &y]);
+        for signal in ["drag-update", "drag-end"] {
+            drag.emit_by_name::<()>(signal, &[&by.0, &by.1]);
+        }
     }
 }
