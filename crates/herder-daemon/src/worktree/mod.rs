@@ -32,6 +32,7 @@
 //!
 //! [`Worktrees::remove`] removes the worktree, whatever it holds, and keeps its branches. A
 //! worktree git no longer knows, such as one whose `.git` link is gone, is deleted as a folder.
+//! Files the daemon may not delete, such as ones a container wrote as root, stay; the rest goes.
 //! Archive does not remove it: the session manager does, days later ([`crate::session`]), and
 //! only once [`unsaved`] finds nothing in it to lose.
 
@@ -305,11 +306,46 @@ async fn is_worktree(path: &Path) -> bool {
     }
 }
 
-/// Deletes the folder at `path` and everything in it.
+/// Deletes the folder at `path` and everything in it that can be deleted; the error names the
+/// first that cannot, such as a file a container wrote as root.
 async fn delete(path: &Path) -> Result<(), Error> {
-    tokio::fs::remove_dir_all(path)
-        .await
-        .map_err(|err| Error::Git(format!("deleting {}: {err}", path.display())))
+    let dir = path.to_owned();
+    let deleted = tokio::task::spawn_blocking(move || delete_all(&dir)).await;
+    match deleted {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err((at, err))) => Err(Error::Git(format!("deleting {}: {err}", at.display()))),
+        Err(err) => Err(Error::Git(format!("deleting {}: {err}", path.display()))),
+    }
+}
+
+/// Deletes the folder `dir`, going on past what cannot be deleted; the first of that and why.
+/// Links in it are deleted, never followed.
+fn delete_all(dir: &Path) -> Result<(), (PathBuf, std::io::Error)> {
+    // It stops at the first entry it cannot delete.
+    let Err(err) = std::fs::remove_dir_all(dir) else {
+        return Ok(());
+    };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Err((dir.to_owned(), err));
+    };
+    let mut first = None;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        // The entry's own type: a link to a folder is no folder.
+        let deleted = if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            delete_all(&path)
+        } else {
+            std::fs::remove_file(&path).map_err(|err| (path, err))
+        };
+        if let Err(left) = deleted {
+            first.get_or_insert(left);
+        }
+    }
+    match first {
+        Some(left) => Err(left),
+        // What was in the way went meanwhile.
+        None => std::fs::remove_dir(dir).map_err(|err| (dir.to_owned(), err)),
+    }
 }
 
 /// Puts the fresh worktree at `path` where the commit `checkpoint` (see [`checkpoint`]) left

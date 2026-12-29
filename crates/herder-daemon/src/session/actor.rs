@@ -2011,7 +2011,8 @@ impl Actor {
             .worktrees
             .remove(Path::new(&session.repo), Path::new(&session.worktree))
             .await
-            .map_err(super::worktree_error)
+            // The sweep that asked logs it, once.
+            .map_err(|err| error(ErrorCode::Internal, err.to_string()))
     }
 
     /// Brings an archived session back: its worktree as archive left it, or, once removed,

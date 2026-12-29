@@ -1,6 +1,8 @@
 //! Session worktrees on throwaway repositories. A separate test binary: the git processes
 //! these spawn would otherwise briefly inherit the data-dir lock of `data_dir`'s tests.
 
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -333,6 +335,45 @@ async fn remove_deletes_a_worktree_git_no_longer_knows() {
     assert!(!path.exists());
     assert_eq!(run(&repo, &["worktree", "list"]).lines().count(), 1);
     assert!(branch_exists(&repo, "herder/s1"));
+}
+
+/// Files the daemon may not delete, as ones a container wrote as root, do not keep the rest.
+#[tokio::test]
+async fn remove_deletes_all_it_can_past_files_it_cannot() {
+    let (_tmp, repo, worktrees) = setup();
+    let worktree = worktrees.create(&repo, "s1", None).await.unwrap();
+    let path = &worktree.path;
+    let outside = repo.parent().unwrap().join("outside");
+    std::fs::create_dir(&outside).unwrap();
+    std::fs::write(outside.join("kept.txt"), "not the worktree's").unwrap();
+    // Two, so that whichever is met first, the other shows whether the deletion went on.
+    for name in ["one", "two"] {
+        let held = path.join(name).join("held");
+        std::fs::create_dir_all(&held).unwrap();
+        std::fs::write(held.join("file"), "held").unwrap();
+        std::fs::write(path.join(name).join("free"), "free").unwrap();
+        std::os::unix::fs::symlink(&outside, path.join(name).join("link")).unwrap();
+        std::fs::set_permissions(&held, Permissions::from_mode(0o555)).unwrap();
+    }
+
+    let error = worktrees.remove(&repo, path).await.unwrap_err().to_string();
+    assert!(error.contains("/held/file: Permission denied"), "{error}");
+    for name in ["one", "two"] {
+        let left: Vec<_> = std::fs::read_dir(path.join(name))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["held"], "in {name}");
+    }
+    assert!(outside.join("kept.txt").exists(), "links are not followed");
+
+    // Once they can go, so does the folder.
+    for name in ["one", "two"] {
+        let held = path.join(name).join("held");
+        std::fs::set_permissions(&held, Permissions::from_mode(0o755)).unwrap();
+    }
+    worktrees.remove(&repo, path).await.unwrap();
+    assert!(!path.exists());
 }
 
 #[tokio::test]

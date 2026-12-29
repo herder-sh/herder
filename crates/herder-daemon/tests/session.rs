@@ -1,6 +1,8 @@
 //! Drives the session manager with the fake adapter, the way clients will through the fanout.
 
 use std::collections::HashMap;
+use std::fs::Permissions;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -1985,6 +1987,68 @@ async fn create_with_a_branch_name_uses_it_and_rejects_a_taken_one() {
         .await
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::BadRequest);
+}
+
+/// What was logged, kept for a test to read.
+#[derive(Clone, Default)]
+struct Log(Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Log {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The hourly sweep says once, not each time, that it cannot remove a worktree.
+#[tokio::test]
+async fn a_worktree_the_sweep_cannot_remove_is_logged_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut daemon = Daemon::open(dir.path(), "first.jsonl", Default::default()).await;
+    let session = daemon.create().await;
+    daemon.prompt(alice(), &session, "First.").await;
+    daemon.until_status(SessionStatus::Idle).await;
+    let created = daemon.journal(&session).await;
+    let EventBody::SessionCreated { worktree, .. } = &created[0].body else {
+        panic!("expected session_created");
+    };
+    let worktree = PathBuf::from(worktree);
+    let archive = CommandBody::ArchiveSession {
+        session_id: session.clone(),
+    };
+    daemon.manager.handle(alice(), archive).await.unwrap();
+    daemon.until_status(SessionStatus::Archived).await;
+    // As a container leaves it, its `.git` link gone in an earlier try.
+    std::fs::remove_file(worktree.join(".git")).unwrap();
+    let held = worktree.join("held");
+    std::fs::create_dir(&held).unwrap();
+    std::fs::write(held.join("file"), "held").unwrap();
+    std::fs::set_permissions(&held, Permissions::from_mode(0o555)).unwrap();
+
+    let log = Log::default();
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer({
+            let log = log.clone();
+            move || log.clone()
+        })
+        .finish();
+    // This thread's only, on which the whole test runs.
+    let logging = tracing::subscriber::set_default(subscriber);
+    for _ in 0..3 {
+        daemon
+            .manager
+            .remove_archived_worktrees(SignedDuration::ZERO)
+            .await
+            .unwrap();
+    }
+    drop(logging);
+    std::fs::set_permissions(&held, Permissions::from_mode(0o755)).unwrap();
+    let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    assert_eq!(log.matches("Permission denied").count(), 1, "{log}");
 }
 
 #[tokio::test]

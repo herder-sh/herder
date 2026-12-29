@@ -271,7 +271,7 @@ pub mod titles;
 
 pub use routing::{Escalation, Notifier};
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, PoisonError, RwLock};
 
@@ -567,8 +567,9 @@ struct Inner {
     forks: std::sync::RwLock<Option<Arc<fork::Forks>>>,
     /// Histories clients relay for forks, until the fork takes them.
     uploads: fork::Uploads,
-    /// Archived sessions whose worktree the sweep kept for the work in it, already logged.
-    kept_worktrees: Mutex<HashSet<SessionId>>,
+    /// Archived sessions whose worktree the sweep could not remove, or kept for the work in it,
+    /// with the reason it logged last.
+    kept_worktrees: Mutex<HashMap<SessionId, String>>,
     shutdown: CancellationToken,
 }
 
@@ -2135,24 +2136,22 @@ impl SessionManager {
                     self.inner.kept_worktrees.lock().await.remove(&session_id);
                     info!(%session_id, "removed the archived session's worktree");
                 }
-                Err(err) if err.code == ErrorCode::Conflict => {
-                    let first = self
+                Err(err) => {
+                    let logged = self
                         .inner
                         .kept_worktrees
                         .lock()
                         .await
-                        .insert(session_id.clone());
-                    if first {
-                        warn!(
-                            %session_id,
-                            worktree = %session.worktree,
-                            "kept the archived session's worktree: {}",
-                            err.message
-                        );
+                        .insert(session_id.clone(), err.message.clone());
+                    if logged.as_ref() == Some(&err.message) {
+                        continue;
                     }
-                }
-                Err(err) => {
-                    warn!(%session_id, "cannot remove the archived worktree: {}", err.message)
+                    let worktree = &session.worktree;
+                    if err.code == ErrorCode::Conflict {
+                        warn!(%session_id, %worktree, "kept the archived session's worktree: {}", err.message);
+                    } else {
+                        warn!(%session_id, %worktree, "cannot remove the archived worktree: {}", err.message);
+                    }
                 }
             }
         }
