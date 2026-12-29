@@ -9153,3 +9153,107 @@ fn a_machine_out_of_reach_heads_its_session_offline() {
     assert_eq!(word(SessionStatus::NeedsLogin, false), "needs login");
     assert_eq!(word(SessionStatus::Archived, false), "archived");
 }
+
+/// Machine workload (P44.4): each row's line with its agents and what overloads it, no figures
+/// from a machine without stats, and the page's Workload and Agents working, which opens a
+/// session; an offline machine's page says when it was last seen and labels its figures.
+#[gtk::test]
+fn machines_show_their_workload_and_agents_working() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    window.set_sender(Rc::new(|_, _| {
+        Box::pin(async { Ok(CommandResult::Applied) })
+    }));
+    window.set_ops(Rc::new(FakeOps(Rc::default(), Rc::default())));
+    let (fleet, updates) = crate::screenshots::workload_fleet(Timestamp::now());
+    window.show_machines(&fleet);
+    for (key, update) in &updates {
+        window.apply(key, update);
+    }
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.root().present();
+    window.hub_section_for_test(crate::hub::Section::Machines);
+    settle(Duration::from_millis(20));
+    let texts = window.hub_texts();
+    for wanted in [
+        "\nCPU 96% · 118 / 128 GB · 3 agents",
+        "High load · Disk almost full",
+        "\nCPU 34% · 12.1 / 32 GB · 1 agent",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+    // mac-mini predates stats: its agent counts, with no figures.
+    assert!(
+        texts
+            .iter()
+            .any(|text| text.ends_with("\n1 agent") && !text.contains("CPU")),
+        "mac-mini's line in {texts:?}"
+    );
+    // macbook-air is offline: no stale figures or warnings on its row.
+    for stale in ["CPU 71%", "Low memory"] {
+        assert!(!has(&texts, stale), "{stale} in {texts:?}");
+    }
+
+    window.open_machine(&HostId::new("trash-can-01"));
+    settle(Duration::from_millis(50));
+    let texts = window.hub_texts();
+    for wanted in [
+        "Workload",
+        "High load · Disk almost full",
+        "96%",
+        "Load average",
+        "50.2 · 48.7 · 41.3",
+        "24 cores",
+        "118 / 128 GB",
+        "2 GB of 8 GB",
+        "9 GB free of 1.8 TB",
+        "12 days",
+        "Agents working",
+        "Speed up the CI cache",
+        "api · Claude · 12 min",
+        "api · Codex · 47 min",
+        "web · Claude · 3 min",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+    assert!(!has(&texts, "Last known"), "{texts:?}");
+    let agent = window
+        .hub_rows()
+        .into_iter()
+        .find(|row| row.title() == "Migrate the billing tables")
+        .expect("the agent's row");
+    agent.emit_activate();
+    settle(Duration::from_millis(50));
+    assert_eq!(
+        window.session_view().key(),
+        Some(SessionKey {
+            host_id: HostId::new("trash-can-01"),
+            session_id: SessionId::new("s-tc2"),
+        })
+    );
+
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.open_machine(&HostId::new("macbook-air"));
+    settle(Duration::from_millis(50));
+    let texts = window.hub_texts();
+    for wanted in [
+        "Offline · last seen 2 hr. ago\nLast known figures, from 2 hr. ago",
+        "Low memory · Disk almost full",
+        "15.2 / 16 GB",
+        "9.5 GB of 10 GB",
+        "4 GB free of 228 GB",
+        "No agent is working on this machine now.",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+
+    // No stats: no Workload at all, never zeros; its agent still shows.
+    // Once the page before has slid away: a page still leaving holds its tag.
+    window.hub_pop_to_root_for_test();
+    settle(Duration::from_millis(600));
+    window.open_machine(&HostId::new("mac-mini"));
+    settle(Duration::from_millis(50));
+    let texts = window.hub_texts();
+    assert!(!texts.iter().any(|text| text == "Workload"), "{texts:?}");
+    assert!(has(&texts, "Release notes for 2.4"), "{texts:?}");
+}
