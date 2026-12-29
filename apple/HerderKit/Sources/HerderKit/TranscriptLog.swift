@@ -60,8 +60,8 @@ struct TranscriptScrollState: Equatable {
     /// No block in view though the transcript has some: the blank transcript.
     static func blank(visible: Int, blocks: Int) -> Bool { visible == 0 && blocks > 0 }
 
-    /// Whether the content came out shorter than in `old` and left the view past its end: the
-    /// lazy stack measured again the rows out of view, smaller than it had guessed, and the
+    /// Whether the content came out shorter than in `old` and left the view past its end:
+    /// rows were measured smaller, or a turn folded, and the
     /// scroll view kept its offset, so the transcript shows blank with its scroller still long.
     /// A bounce at the end goes past it too, but on content that did not shrink.
     func shrankFromUnder(_ old: Self) -> Bool {
@@ -78,12 +78,20 @@ struct TranscriptScrollState: Equatable {
         fits || visible.maxY >= contentHeight + insetBottom - slack
     }
 
+    /// Whether a move with no drag, on the iPhone, is a tap on the status bar: the view moves as
+    /// nothing resizes. Not one back to where the end was a moment ago, one of `ends`: a jump to
+    /// the end that landed after another block had come. On a busy phone that was over half a
+    /// second later, and taken as the reader leaving, it stopped following a session that streams.
+    func scrollsToTop(from old: Self, ends: [CGFloat]) -> Bool {
+        endOffset == old.endOffset && !ends.contains { abs($0 - offsetY) <= Self.endSlack }
+    }
+
     /// What the transcript does as its geometry goes from `old` to this, for a reader who
     /// `follows` its end: whether they follow it now, and where the view goes.
     ///
     /// A view past the content's end goes back to it, exactly, whatever put it there: content
     /// that shrank from under it, the composer growing a line, or a jump to the end that landed
-    /// on the stack's guess of its height. (A bounce past the end is the reader's hand, which
+    /// before its rows were measured. (A bounce past the end is the reader's hand, which
     /// the view leaves alone while it scrolls: this is not asked then.)
     ///
     /// A reader who follows the end stops only by moving up, away from it: the view goes up
@@ -92,8 +100,8 @@ struct TranscriptScrollState: Equatable {
     /// the rows scrolled into view are measured or a round arrives; taken as a resize, it took
     /// them back to the end. Anything else that leaves them short of the end takes them back
     /// to it: a resize (a block more, rows measured again, the composer or the queue tray
-    /// changing the view's height), or a jump to the end that landed short, on the stack's
-    /// guess, or before the block just sent was laid out. Taken as the reader leaving, that
+    /// changing the view's height), or a jump to the end that landed short, before its rows
+    /// were measured, or before the block just sent was laid out. Taken as the reader leaving, that
     /// landing let go of the end on a send or the arrow, and the next block was left out of view.
     ///
     /// A reader who doesn't follow the end follows it again once they are at it.
@@ -125,7 +133,7 @@ struct TranscriptScrollState: Equatable {
     enum Move: Equatable {
         /// It stays.
         case none
-        /// To the end row, which the lazy stack lays out where it lands.
+        /// To the end row, after the last block.
         case toEnd
         /// From within a point or two of the end to `endOffset`, exactly.
         case exact
@@ -137,6 +145,28 @@ struct TranscriptScrollState: Equatable {
     /// top is the reader leaving it, however little: with a slack as wide as a line, a reader
     /// dragging up a session that streams was taken back down by each block that came.
     static let endSlack: CGFloat = 2
+}
+
+/// Where a transcript's end was in the last few seconds: where a jump to it can still land, on
+/// a busy phone, after another block has come.
+struct TranscriptEnds {
+    private var ends: [(offset: CGFloat, at: ContinuousClock.Instant)] = []
+
+    /// The end is at `offset`, or a jump to it goes there. The one before was the end until now,
+    /// however long ago it was added: nothing tells of a view that rests there.
+    mutating func add(_ offset: CGFloat, at now: ContinuousClock.Instant = .now) {
+        if !ends.isEmpty { ends[ends.count - 1].at = now }
+        ends.removeAll { $0.offset == offset || now - $0.at > Self.kept }
+        ends.append((offset, now))
+    }
+
+    func recent(at now: ContinuousClock.Instant = .now) -> [CGFloat] {
+        ends.filter { now - $0.at <= Self.kept }.map(\.offset)
+    }
+
+    /// Longer than a late jump was seen to take after the next block, half a second to one; no
+    /// longer, as a tap on the status bar can pass where an end was.
+    private static let kept = Duration.seconds(5)
 }
 
 
