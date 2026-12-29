@@ -9,7 +9,8 @@ struct ProvidersListTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func groups() -> [ProviderAccounts.Group] {
-        ProviderAccounts(machines: ProvidersFixture.tidyMachines(now: now), now: now).groups
+        ProviderAccounts(machines: ProvidersFixture.tidyMachines(now: now), hubLogins: ProvidersFixture.tidyLogins,
+                         now: now).groups
     }
 
     private func login(_ provider: Provider, _ title: String) throws -> ProviderAccounts.Login {

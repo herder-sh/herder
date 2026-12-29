@@ -47,6 +47,9 @@ struct ProviderAccounts: Equatable {
         var weekly: WindowLeft?
         /// The hub it comes through, when this device knows it.
         var hub: Hub?
+        /// The hub login it runs on, as the hub last listed it; nil until it did, and for
+        /// anyone but the hub's owners, whom it does not tell.
+        var listed: ProviderLogin?
 
         var id: String { ProviderAccounts.key(account) }
 
@@ -103,11 +106,49 @@ struct ProviderAccounts: Equatable {
         var machines: String { on.map(\.name).joined(separator: ", ") }
 
         /// Whether it is signed out on every machine it is on.
-        var signedOutEverywhere: Bool { !on.isEmpty && on.allSatisfy { !$0.signedOut.isEmpty } }
+        var signedOutEverywhere: Bool {
+            signedOutOnHub || !on.isEmpty && on.allSatisfy { !$0.signedOut.isEmpty }
+        }
 
         /// Whether the login stands out: near one of its limits, signed out or missing on a
-        /// machine.
-        var needsAttention: Bool { headroom != .plenty || !missing.isEmpty || on.contains { !$0.signedOut.isEmpty } }
+        /// machine, or one the hub cannot use now.
+        var needsAttention: Bool {
+            headroom != .plenty || !missing.isEmpty || on.contains { !$0.signedOut.isEmpty }
+                || stateOnHub.map { $0 != .active } ?? false
+        }
+
+        /// The state of the hub login it runs on, as the hub reports it; while the hub did not,
+        /// signed out when a machine found it so. Nil when neither says, and for a login that
+        /// is no hub login.
+        var stateOnHub: ProviderLoginState? {
+            guard hubLogin != nil else { return nil }
+            return listed?.state ?? (on.contains { !$0.signedOut.isEmpty } ? .needsSignIn : nil)
+        }
+
+        /// Whether it is a hub login that is signed out, so on every machine of its hub at once.
+        var signedOutOnHub: Bool { stateOnHub == .needsSignIn }
+
+        /// A hub login's state in the hub's words (`HubLogins`), "Ready" only for one the hub
+        /// reports in use; nil for a login that is no hub login. `short` leaves out when it
+        /// comes back.
+        func hubState(short: Bool = false, now: Date = .now) -> (text: String, tone: Tone)? {
+            guard hubLogin != nil else { return nil }
+            guard let state = stateOnHub else { return ("State unknown", .neutral) }
+            guard let tone = HubLogins.stateTone(state) else { return ("Ready", .success) }
+            guard !short, let listed else { return (HubLogins.shortStateLabel(state), tone) }
+            return (HubLogins.stateLabel(listed, now: now), tone)
+        }
+
+        /// Whether this device's user can sign it in again on its hub, which needs it.
+        var canSignInOnHub: Bool { signedOutOnHub && listed != nil && hub?.owner == true }
+
+        /// Why sessions on a signed-out hub login fail, and who fixes it: only the hub's owners
+        /// sign it in again.
+        var signedOutOnHubDetail: String {
+            let who = hub?.owner == true ? "you sign in again" : "an owner of the hub signs in again"
+            return "\(ModelCatalog.providerName(provider)) no longer accepts its sign-in. "
+                + "Sessions on it fail on every machine on \(Scope.hub(hub?.name ?? "").place) until \(who)."
+        }
 
         /// The open sessions on the login's accounts, as `machines` count them.
         func sessions(in machines: [MachineSummary]) -> Int {
@@ -147,7 +188,9 @@ struct ProviderAccounts: Equatable {
 
     let groups: [Group]
 
-    init(machines: [Machine], now: Date = .now) {
+    /// The accounts of `machines`; `hubLogins` is what each hub last listed of its logins, for
+    /// the state of those that run on them.
+    init(machines: [Machine], hubLogins: [HostId: [ProviderLogin]] = [:], now: Date = .now) {
         let daemons = machines.filter { $0.hosts.isEmpty && $0.role != nil }
         var firsts: [String: Herder.Account] = [:]
         // Hub is no login: it picks one of the hub's logins, which are listed.
@@ -188,12 +231,13 @@ struct ProviderAccounts: Equatable {
                 ? AccountPage.hub(of: on.map(\.hostId), in: machines)
                     .map { Hub(hostId: $0.hostId, name: $0.name, owner: $0.role == .owner) }
                 : nil
+            let listed = hub.flatMap { hubLogins[$0.hostId] }?.first { $0.name == account.hubLogin }
             return Login(provider: account.provider, email: account.email, account: account,
                          // A hub login is on every host of its hub by itself: none sets it up.
                          on: on.map(place),
                          missing: account.hubLogin == nil ? daemons.filter { !covered($0) }.map(place) : [],
                          session: Self.latest("Session", of: windows, now: now),
-                         weekly: Self.latest("Weekly", of: windows, now: now), hub: hub)
+                         weekly: Self.latest("Weekly", of: windows, now: now), hub: hub, listed: listed)
         }
         groups = Dictionary(grouping: logins, by: \.provider)
             .map { Group(provider: $0.key, logins: $0.value.sorted(by: Self.attentionFirst)) }
@@ -295,6 +339,8 @@ struct ProvidersOverview {
     /// The CLI installs and updates this device runs or ran, by job.
     let installs: [JobKey: JobProgress]
     let signedOut: [SignedOut]
+    /// The hub logins that are signed out, each on every machine of its hub at once.
+    let signedOutOnHub: [ProviderAccounts.Login]
     let failedInstalls: [FailedInstall]
     /// The failed installs Fix with AI is offered for.
     let fixable: Set<JobKey>
@@ -306,7 +352,10 @@ struct ProvidersOverview {
         self.versions = versions
         self.installs = installs
         self.fixable = fixable
-        signedOut = accounts.groups.flatMap(\.logins).flatMap { login in
+        let logins = accounts.groups.flatMap(\.logins)
+        signedOutOnHub = logins.filter(\.signedOutOnHub)
+        // A hub login signs in on its hub, never on one machine.
+        signedOut = logins.filter { $0.hubLogin == nil }.flatMap { login in
             login.on.flatMap { place in
                 place.signedOut.map { SignedOut(login: login, place: place, accountId: $0) }
             }
@@ -325,7 +374,8 @@ struct ProvidersOverview {
         let keys = fleet.activity.keys.filter(\.isInstall)
         let installs = keys.map { ($0, fleet.progress($0)) }
         let failed = keys.filter { fleet.progress($0).failed }
-        self.init(accounts: ProviderAccounts(machines: fleet.machines), versions: ProviderVersions(machines: fleet.machines),
+        self.init(accounts: ProviderAccounts(machines: fleet.machines, hubLogins: fleet.providerLogins),
+                  versions: ProviderVersions(machines: fleet.machines),
                   installs: Dictionary(installs) { _, last in last }, fixable: Set(failed.filter(fleet.canFix)),
                   outputs: Dictionary(failed.map { ($0, fleet.failureOutput($0)) }) { _, last in last })
     }
@@ -342,13 +392,16 @@ struct ProvidersOverview {
 
     /// Whether something stops sessions until the user acts; an account missing on a machine
     /// does not, so the page notes it with the accounts instead.
-    var needsAttention: Bool { !signedOut.isEmpty || !failedInstalls.isEmpty }
+    var needsAttention: Bool { needSignIn > 0 || !failedInstalls.isEmpty }
+
+    /// How many sign-ins are due: each account signed out on a machine, and each hub login once.
+    var needSignIn: Int { signedOut.count + signedOutOnHub.count }
 
     /// "5 accounts · 1 needs sign-in · 3 updates"; the counts that are zero say nothing.
     var status: String {
         let logins = accounts.groups.flatMap(\.logins).count
         var parts = [logins == 1 ? "1 account" : "\(logins) accounts"]
-        if !signedOut.isEmpty { parts.append(signedOut.count == 1 ? "1 needs sign-in" : "\(signedOut.count) need sign-in") }
+        if needSignIn > 0 { parts.append(needSignIn == 1 ? "1 needs sign-in" : "\(needSignIn) need sign-in") }
         let updates = updatable.count
         if updates > 0 { parts.append(updates == 1 ? "1 update" : "\(updates) updates") }
         return parts.joined(separator: " · ")
@@ -407,9 +460,12 @@ struct ProvidersView: View {
         case login(Setup)
         /// A new account of one provider, from its group's Add….
         case add(Herder.Provider)
+        /// Signing one of a hub's logins in again, on the hub of this name.
+        case signInAgain(LoginAdder, hub: String)
 
         var id: String {
             switch self {
+            case .signInAgain(let adder, _): "sign-in-again/\(adder.again?.name ?? "")"
             case .setUp: "set-up"
             case .add(let provider): "add/\(provider)"
             case .login(let setup): "login/\(setup.hostId)/\(setup.draft.provider)"
@@ -434,7 +490,11 @@ struct ProvidersView: View {
             Button("Add account", systemImage: "plus") { sheet = .addAccount }
             #endif
         }
-        .refreshable { await fleet.refreshUsage(over: period, force: true) }
+        .refreshable {
+            await fleet.refreshProviderLogins()
+            await fleet.refreshUsage(over: period, force: true)
+        }
+        .task(id: fleet.loginHubs) { await fleet.refreshProviderLogins() }
         .task(id: fleet.lists.machines.filter { $0.connected && $0.hosts.isEmpty }.map(\.hostId)) {
             await fleet.refreshUsage(over: period)
         }
@@ -442,6 +502,7 @@ struct ProvidersView: View {
             switch presented {
             case .setUp: SetUpSheet(fleet: fleet) { self.presented = .login($0) }
             case .add(let provider): AddAccountSheet(fleet: fleet, initialProvider: provider)
+            case .signInAgain(let adder, let hub): AddProviderLoginSheet(adder: adder, hub: hub)
             case .login(let setup):
                 AddAccountSheet(fleet: fleet, hostId: setup.hostId, initialProvider: setup.draft.provider,
                                 initialDraft: setup.draft)
@@ -500,6 +561,11 @@ struct ProvidersView: View {
         ProvidersPage(overview: overview, actions: ProvidersPage.Actions(
             open: { pages.open(.account(loginId: $0.id)) },
             signIn: { fleet.relogin($0.accountId, on: $0.place.hostId) },
+            signInOnHub: { login in
+                if let adder = LoginAdder(fleet: fleet, again: login) {
+                    presented = .signInAgain(adder, hub: login.hub?.name ?? "")
+                }
+            },
             retry: { fleet.retry($0) },
             fix: { fixing = $0 },
             install: { fleet.install($0.provider, on: $0.hostId) },
@@ -568,6 +634,8 @@ struct ProvidersPage: View {
     struct Actions {
         let open: (ProviderAccounts.Login) -> Void
         let signIn: (ProvidersOverview.SignedOut) -> Void
+        /// Signs one of the hub's logins in again, on the hub.
+        var signInOnHub: (ProviderAccounts.Login) -> Void = { _ in }
         let retry: (JobKey) -> Void
         /// Starts a session on the machine that fixes a failed install.
         let fix: (JobKey) -> Void
@@ -632,7 +700,9 @@ struct ProvidersPage: View {
             removals = ProviderAccountRow.removals(target) { actions.remove(login, target, $0) }
             if LoginTarget.renamable(login) { rename = { actions.rename(login, target) } }
         }
-        return ProviderAccountRow(login: login, open: { actions.open(login) }, rename: rename, removals: removals)
+        return ProviderAccountRow(login: login, open: { actions.open(login) }, rename: rename,
+                                  signInAgain: login.canSignInOnHub ? { actions.signInOnHub(login) } : nil,
+                                  removals: removals)
     }
 
     // MARK: Needs you
@@ -640,9 +710,12 @@ struct ProvidersPage: View {
     /// Signed-out accounts and failed installs, each a callout with its fix beside it.
     private var attention: some View {
         VStack(alignment: .leading, spacing: Space.p8) {
-            SectionHeader("Needs you", count: overview.signedOut.count + overview.failedInstalls.count,
+            SectionHeader("Needs you", count: overview.needSignIn + overview.failedInstalls.count,
                           tint: Theme.attention)
                 .frame(minHeight: Theme.sectionHeight)
+            ForEach(overview.signedOutOnHub) { login in
+                HubSignedOutCallout(login: login) { actions.signInOnHub(login) }
+            }
             ForEach(overview.signedOut) { signedOut in
                 Callout(tone: .warning,
                         title: "\(ModelCatalog.providerName(signedOut.login.provider)) · \(signedOut.login.title) is signed out on \(signedOut.place.name)",
@@ -705,6 +778,25 @@ struct ProvidersPage: View {
     }
 }
 
+/// One of a hub's logins signed out, on Providers and on its page: why sessions on it fail, and
+/// for the hub's owners the sign-in that fixes it; anyone else reads that an owner has to.
+struct HubSignedOutCallout: View {
+    let login: ProviderAccounts.Login
+    let signIn: () -> Void
+
+    var body: some View {
+        Callout(tone: .danger,
+                title: "\(ModelCatalog.providerName(login.provider)) · \(login.title) is signed out on \(Scope.hub(login.hub?.name ?? "").place)",
+                message: login.signedOutOnHubDetail) {
+            if login.canSignInOnHub {
+                Button("Sign in again…", action: signIn)
+                    .buttonStyle(.secondary)
+                    .accessibilityIdentifier("hub-login-again-\(login.id)")
+            }
+        }
+    }
+}
+
 /// A login in the Providers list, as a group's row: its email (or label), a line saying what
 /// kind of login it is and where it works, so a hub login and a machine login of one email
 /// never read alike; what is left of its tightest limit window and its state. The row opens
@@ -714,6 +806,8 @@ struct ProviderAccountRow: View {
     let login: ProviderAccounts.Login
     let open: () -> Void
     var rename: (() -> Void)?
+    /// Signs a signed-out hub login in again, for the hub's owners.
+    var signInAgain: (() -> Void)?
     /// What its menu removes, each named for where from: one of the hub's logins from the hub,
     /// a machine's login from one machine.
     var removals: [Removal] = []
@@ -811,6 +905,7 @@ struct ProviderAccountRow: View {
         if let email = login.email {
             Button("Copy email", systemImage: "doc.on.doc") { Clipboard.string = email }
         }
+        if let signInAgain { Button("Sign in again…", systemImage: "arrow.clockwise", action: signInAgain) }
         if let rename { Button("Rename…", systemImage: "pencil", action: rename) }
         if !removals.isEmpty { Divider() }
         ForEach(removals, id: \.title) { removal in
@@ -834,13 +929,19 @@ struct ProviderAccountRow: View {
         return parts.compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
-    /// The login's state as a dot and a word: signed out somewhere, out of a limit window,
-    /// fallback-only, else ready. One at 0% left is not ready, whatever its sign-in says.
-    nonisolated static func state(_ login: ProviderAccounts.Login) -> (text: String, tone: Tone) {
-        if login.on.contains(where: { !$0.signedOut.isEmpty }) { return ("Signed out", .warning) }
+    /// The login's state as a dot and a word: what stops a hub login, as the hub reports it;
+    /// signed out somewhere, out of a limit window, fallback-only, else ready. One at 0% left is
+    /// not ready, whatever its sign-in says, nor is a hub login whose state is not known.
+    nonisolated static func state(_ login: ProviderAccounts.Login, now: Date = .now) -> (text: String, tone: Tone) {
+        let ready = login.hubState(now: now) ?? ("Ready", .success)
+        if let state = login.stateOnHub {
+            if state != .active { return ready }
+        } else if login.on.contains(where: { !$0.signedOut.isEmpty }) {
+            return ("Signed out", .warning)
+        }
         if let tightest = login.tightest, tightest.window.percentLeft.rounded() <= 0 { return ("At limit", .danger) }
         if !login.fallbackOn.isEmpty { return ("Fallback", .neutral) }
-        return ("Ready", .success)
+        return ready
     }
 }
 

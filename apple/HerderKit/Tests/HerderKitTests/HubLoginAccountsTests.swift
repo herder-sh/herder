@@ -47,6 +47,120 @@ func hubLoginFleetMachines(member: Bool = false, now: Date = .now) -> [Machine] 
     ]
 }
 
+/// The logins of `hubLoginFleetMachines`' hub as it lists them: Ada's in `state`, Ops cooling
+/// down for an hour, Spare in use. No machine reports any of them signed out.
+func hubLoginFleetLogins(_ state: ProviderLoginState = .needsSignIn, now: Date = .now) -> [HostId: [ProviderLogin]] {
+    ["h-hub": [
+        ProviderLogin(name: "claude-ada@example.com.json", provider: "claude", label: "Work", email: "ada@example.com",
+                      pin: "work", state: state, until: nil, message: "Refresh token expired"),
+        ProviderLogin(name: "claude-ops@example.com.json", provider: "claude", label: "ops@example.com",
+                      email: "ops@example.com", pin: "ops", state: .coolingDown,
+                      until: now.addingTimeInterval(3600).ISO8601Format(), message: "quota exhausted"),
+        ProviderLogin(name: "claude-spare.json", provider: "claude", label: "Spare", pin: "spare", state: .active,
+                      until: nil, message: nil),
+    ]]
+}
+
+/// What Providers and a hub login's page say of its state: what the hub reports, not what the
+/// machines do.
+@MainActor struct HubLoginStateTests {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func overview(_ logins: [HostId: [ProviderLogin]], machines: [Machine]? = nil) -> ProvidersOverview {
+        let machines = machines ?? hubLoginFleetMachines(now: now)
+        return ProvidersOverview(accounts: ProviderAccounts(machines: machines, hubLogins: logins, now: now),
+                                 versions: ProviderVersions(machines: machines), installs: [:])
+    }
+
+    private func login(_ pin: String, in overview: ProvidersOverview) throws -> ProviderAccounts.Login {
+        try #require(overview.accounts.groups.flatMap(\.logins).first { $0.account.accountId == "vault-\(pin)" })
+    }
+
+    @Test func aLoginOnlyTheHubKnowsIsSignedOutNeedsYou() throws {
+        let overview = overview(hubLoginFleetLogins(now: now))
+        let work = try login("work", in: overview)
+        #expect(work.on.allSatisfy { $0.signedOut.isEmpty })
+        #expect(ProviderAccountRow.state(work, now: now).text == "Signed out")
+        #expect(ProviderAccountRow.state(work, now: now).tone == .danger)
+        // Once, not once per machine.
+        #expect(overview.signedOutOnHub.map(\.id) == [work.id] && overview.signedOut.isEmpty)
+        #expect(overview.needsAttention && work.needsAttention)
+        #expect(overview.status == "4 accounts · 1 needs sign-in")
+        #expect(work.signedOutOnHubDetail == "Claude no longer accepts its sign-in. "
+                + "Sessions on it fail on every machine on hub home-hub until you sign in again.")
+        #expect(work.canSignInOnHub)
+        // Its page says the same, beside its title and on each machine's row.
+        #expect(AccountPage.chip(work, rows: [])?.text == "Signed out")
+        #expect(work.hubState(short: true)?.text == "Signed out")
+        // The machine's own login of that email is none of the hub's.
+        let own = try #require(overview.accounts.groups.flatMap(\.logins).first { $0.account.accountId == "main" })
+        #expect(own.hubState() == nil && ProviderAccountRow.state(own).text == "Ready")
+    }
+
+    @Test(arguments: [(ProviderLoginState.active, "Ready", "Hub · all machines"), (.error, "Failing", "Failing"),
+                      (.disabled, "Turned off", "Turned off"), (.needsSignIn, "Signed out", "Signed out")])
+    func eachStateReadsAsTheHubReportsIt(state: ProviderLoginState, text: String, chip: String) throws {
+        let overview = overview(hubLoginFleetLogins(state, now: now))
+        let work = try login("work", in: overview)
+        #expect(ProviderAccountRow.state(work, now: now).text == text)
+        #expect(work.hubState(short: true, now: now)?.text == text)
+        #expect(AccountPage.chip(work, rows: [], now: now)?.text == chip)
+        #expect(overview.signedOutOnHub.isEmpty == (state != .needsSignIn))
+    }
+
+    @Test func aLoginCoolingDownSaysUntilWhen() throws {
+        let ops = try login("ops", in: overview(hubLoginFleetLogins(now: now)))
+        let text = HubLogins.stateLabel(try #require(ops.listed), now: now)
+        #expect(text.hasPrefix("Cooling down, back in 1"))
+        #expect(ProviderAccountRow.state(ops, now: now).text == text)
+        #expect(AccountPage.chip(ops, rows: [], now: now)?.text == text)
+        #expect(ops.hubState(short: true, now: now)?.text == "Cooling down")
+    }
+
+    /// A hub tells its logins' states to its owners only: no one else reads "Ready".
+    @Test func aStateTheHubDidNotTellIsNeverReady() throws {
+        let machines = hubLoginFleetMachines(member: true, now: now)
+        let work = try login("work", in: overview([:], machines: machines))
+        #expect(ProviderAccountRow.state(work, now: now).text == "State unknown")
+        #expect(work.hubState(short: true)?.text == "State unknown")
+        #expect(AccountPage.hubNote(owner: false).contains("Only the hub’s owners see its state, sign it in again"))
+    }
+
+    @Test func someoneWhoIsNoOwnerIsToldAnOwnerHasToSignIn() throws {
+        var machines = hubLoginFleetMachines(member: true, now: now)
+        let at = try #require(machines[0].accounts.firstIndex { $0.accountId == "vault-work" })
+        machines[0].accounts[at].needsLogin = now.ISO8601Format()
+        let overview = overview([:], machines: machines)
+        let work = try login("work", in: overview)
+        #expect(overview.signedOutOnHub.map(\.id) == [work.id] && overview.signedOut.isEmpty)
+        #expect(!work.canSignInOnHub)
+        #expect(work.signedOutOnHubDetail.hasSuffix("until an owner of the hub signs in again."))
+    }
+
+    /// Signing in again on the hub is what turns the pages' "Signed out" to "Ready".
+    @Test func signingInAgainUpdatesWhatThePagesShow() async throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            throw CancellationError()
+        }
+        fleet.setMachinesForTesting(hubLoginFleetMachines())
+        #expect(fleet.loginHubs == ["h-hub"])
+        let hub = FakeLoginsHub()
+        hub.logins = try #require(hubLoginFleetLogins()["h-hub"])
+        let logins = hub.model { fleet.providerLogins["h-hub"] = $0 }
+        await logins.reload()
+        #expect(ProvidersOverview(fleet: fleet).status == "4 accounts · 1 needs sign-in")
+        let work = try #require(ProvidersOverview(fleet: fleet).signedOutOnHub.first)
+        #expect(LoginAdder(fleet: fleet, again: work)?.again?.name == "claude-ada@example.com.json")
+        let adder = LoginAdder(logins: logins, again: work.listed)
+        await adder.start()
+        adder.address = "http://localhost:54545/callback?code=good&state=state1"
+        #expect(await adder.complete())
+        #expect(ProvidersOverview(fleet: fleet).status == "4 accounts")
+        fleet.setMachinesForTesting(hubLoginFleetMachines(member: true))
+        #expect(fleet.loginHubs.isEmpty)
+    }
+}
+
 struct HubLoginAccountsTests {
     @MainActor @Test func aNewSessionStartsOnAHubLoginBeforeTheMachinesOwn() throws {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
@@ -175,7 +289,7 @@ struct HubLoginAccountsTests {
 
     @Test func drawsTheProvidersAccounts() async throws {
         let machines = hubLoginFleetMachines()
-        let overview = ProvidersOverview(accounts: ProviderAccounts(machines: machines),
+        let overview = ProvidersOverview(accounts: ProviderAccounts(machines: machines, hubLogins: hubLoginFleetLogins()),
                                          versions: ProviderVersions(machines: machines), installs: [:])
         let page = ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -185,7 +299,7 @@ struct HubLoginAccountsTests {
             }
             .padding(20)
         }
-        try await shoot(page, width: Self.pageWidth, height: 420, named: "hub-logins-providers-\(Self.device).png")
+        try await shoot(page, width: Self.pageWidth, height: 560, named: "hub-logins-providers-\(Self.device).png")
     }
 
     @Test(arguments: [false, true])
@@ -205,6 +319,8 @@ struct HubLoginAccountsTests {
             throw CancellationError()
         }
         fleet.setMachinesForTesting(hubLoginFleetMachines(member: member))
+        // The hub lists its logins to its owners only.
+        if !member { fleet.providerLogins = hubLoginFleetLogins() }
         return fleet
     }
 

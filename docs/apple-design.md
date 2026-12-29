@@ -634,6 +634,13 @@ under (`ProviderAccounts.identity`). The row lists the login's machines by name.
   header; narrow (iPhone, a narrow pane): the login, its label and machines under it, and its
   session window. A limit not reported is a blank cell, not "No limits reported"; a login
   signed out everywhere says Signed out.
+- **A hub login's state** is the hub's (`ProviderLogin.state`, in `HubLogins`' words), here and on
+  its Account page: Signed out, "Cooling down, back in 59m", Failing or Turned off; Ready only for
+  one the hub reports in use. `Fleet.refreshProviderLogins` asks each hub the user owns when either
+  page opens. A hub tells its owners only, so anyone else, and an owner whose hub has not answered,
+  reads State unknown. A signed-out one is under **Needs you** once, not once per machine, with
+  **Sign in again…** (`AddProviderLoginSheet`) for the hub's owners; anyone else is told an owner
+  has to do it (`HubSignedOutCallout`).
 - **Rename and remove from the list**: the row's context menu (Mac, and a long press on
   iPhone) has Open, Rename… and Remove…; on iPhone a trailing swipe has Remove and Rename. The
   rules are #734's: only an owner sees them. A machine's login is renamed on every connected
@@ -1315,7 +1322,8 @@ Xcode preview.
 
 `AccountPage` is one login across the machines (`ProviderAccounts.Login`: the accounts with one
 provider and email). Its header is the provider's mark, the email or label, a "Signed out" chip
-when any machine reports the login signed out (`Account.needs_login`), and "Claude · work · on 2
+when any machine reports the login signed out (`Account.needs_login`), or for a hub login the state
+its hub reports when it is not in use (§4.4.2), and "Claude · work · on 2
 machines · primary" (or "fallback", or "fallback on trash-can-01" when machines disagree); its
 action sets the login up on the first owned machine that lacks it.
 
