@@ -147,6 +147,28 @@ struct TranscriptScrollState: Equatable {
     static let endSlack: CGFloat = 2
 }
 
+/// Where a transcript's end was in the last few seconds: where a jump to it can still land, on
+/// a busy phone, after another block has come.
+struct TranscriptEnds {
+    private var ends: [(offset: CGFloat, at: ContinuousClock.Instant)] = []
+
+    /// The end is at `offset`, or a jump to it goes there. The one before was the end until now,
+    /// however long ago it was added: nothing tells of a view that rests there.
+    mutating func add(_ offset: CGFloat, at now: ContinuousClock.Instant = .now) {
+        if !ends.isEmpty { ends[ends.count - 1].at = now }
+        ends.removeAll { $0.offset == offset || now - $0.at > Self.kept }
+        ends.append((offset, now))
+    }
+
+    func recent(at now: ContinuousClock.Instant = .now) -> [CGFloat] {
+        ends.filter { now - $0.at <= Self.kept }.map(\.offset)
+    }
+
+    /// Longer than such an app takes over one update; no longer, as a tap on the status bar
+    /// can pass where an end was.
+    private static let kept = Duration.seconds(5)
+}
+
 
 /// Logs the transcript's scroll state, to find out why a long transcript goes blank. Numbers
 /// and block ids only: a transcript's text is its owner's. A plain box, not observed: logging
