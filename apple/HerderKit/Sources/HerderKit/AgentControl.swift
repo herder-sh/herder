@@ -106,8 +106,8 @@ public final class AgentControl {
         if voice.state == .finishing {
             // iOS froze herder over the last words, which it now has the time to write down.
             phone.stayAwake { [weak self] in self?.outOfTime() }
-            let deadline = clock.now + .seconds(8)
-            while voice.state == .finishing, clock.now < deadline { try? await Task.sleep(for: .milliseconds(50)) }
+            // Eight seconds of its own time, which a freeze does not use up.
+            for _ in 0..<160 where voice.state == .finishing { try? await Task.sleep(for: .milliseconds(50)) }
             guard voice.state != .finishing else { throw NeedsApp.audio }
         }
         guard let fleet = voice.fleet else { throw NeedsApp.profile }
