@@ -224,7 +224,56 @@ extension EnvironmentValues {
     @Entry var underAgentPanel = false
     /// The page a message from the agent's chat can name; `nil` where there is none to add.
     @Entry var agentPage: AgentPage?
+    /// Takes images and files for the composer from all of the agent's chat, not its box alone.
+    @Entry var composerIntake: ComposerIntake?
 }
+
+/// The way into the agent's composer for what is dropped or pasted elsewhere in its chat.
+@MainActor final class ComposerIntake {
+    var drop: (([NSItemProvider]) -> Bool)?
+    #if os(macOS)
+    var paste: ((NSPasteboard) -> Bool)?
+    #endif
+}
+
+#if os(macOS)
+/// Behind the agent's chat: ⌘V with an image attaches it also after a click in the transcript,
+/// which takes the keyboard from the composer; and a drop on the chat stays out of the page's own
+/// composer, which may be under it.
+struct ImageCatcher: NSViewRepresentable {
+    let intake: ComposerIntake
+
+    func makeNSView(context: Context) -> Catcher { Catcher(intake) }
+    func updateNSView(_ view: Catcher, context: Context) {}
+
+    final class Catcher: NSView {
+        private let intake: ComposerIntake
+
+        init(_ intake: ComposerIntake) {
+            self.intake = intake
+            super.init(frame: .zero)
+            registerForDraggedTypes([.fileURL, .png, .tiff])
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { .copy }
+        override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool { take(sender.draggingPasteboard) }
+
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            let keys = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            // A text being written, here or on the page, takes its own.
+            let typing = (window?.firstResponder as? NSText)?.isEditable == true
+            guard keys == .command, event.charactersIgnoringModifiers == "v", !typing, ImageAttachment.available() else {
+                return super.performKeyEquivalent(with: event)
+            }
+            return take(.general)
+        }
+
+        func take(_ board: NSPasteboard) -> Bool { intake.paste?(board) ?? false }
+    }
+}
+#endif
 
 /// The agent's chat over the window: whether it is open, and the page behind it.
 struct AgentAccess {
@@ -349,6 +398,7 @@ struct AgentPanel: View {
     /// Moves the chat over its window by its header: so far, and whether it was let go.
     var move: ((CGSize, Bool) -> Void)?
     @GestureState private var moved = CGSize.zero
+    @State private var intake = ComposerIntake()
     /// The page behind, followed apart from this view's body: a session's name changes with
     /// everything that session streams.
     @State private var page: String?
@@ -384,7 +434,12 @@ struct AgentPanel: View {
                 AgentAway(fleet: fleet, drafts: drafts)
             }
         }
+        #if os(macOS)
+        .background { ImageCatcher(intake: intake) }
+        #endif
         .background(.ground)
+        .environment(\.composerIntake, intake)
+        .onDrop(of: [.fileURL, .image], isTargeted: nil) { intake.drop?($0) ?? false }
         .onChange(observing: access.page, initial: true) { _, shown in page = shown }
         #if os(iOS)
         // Over the composer, which the words go to when they cannot be sent. Where the chat floats

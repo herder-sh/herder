@@ -435,7 +435,7 @@ import AppKit
     }
 
     /// The window with the line at its foot, then with the chat open at its right, and moved.
-    @Test(arguments: ["closed", "question", "waiting", "ready", "moved"], ["dark", "light"])
+    @Test(arguments: ["closed", "question", "waiting", "ready", "images", "moved"], ["dark", "light"])
     func drawsTheWindow(what: String, appearance: String) async throws {
         let place = AgentPlace(right: what == "moved" ? 420 : 0, bottom: what == "moved" ? 60 : 0)
         UserDefaults.standard.set(place.right, forKey: AgentPlace.rightKey)
@@ -443,7 +443,13 @@ import AppKit
         defer { for key in [AgentPlace.rightKey, AgentPlace.bottomKey] { UserDefaults.standard.removeObject(forKey: key) } }
         UserDefaults.standard.set(false, forKey: "sidebarCollapsed")
         defer { UserDefaults.standard.removeObject(forKey: "sidebarCollapsed") }
-        let fleet = try Self.fleet(what == "closed" ? "news" : what == "moved" ? "ready" : what)
+        let fleet = try Self.fleet(what == "closed" ? "news" : what == "moved" || what == "images" ? "ready" : what)
+        let drafts = PromptDrafts(directory: temporaryProfile())
+        if what == "images" {
+            drafts.save(.init(text: "What is wrong here? [Image #1] [Image #2] ",
+                              images: [try AgentSample.image(1, width: 640, height: 400), try AgentSample.image(2, width: 300, height: 400)]),
+                        for: PromptDrafts.agentKey)
+        }
         // The microphone is on the line of the fleet that is talked to.
         AgentVoice.shared.fleet = fleet
         defer { AgentVoice.shared.fleet = nil }
@@ -451,7 +457,7 @@ import AppKit
                                 session: .constant(AgentSample.task), draft: .constant(nil), people: FleetPeople(fleet: fleet),
                                 opened: { _ in }, perform: { _ in },
                                 agent: Self.access(open: what != "closed", page: "Add a dark theme"),
-                                drafts: PromptDrafts(directory: temporaryProfile()))
+                                drafts: drafts)
         try await shoot(view, width: 1240, height: 760, appearance: appearance, named: "window-\(what)")
     }
 
@@ -463,6 +469,34 @@ import AppKit
                                access: Self.access(open: true, page: page, added: what == "added" ? page : nil),
                                drafts: PromptDrafts(directory: temporaryProfile()))
         try await shoot(panel, width: 393, height: 760, appearance: appearance, named: "chat-\(what)")
+    }
+
+    /// An image pasted or dropped anywhere in the chat is in its composer, marked in its text.
+    @Test func theChatTakesImagesAnywhere() async throws {
+        let drafts = PromptDrafts(directory: temporaryProfile())
+        let panel = AgentPanel(fleet: try Self.fleet("ready"), access: Self.access(open: true), drafts: drafts)
+        let host = NSHostingView(rootView: panel.frame(width: AgentPanel.size.width, height: AgentPanel.size.height))
+        host.frame = NSRect(origin: .zero, size: AgentPanel.size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        func find(_ view: NSView) -> ImageCatcher.Catcher? {
+            if let catcher = view as? ImageCatcher.Catcher { return catcher }
+            for child in view.subviews { if let catcher = find(child) { return catcher } }
+            return nil
+        }
+        let image = try AgentSample.image(1)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.setData(image.data, forType: .png)
+        #expect(await eventually {
+            host.layoutSubtreeIfNeeded()
+            return find(host)?.take(board) == true
+        })
+        #expect(await eventually {
+            let kept = drafts.load(PromptDrafts.agentKey)
+            return kept?.herderImages == [image] && kept?.text.contains("[Image #1]") == true
+        })
+        #expect(find(host)?.registeredDraggedTypes.contains(.png) == true)
     }
 
     private func shoot(_ content: some View, width: CGFloat, height: CGFloat, appearance: String, named name: String) async throws {

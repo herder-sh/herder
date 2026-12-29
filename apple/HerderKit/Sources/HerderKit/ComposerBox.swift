@@ -61,6 +61,7 @@ struct ComposerBox<Footer: View>: View {
     @Environment(\.underAgentPanel) private var underAgentPanel
     @Environment(\.inAgentPanel) private var inAgentPanel
     @Environment(\.agentPage) private var agentPage
+    @Environment(\.composerIntake) private var intake
     /// Who this composer is to `AppCommands`, which stops its dictation.
     @State private var composerId = UUID()
     #if os(iOS)
@@ -96,6 +97,8 @@ struct ComposerBox<Footer: View>: View {
                 if let passageComments, !passageComments.items.isEmpty { PassageCommentChips(comments: passageComments) }
                 if !files.isEmpty { FileStrip(files: files) { files.remove(at: $0) } }
                 #if os(macOS)
+                // The agent's chat is too narrow for chips alone to tell its images apart.
+                if inAgentPanel, !images.isEmpty { AttachmentStrip(images: images, remove: remove) }
                 PromptEditor(
                     text: $text, focused: $editing, images: images, pastes: pastes, skills: skills,
                     addImages: add, addFiles: attach, addPaste: addPaste, submit: submit,
@@ -148,21 +151,7 @@ struct ComposerBox<Footer: View>: View {
             .surface(radius: Radius.xl, border: edge)
             .contentShape(.rect)
             .onTapGesture { focus() }
-            .onDrop(of: [.fileURL, .image], isTargeted: nil) { providers in
-                loading += 1
-                Task {
-                    // A file on this device goes by its URL, as picked; an image dragged out of
-                    // an app, by its bytes.
-                    let urls = await FileAttachment.urls(providers)
-                    if urls.isEmpty {
-                        text += add(await ImageAttachment.load(providers))
-                    } else {
-                        attach(urls)
-                    }
-                    loading -= 1
-                }
-                return true
-            }
+            .onDrop(of: [.fileURL, .image], isTargeted: nil, perform: drop)
             // Where it runs, as plain text under the box, lined up with the prompt's text.
             HStack(spacing: compact ? Space.p12 : Space.p16) {
                 HStack(spacing: compact ? Space.p12 : Space.p16) { footer }
@@ -231,6 +220,13 @@ struct ComposerBox<Footer: View>: View {
         // So Speak to Chat's key stops what it started.
         .onChange(of: dictation.listening) { _, listening in
             AppCommands.shared.dictation(composerId, stop: listening ? { [dictation] in dictation.stop() } : nil)
+        }
+        // What is dropped or pasted anywhere in the agent's chat comes here.
+        .onAppear {
+            intake?.drop = drop
+            #if os(macOS)
+            intake?.paste = take
+            #endif
         }
         // So Speak to Chat dictates here while this shows, rather than opening a chat.
         .onAppear { AppCommands.shared.composer(composerId, toggle: toggleDictation) }
@@ -571,6 +567,37 @@ struct ComposerBox<Footer: View>: View {
         .map { marker in text.isEmpty || text.hasSuffix(" ") || text.hasSuffix("\n") ? marker + " " : " " + marker + " " }
         .joined()
     }
+
+    /// Attaches what was dropped, once it is read.
+    private func drop(_ providers: [NSItemProvider]) -> Bool {
+        loading += 1
+        Task {
+            // A file on this device goes by its URL, as picked; an image dragged out of
+            // an app, by its bytes.
+            let urls = await FileAttachment.urls(providers)
+            if urls.isEmpty {
+                text += add(await ImageAttachment.load(providers))
+            } else {
+                attach(urls)
+            }
+            loading -= 1
+        }
+        return true
+    }
+
+    #if os(macOS)
+    /// Attaches a pasteboard's images and files; whether it held any.
+    private func take(_ board: NSPasteboard) -> Bool {
+        let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        if !urls.isEmpty {
+            attach(urls)
+            return true
+        }
+        let added = ImageAttachment.from(board)
+        text += add(added)
+        return !added.isEmpty
+    }
+    #endif
 
     /// Attaches files picked, imported or dropped: pictures as images, with their markers at
     /// the end of the text, anything else as files. Says why one could not go.
