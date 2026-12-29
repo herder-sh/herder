@@ -67,6 +67,8 @@ mod areas;
 #[cfg(target_os = "linux")]
 mod artifacts;
 #[cfg(target_os = "linux")]
+mod asks;
+#[cfg(target_os = "linux")]
 mod bots;
 #[cfg(target_os = "linux")]
 mod checkpoints;

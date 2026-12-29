@@ -98,6 +98,13 @@ linux = { na = "a Live Activity is the iPhone's; the Linux app has no voice inpu
 web = { na = "a Live Activity is the iPhone's; the web app has no voice input" }
 
 [[screen]]
+id = "ask-row"
+name = "An ask from the hub's list as a row in a project's list and the Sessions list's Needs you group, answered in place"
+apple = { todo = "P45.4" }
+linux = "linux/src/asks.rs:row"
+web = { todo = "P45.6" }
+
+[[screen]]
 id = "request-card"
 name = "Approval and question card"
 apple = "RequestCard"

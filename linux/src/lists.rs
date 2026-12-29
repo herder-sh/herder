@@ -194,6 +194,9 @@ impl Task {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct View {
     pub requests: Vec<Request>,
+    /// While a hub is connected, the asks of its list in the section, oldest first, in place
+    /// of `requests` (`docs/specs/asks.md`).
+    pub asks: Vec<crate::asks::HubAsk>,
     /// Sections as the sort makes them: a heading and its tasks. A day each, newest first;
     /// a project each, by name; or one untitled.
     pub days: Vec<(String, Vec<Task>)>,
@@ -395,7 +398,7 @@ impl<'a> Lists<'a> {
             let Some(entry) = projects.iter_mut().find(|p| p.project_id == project) else {
                 continue;
             };
-            if self.waiting(&key(machine, head), head) {
+            if self.waiting(machine, head) {
                 entry.waiting += 1;
             } else if head.status == SessionStatus::Running {
                 entry.running += 1;
@@ -427,7 +430,7 @@ impl<'a> Lists<'a> {
                     bots.len() - 1
                 }
             };
-            if self.waiting(&key(machine, head), head) {
+            if self.waiting(machine, head) {
                 bots[at].waiting += 1;
             } else if head.status == SessionStatus::Running {
                 bots[at].running += 1;
@@ -437,11 +440,15 @@ impl<'a> Lists<'a> {
         bots
     }
 
-    /// The requests waiting on the user in `section`, oldest first.
+    /// The requests waiting on the user in `section`, oldest first, as the sessions say them;
+    /// none of a session a connected hub covers, whose list of asks says them instead
+    /// ([`Self::asks_in`]).
     pub fn requests(&self, section: &Section) -> Vec<Request> {
         let mut requests = Vec::new();
         for (machine, head) in self.heads() {
-            if !self.in_section(machine, head, section) {
+            if !self.in_section(machine, head, section)
+                || crate::asks::covers(self.machines, runs_on(machine, head))
+            {
                 continue;
             }
             let key = key(machine, head);
@@ -561,11 +568,40 @@ impl<'a> Lists<'a> {
                     .iter()
                     .any(|text| text.to_lowercase().contains(&query))
         });
+        let mut asks = self.asks_in(section);
+        asks.retain(|ask| {
+            query.is_empty()
+                || [ask.title(), crate::asks::line(&ask.ask)]
+                    .iter()
+                    .any(|text| text.to_lowercase().contains(&query))
+        });
         View {
             requests,
+            asks,
             days,
             archived,
         }
+    }
+
+    /// The connected hubs' asks in `section`, oldest first: a project's are those of its
+    /// sessions; the Board's and Chats' those of the sessions they list, and on the Board
+    /// those of sessions not listed here too. Empty with no hub connected.
+    pub fn asks_in(&self, section: &Section) -> Vec<crate::asks::HubAsk> {
+        let mut asks = crate::asks::all(self.machines);
+        asks.retain(|ask| {
+            let head = self.heads().find(|(machine, head)| {
+                head.session_id == ask.ask.session_id && *runs_on(machine, head) == ask.ask.host_id
+            });
+            match (section, head) {
+                (Section::Project(id), _) => ask.ask.project_id == *id,
+                (Section::Board | Section::Chats, Some((machine, head))) => {
+                    self.in_section(machine, head, section)
+                }
+                (Section::Board, None) => true,
+                _ => false,
+            }
+        });
+        asks
     }
 
     /// The person's personal agent: the newest live session a machine lists as the agent of
@@ -688,6 +724,7 @@ impl<'a> Lists<'a> {
         }
         View {
             requests: Vec::new(),
+            asks: Vec::new(),
             days,
             archived,
         }
@@ -701,7 +738,8 @@ impl<'a> Lists<'a> {
                 running += 1;
             }
         }
-        (self.requests(section).len(), running)
+        let waiting = self.requests(section).len() + self.asks_in(section).len();
+        (waiting, running)
     }
 
     /// Every listed session head, with its machine.
@@ -728,7 +766,7 @@ impl<'a> Lists<'a> {
         let project = self
             .project_of(machine, head)
             .map(|id| self.project_name(&id));
-        let waiting = self.waiting(&key, head);
+        let waiting = self.waiting(machine, head);
         Task {
             title: self.title(head, session),
             status: head.status,
@@ -792,9 +830,19 @@ impl<'a> Lists<'a> {
         })
     }
 
-    fn waiting(&self, key: &SessionKey, head: &SessionHead) -> bool {
+    /// Whether a session waits for the user: while a connected hub covers its machine, while
+    /// the hub's list has an ask of the session; else while the session says so.
+    fn waiting(&self, machine: &Machine, head: &SessionHead) -> bool {
+        let host = runs_on(machine, head);
+        if crate::asks::covers(self.machines, host) {
+            return crate::tasks::hubs(self.machines)
+                .iter()
+                .flat_map(|hub| &hub.pending_asks)
+                .any(|ask| ask.session_id == head.session_id && ask.host_id == *host);
+        }
+        let key = key(machine, head);
         head.status == SessionStatus::NeedsYou
-            || self.sessions.get(key).is_some_and(|session| {
+            || self.sessions.get(&key).is_some_and(|session| {
                 session.approvals.iter().any(|a| a.to_user())
                     || session.questions.iter().any(|q| q.to_user())
             })
@@ -863,7 +911,7 @@ impl<'a> Lists<'a> {
 
     /// Whether a session of the task tree under `head` waits for the user.
     fn tree_waits(&self, machine: &Machine, head: &SessionHead) -> bool {
-        self.waiting(&key(machine, head), head)
+        self.waiting(machine, head)
             || self
                 .children(machine, head)
                 .any(|(machine, child)| self.tree_waits(machine, child))
@@ -1170,6 +1218,8 @@ pub mod tests {
             }))
             .expect("a host"),
         ];
+        // Not signed in to: the sessions say what waits, as with no hub.
+        hub.role = None;
         let mut sessions = HashMap::new();
         let mut s1 = Session::default();
         s1.apply(&update(
@@ -1587,6 +1637,83 @@ pub mod tests {
         assert_eq!(headings, ["api"]);
         assert_eq!(Sort::named("Name"), Some(Sort::Name));
         assert_eq!(Sort::default(), Sort::Created);
+    }
+
+    #[test]
+    fn with_a_hub_a_session_waits_only_while_the_hubs_list_has_an_ask_of_it() {
+        let (mut machines, sessions) = fleet();
+        machines[2].role = Some(Role::Owner);
+        // s1 asks in its session; the hub, connected, lists no ask: nothing waits.
+        let lists = Lists {
+            machines: &machines,
+            sessions: &sessions,
+        };
+        assert!(lists.requests(&Section::Board).is_empty());
+        assert_eq!(lists.counts(&Section::Board), (0, 1));
+        let ask = crate::asks::fixtures::approval(
+            "h1",
+            "s1",
+            "a1",
+            "Run cargo test",
+            "p-api",
+            Timestamp::from_second(1_800_000_000).expect("a time"),
+        );
+        machines[2].pending_asks = vec![ask.clone()];
+        machines[1].sessions[0].status = SessionStatus::NeedsYou;
+        let lists = Lists {
+            machines: &machines,
+            sessions: &sessions,
+        };
+        assert_eq!(lists.counts(&Section::Board), (1, 1));
+        let view = lists.view(&Section::Board, "", Sort::Recent, |_| "Today".to_owned());
+        assert_eq!(view.asks.len(), 1);
+        assert_eq!(view.asks[0].ask, ask);
+        let project = lists.view(
+            &Section::Project(ProjectId::new("p-api")),
+            "",
+            Sort::Recent,
+            |_| "Today".to_owned(),
+        );
+        assert_eq!(project.asks.len(), 1);
+        let s1 = view
+            .days
+            .iter()
+            .flat_map(|(_, tasks)| tasks)
+            .find(|task| task.key.session_id.as_str() == "s1")
+            .expect("s1");
+        assert!(s1.waiting);
+        // nas is no host of the hub: its session says it needs you, as with no hub.
+        assert_eq!(
+            lists
+                .projects()
+                .iter()
+                .map(|p| (p.name.as_str(), p.waiting))
+                .collect::<Vec<_>>(),
+            [("api", 2), ("web", 0)]
+        );
+        // Once the hub has nas too, its session waits only with an ask on the list.
+        let mut covered = machines.clone();
+        let mut nas = covered[2].hosts[0].clone();
+        nas.host_id = HostId::new("h2");
+        covered[2].hosts.push(nas);
+        let lists = Lists {
+            machines: &covered,
+            sessions: &sessions,
+        };
+        assert_eq!(lists.projects()[0].waiting, 1);
+        // With the hub gone, the sessions say it again.
+        machines[2].connection = ConnectionState::Connecting;
+        let lists = Lists {
+            machines: &machines,
+            sessions: &sessions,
+        };
+        assert_eq!(lists.requests(&Section::Board).len(), 1);
+        assert!(
+            lists
+                .view(&Section::Board, "", Sort::Recent, |_| String::new())
+                .asks
+                .is_empty()
+        );
     }
 
     #[test]

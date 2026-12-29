@@ -4,6 +4,7 @@
 //! and whether a task needs its person come from `herder_client_core`'s `task_stage`,
 //! `check_count` and `needs_you`; only the wording is this app's.
 
+use crate::asks::{AskId, HubAsk};
 use herder_client_core::{
     CheckCount, Machine, NeedsYou, TaskStage, check_count, needs_you, task_stage,
 };
@@ -126,6 +127,8 @@ pub enum CardKey {
         tracker: Tracker,
         task_id: String,
     },
+    /// A pending ask of a session no task on the board holds.
+    Ask(AskId),
 }
 
 /// The one button a Needs-you card has.
@@ -289,6 +292,8 @@ pub struct Card {
     pub changed: Timestamp,
     /// Why a tracker item's run failed.
     pub failed: Option<String>,
+    /// The hub's pending ask the card shows and answers in place, over its `ask`.
+    pub pending: Option<HubAsk>,
 }
 
 /// What the board shows: every card, and the areas and projects to file them under.
@@ -298,6 +303,8 @@ pub struct Sources<'a> {
     pub areas: &'a [HubAreas],
     pub machines: &'a [Machine],
     pub facts: &'a dyn Fn(&HostId, &SessionId) -> Option<SessionFacts>,
+    /// The person's pending asks, oldest first ([`crate::asks::all`]).
+    pub asks: &'a [HubAsk],
 }
 
 /// The area `id` and the project it belongs to, from any hub's list.
@@ -464,6 +471,7 @@ fn entry_card(entry: &HubEntry, sources: &Sources) -> Option<Card> {
         from_message: tracker.is_none() && !e.spec.from.is_empty(),
         changed: e.updated_at,
         failed: None,
+        pending: None,
     })
 }
 
@@ -541,6 +549,7 @@ fn item_card(item: &HubTask, sources: &Sources) -> Option<Card> {
                 .clone()
                 .unwrap_or_else(|| "Its run failed".to_owned())
         }),
+        pending: None,
     })
 }
 
@@ -560,8 +569,38 @@ fn taken_up(entries: &[HubEntry], item: &TrackerTask) -> bool {
     })
 }
 
-/// Every card: the native tasks not dropped, newest change first, then the tracker items no
-/// task took up, in their hubs' order.
+/// The card of an ask whose session no task on the board holds: titled by the session, in its
+/// project.
+fn ask_card(ask: &HubAsk) -> Card {
+    Card {
+        key: CardKey::Ask(ask.id()),
+        title: ask.title(),
+        column: Column::NeedsYou,
+        stage: None,
+        place: Place {
+            project: Some(ask.ask.project_id.clone()),
+            area: None,
+            area_name: None,
+        },
+        ask: None,
+        live: None,
+        checks: CheckCount::default(),
+        pr: None,
+        tracker: None,
+        intake: None,
+        start: false,
+        from_message: false,
+        changed: ask.ask.asked_at,
+        failed: None,
+        pending: Some(ask.clone()),
+    }
+}
+
+/// Every card: one per pending ask first, oldest first, then the native tasks not dropped,
+/// newest change first, then the tracker items no task took up, in their hubs' order. An ask
+/// of a task on the board is that task's card, in Needs you, saying the ask over why else it
+/// needs its person; a task asking more than once shows its oldest, and the rest have cards
+/// of their own.
 pub fn cards(sources: &Sources) -> Vec<Card> {
     let mut entries: Vec<Card> = sources
         .entries
@@ -569,12 +608,37 @@ pub fn cards(sources: &Sources) -> Vec<Card> {
         .filter_map(|e| entry_card(e, sources))
         .collect();
     entries.sort_by_key(|card| std::cmp::Reverse(card.changed));
+    let mut asking: Vec<Card> = Vec::new();
+    for ask in sources.asks {
+        let task = ask.ask.entry_id.as_ref().and_then(|entry_id| {
+            entries.iter().position(|card| {
+                card.pending.is_none()
+                    && card.key
+                        == CardKey::Entry {
+                            hub: ask.hub.clone(),
+                            entry_id: entry_id.clone(),
+                        }
+            })
+        });
+        match task {
+            Some(at) => {
+                let mut card = entries.remove(at);
+                card.column = Column::NeedsYou;
+                card.ask = None;
+                // It waits on the person, not at work.
+                card.live = None;
+                card.pending = Some(ask.clone());
+                asking.push(card);
+            }
+            None => asking.push(ask_card(ask)),
+        }
+    }
     let items = sources
         .items
         .iter()
         .filter(|item| !taken_up(sources.entries, &item.task))
         .filter_map(|item| item_card(item, sources));
-    entries.into_iter().chain(items).collect()
+    asking.into_iter().chain(entries).chain(items).collect()
 }
 
 /// How the person looks at the board.
@@ -626,6 +690,11 @@ fn shown(card: &Card, today: Timestamp, all_done: bool) -> bool {
 /// Whether `card` matches the typed search: its title, project, area or ask.
 pub fn matches(card: &Card, query: &str, project_name: &str) -> bool {
     let query = query.trim().to_lowercase();
+    let pending = card
+        .pending
+        .as_ref()
+        .map(|p| crate::asks::line(&p.ask))
+        .unwrap_or_default();
     query.is_empty()
         || [
             card.title.as_str(),
@@ -635,6 +704,7 @@ pub fn matches(card: &Card, query: &str, project_name: &str) -> bool {
                 .as_ref()
                 .map(|a| a.text.as_str())
                 .unwrap_or_default(),
+            pending.as_str(),
         ]
         .iter()
         .any(|text| text.to_lowercase().contains(&query))
@@ -1338,6 +1408,10 @@ mod tests {
     }
 
     fn all_cards() -> Vec<Card> {
+        cards_asking(&[])
+    }
+
+    fn cards_asking(asks: &[HubAsk]) -> Vec<Card> {
         let entries = fixtures::hub_entries();
         let items = fixtures::hub_items();
         let areas = fixtures::areas();
@@ -1354,7 +1428,104 @@ mod tests {
             areas: &areas,
             machines: &machines,
             facts: &facts,
+            asks,
         })
+    }
+
+    #[test]
+    fn each_pending_ask_is_a_needs_you_card_above_the_ledgers() {
+        use crate::asks::fixtures::{approval, of_task, question, titled};
+        let hub_ask = |ask| HubAsk {
+            hub: HostId::new(fixtures::HUB),
+            ask,
+        };
+        // The pins task is working; its session asks. Another session no task holds asks too.
+        let pins = hub_ask(of_task(
+            approval(
+                "devbox",
+                "s-pins",
+                "a1",
+                "Bash: npm test",
+                TRIP,
+                fixtures::at(1),
+            ),
+            "t-pins",
+        ));
+        let quiz = hub_ask(of_task(
+            question(
+                "devbox",
+                "s-agent",
+                "q-quiz",
+                "Direct offer first?",
+                &["Offer", "Quiz"],
+                TRIP,
+                fixtures::at(2),
+            ),
+            "t-quiz",
+        ));
+        let loose = hub_ask(titled(
+            question(
+                "devbox",
+                "s-x",
+                "q1",
+                "Which branch?\nmore",
+                &[],
+                TRIP,
+                fixtures::at(0),
+            ),
+            "Release notes",
+        ));
+        let cards = cards_asking(&[loose.clone(), pins.clone(), quiz.clone()]);
+        let needs: Vec<&Card> = cards
+            .iter()
+            .filter(|c| c.column == Column::NeedsYou)
+            .collect();
+        // The asks first, oldest first, then the ledger's.
+        assert_eq!(
+            needs
+                .iter()
+                .take(4)
+                .map(|c| c.title.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "Release notes",
+                "Map pins vanish after zooming out",
+                "Upsell quiz experiment",
+                "Tracker runs only on a project's opt-in"
+            ]
+        );
+        assert_eq!(needs[0].key, CardKey::Ask(loose.id()));
+        assert_eq!(
+            needs[0].place.project.as_ref().map(ProjectId::as_str),
+            Some(TRIP)
+        );
+        // A task's card shows the ask, not its own needs-you line.
+        assert_eq!(needs[1].pending.as_ref(), Some(&pins));
+        assert_eq!(needs[2].pending.as_ref(), Some(&quiz));
+        assert!(needs[2].ask.is_none());
+        assert_eq!(
+            cards
+                .iter()
+                .filter(|c| c.title == "Upsell quiz experiment")
+                .count(),
+            1
+        );
+        // A second ask of the same task gets its own card.
+        let again = hub_ask(of_task(
+            approval(
+                "devbox",
+                "s-pins",
+                "a2",
+                "Bash: git push",
+                TRIP,
+                fixtures::at(3),
+            ),
+            "t-pins",
+        ));
+        let cards = cards_asking(&[pins.clone(), again.clone()]);
+        assert!(cards.iter().any(|c| c.key == CardKey::Ask(again.id())));
+        // The search finds an ask by its line.
+        assert!(matches(&cards[0], "npm test", "trip-planner"));
     }
 
     fn titles(cards: &[Card]) -> Vec<&str> {

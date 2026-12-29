@@ -13,6 +13,7 @@ use adw::prelude::*;
 use gtk::{glib, pango};
 use herder_agent_line::{Answers, Ask, Badge, Line, Seen, Tone};
 
+use crate::asks::HubAsk;
 use crate::personal_agent::{SCOPE, mark};
 use crate::session_view::SessionView;
 use crate::transcript::{hbox, vbox};
@@ -71,9 +72,15 @@ pub struct AgentLine {
     open: gtk::Button,
     content: gtk::Box,
     answers: gtk::Box,
-    drawn: Rc<RefCell<Option<(String, Line, bool)>>>,
+    drawn: Rc<RefCell<Option<Drawn>>>,
     act: Rc<dyn Fn(Act)>,
+    /// Answers the ask from the hub's list the line names.
+    asks: Rc<RefCell<crate::asks::Answers>>,
 }
+
+/// What the line drew last: the name, the line, the hub's ask it names and where its answer
+/// stands, and whether the window is narrow.
+type Drawn = (String, Line, Option<(HubAsk, crate::asks::Standing)>, bool);
 
 impl AgentLine {
     pub fn new(act: Rc<dyn Fn(Act)>) -> Self {
@@ -99,7 +106,13 @@ impl AgentLine {
             answers,
             drawn: Rc::default(),
             act,
+            asks: Rc::default(),
         }
+    }
+
+    /// What answers the hub's asks the line names.
+    pub fn set_answers(&self, answers: crate::asks::Answers) {
+        self.asks.replace(answers);
     }
 
     pub fn widget(&self) -> &gtk::Box {
@@ -108,9 +121,34 @@ impl AgentLine {
 
     /// Shows `line` of the agent called `name`; no line for `None`. In a `narrow` window it is
     /// the mark and the text alone: the chat has the name and the answers.
-    pub fn show(&self, name: &str, line: Option<&Line>, narrow: bool) {
+    ///
+    /// `ask` is the oldest ask on the hub's list, for a line that says nothing that needs the
+    /// person of its own (`docs/specs/asks.md`): then the line names it, with its answer or
+    /// Open.
+    pub fn show(&self, name: &str, line: Option<&Line>, ask: Option<&HubAsk>, narrow: bool) {
         self.root.set_visible(line.is_some());
-        let drawn = line.map(|line| (name.to_owned(), line.clone(), narrow));
+        let answers = self.asks.borrow().clone();
+        let ask = ask
+            .filter(|_| line.is_some_and(|line| line.badge.is_none()))
+            .map(|ask| (ask.clone(), answers.standing(&ask.id())));
+        let line = line.map(|line| match &ask {
+            Some((ask, standing)) => Line {
+                text: match &standing.error {
+                    Some(error) => error.clone(),
+                    None => format!("{}: {}", ask.title(), crate::asks::line(&ask.ask)),
+                },
+                tone: if standing.error.is_some() {
+                    Tone::Error
+                } else {
+                    Tone::Attention
+                },
+                badge: Some(Badge::NeedsYou),
+                answers: Answers::None,
+            },
+            None => line.clone(),
+        });
+        let line = line.as_ref();
+        let drawn = line.map(|line| (name.to_owned(), line.clone(), ask.clone(), narrow));
         // Unchanged, it keeps its buttons: one may be under the pointer.
         if *self.drawn.borrow() == drawn {
             return;
@@ -150,6 +188,10 @@ impl AgentLine {
         if narrow {
             return;
         }
+        if let Some((ask, standing)) = &ask {
+            self.ask_answers(ask, standing, &answers);
+            return;
+        }
         match &line.answers {
             Answers::None => {}
             Answers::Chat(label) => self.answer(label, Act::Open),
@@ -176,6 +218,48 @@ impl AgentLine {
         });
         self.answers.append(&button);
         self.answers.set_sensitive(true);
+    }
+
+    /// The answers to a hub's ask: Allow and Deny, or two short choices, as the line has room
+    /// for; else Open, which opens its session.
+    fn ask_answers(
+        &self,
+        ask: &HubAsk,
+        standing: &crate::asks::Standing,
+        answers: &crate::asks::Answers,
+    ) {
+        use crate::asks::{Reply, Way};
+        let fits = |choice: &String| choice.chars().count() <= 20;
+        let buttons: Vec<(String, Option<Reply>)> = match crate::asks::way(&ask.ask) {
+            Way::Decide => vec![
+                (
+                    "Allow".to_owned(),
+                    Some(Reply::Decide(herder_protocol::ApprovalDecision::Allow)),
+                ),
+                (
+                    "Deny".to_owned(),
+                    Some(Reply::Decide(herder_protocol::ApprovalDecision::Deny)),
+                ),
+            ],
+            Way::Choices(choices) if choices.len() <= 2 && choices.iter().all(fits) => (0u32..)
+                .zip(choices)
+                .map(|(index, choice)| (choice, Some(Reply::Choose(index))))
+                .collect(),
+            _ => vec![("Open".to_owned(), None)],
+        };
+        for (label, reply) in buttons {
+            let button = gtk::Button::builder()
+                .label(&label)
+                .css_classes(["agent-line-answer"])
+                .build();
+            let (answers, ask) = (answers.clone(), ask.clone());
+            button.connect_clicked(move |_| match &reply {
+                Some(reply) => answers.answer(&ask, reply),
+                None => answers.open(&ask),
+            });
+            self.answers.append(&button);
+        }
+        self.answers.set_sensitive(!standing.sending);
     }
 
     /// Takes answers again, after one that did not arrive.
@@ -592,7 +676,9 @@ impl AgentLine {
     /// The colour of what it says, and what its mark's badge means.
     pub fn looks(&self) -> Option<(Tone, Option<Badge>)> {
         let drawn = self.drawn.borrow();
-        drawn.as_ref().map(|(_, line, _)| (line.tone, line.badge))
+        drawn
+            .as_ref()
+            .map(|(_, line, _, _)| (line.tone, line.badge))
     }
 
     /// Clicks the line, or its answer labelled `label`.

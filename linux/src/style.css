@@ -1495,3 +1495,21 @@ button.tasks-link { font-size: 12px; font-weight: normal; min-height: 24px; padd
 }
 .tasks-area-picker > button { min-height: 20px; padding: 0 6px; font-size: 12px; font-weight: normal; }
 .tasks-panel button.flat { font-weight: normal; }
+
+/* An ask's answer in place (asks.rs): a compact reply field beside its small Send. */
+entry.ask-reply {
+  min-height: 24px;
+  font-size: 12px;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.ask-answers {
+  margin-top: 4px;
+}
+button.ask-session {
+  padding: 0;
+  min-height: 0;
+}
+button.ask-session label {
+  font-weight: normal;
+}
