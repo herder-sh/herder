@@ -167,8 +167,10 @@ impl Door {
     }
 
     /// Stops answering at all: connections are refused, as at an address with nothing behind it.
-    fn close(&self) {
+    async fn close(&mut self) {
         self.task.abort();
+        // The listener is closed only once its task has ended.
+        let _ = (&mut self.task).await;
         for cut in self.carried.lock().unwrap().iter() {
             cut.cancel();
         }
@@ -689,8 +691,8 @@ async fn the_bridge_refuses_what_is_not_the_web_app_without_dialling() {
 /// inside the tunnel, which the bridge vouches for.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_bridge_reaches_the_hub_through_its_wireguard_when_its_address_fails() {
-    let fleet = Fleet::start(true, true).await;
-    fleet.hub_at.close();
+    let mut fleet = Fleet::start(true, true).await;
+    fleet.hub_at.close().await;
     let page = Page::at(WEB_APP, fleet.bridge).await;
     let browser = fleet.browser("browser");
     let (code, login) = fleet
@@ -902,8 +904,8 @@ async fn a_browser_reconnects_through_the_bridge_when_its_daemon_restarts() {
 /// this computer can't reach the hub, and nothing of where the hub is.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_hub_the_bridge_cannot_reach_is_named_to_the_page_by_nothing_but_that() {
-    let fleet = Fleet::start(false, true).await;
-    fleet.hub_at.close();
+    let mut fleet = Fleet::start(false, true).await;
+    fleet.hub_at.close().await;
     let request = format!(
         "GET {} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: {WEB_APP}\r\nConnection: Upgrade\r\n\
          Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
