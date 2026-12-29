@@ -12,8 +12,9 @@ import Testing
     /// The login being signed in again.
     var again: String?
 
-    func model() -> HubLogins {
-        HubLogins(hub: "h-hub") { [self] command in
+    /// The hub's logins; `listed` is told of each list, as a fleet's are.
+    func model(listed: @escaping @MainActor ([ProviderLogin]) -> Void = { _ in }) -> HubLogins {
+        HubLogins(hub: "h-hub", listed: listed) { [self] command in
             sent.append(command)
             switch command {
             case .listProviderLogins:
