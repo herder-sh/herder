@@ -138,6 +138,9 @@ struct MachineSummary: Hashable, Identifiable {
     /// Its sessions that were running, waiting for capacity or waiting for you when it was last
     /// heard from: the work that stalls while it is offline.
     var openWork = 0
+    /// Its sessions running a turn, whichever copy of each is listed (`Lists.working`): the
+    /// agents working there.
+    var working = 0
 
     var connected: Bool { connection == .connected }
 }

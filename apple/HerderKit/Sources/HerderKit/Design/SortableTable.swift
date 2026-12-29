@@ -294,6 +294,8 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
     @ViewBuilder var menu: Items
     /// The tone of a dot before the subtitle, for a state it states (`subtitleDot(_:)`).
     private var subtitleTone: Tone?
+    /// A second line under the subtitle, for a fact the row keeps current (`detailLine(_:)`).
+    private var detail: Text?
     @State private var hovered = false
     @Environment(\.touchLayout) private var touch
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -330,7 +332,7 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
     }
 
     private var hasAccessories: Bool { Accessories.self != EmptyView.self }
-    private var twoLines: Bool { !subtitle.isEmpty || (touch && hasAccessories) }
+    private var twoLines: Bool { !subtitle.isEmpty || detail != nil || (touch && hasAccessories) }
 
     private var main: some View {
         HStack(spacing: Space.p12) {
@@ -345,6 +347,7 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
                         // Their own line at the largest sizes: beside the subtitle, a usage
                         // meter and "70% weekly left" ran off an iPhone mini's screen.
                         if !subtitle.isEmpty { subtitleText }
+                        detailText
                         if hasAccessories {
                             HStack(spacing: Space.p6) { accessories }
                                 .fixedSize(horizontal: false, vertical: true)
@@ -355,6 +358,7 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
                             Spacer(minLength: Space.p8)
                             HStack(spacing: Space.p6) { accessories }.fixedSize()
                         }
+                        detailText
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -362,6 +366,7 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
                 VStack(alignment: .leading, spacing: Space.p2) {
                     titleText
                     if !subtitle.isEmpty { subtitleText }
+                    detailText
                 }
                 .layoutPriority(1)
                 Spacer(minLength: Space.p8)
@@ -392,6 +397,23 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
                 .lineLimit(touch ? 2 : 1)
                 .fixedSize(horizontal: false, vertical: touch)
         }
+    }
+
+    @ViewBuilder private var detailText: some View {
+        if let detail {
+            detail.font(Theme.meta).foregroundStyle(Theme.secondary)
+                .lineLimit(touch ? 2 : 1)
+                .fixedSize(horizontal: false, vertical: touch)
+        }
+    }
+
+    /// The row with `text` on a line of its own under the subtitle, in the subtitle's type: a
+    /// fact the row keeps current, such as a machine's workload. Parts of `text` may carry
+    /// their own colour, as a warning's glyph and words do; none for `nil`.
+    func detailLine(_ text: Text?) -> Self {
+        var row = self
+        row.detail = text
+        return row
     }
 
     /// The row with a dot of `tone` before its subtitle, the state the subtitle states, as a

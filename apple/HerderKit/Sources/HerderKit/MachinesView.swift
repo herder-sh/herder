@@ -113,8 +113,8 @@ struct HubRoute {
     }
 }
 
-/// A machine as a row of Hub: its name, how this device reaches it, and what limits you
-/// there. What diagnoses it (address, round trip, load, CLIs, accounts) is on its page.
+/// A machine as a row of Hub: its name, how this device reaches it, what limits you there, and
+/// its workload. What diagnoses it (address, round trip, CLIs, accounts) is on its page.
 struct MachineRow: Hashable, Identifiable {
     var id: HostId { hostId }
     let hostId: HostId
@@ -124,7 +124,10 @@ struct MachineRow: Hashable, Identifiable {
     /// Whether the daemon runs on this Mac.
     let local: Bool
     let reach: MachineReach
-    let running: Int
+    /// Its sessions running a turn now (`MachineSummary.working`).
+    let agents: Int
+    /// What its hub last heard of its load; `nil` when no hub lists it.
+    var workload: MachineWorkload?
 
     /// A row per machine that runs sessions, by name; hubs are not machines. `heard` are the
     /// hosts a connected hub hears from.
@@ -136,7 +139,8 @@ struct MachineRow: Hashable, Identifiable {
             MachineRow(hostId: machine.hostId, name: machine.name, member: machine.role == .member,
                        local: machine.hostId == local,
                        reach: MachineReach(machine, among: machines, heardByHub: heard.contains(machine.hostId)),
-                       running: summaries.first { $0.hostId == machine.hostId }?.running ?? 0)
+                       agents: summaries.first { $0.hostId == machine.hostId }?.working ?? 0,
+                       workload: MachineWorkload.of(machine.hostId, among: machines))
         }
         .sorted { $0.name.lowercased() < $1.name.lowercased() }
     }
@@ -591,7 +595,8 @@ private struct HubLine: View {
 }
 
 /// A machine's row: its name, how this device reaches it with "This Mac" and "Member" where
-/// they apply, and how many sessions run there, when any do. It opens the machine's page.
+/// they apply, then its workload: why it is overloaded, its CPU and memory while its hub hears
+/// from it, and the agents working there. It opens the machine's page.
 private struct MachineLine: View {
     let row: MachineRow
     let open: () -> Void
@@ -600,11 +605,26 @@ private struct MachineLine: View {
         DataRow(title: row.name, subtitle: subtitle, open: open) {
             ReachMark(reach: row.reach).frame(width: HubLine.leadingWidth)
         } accessories: {
-            if row.running > 0 {
-                Badge("\(row.running) running", tone: .custom(Theme.running), dot: true)
-            }
+            EmptyView()
         }
+        .detailLine(MachineLine.workload(row))
         .accessibilityIdentifier("machines.\(row.hostId)")
+    }
+
+    /// "⚠ High load · CPU 98% · 61.2 / 64 GB · 3 agents": the warnings in the warning colour,
+    /// then the figures; `nil` with nothing to say.
+    static func workload(_ row: MachineRow) -> Text? {
+        let stats = row.workload?.current
+        let warnings = stats.flatMap { MachineWorkload.warnings($0.warnings) }
+        let line = MachineWorkload.line(stats, agents: row.agents)
+        guard warnings != nil || line != nil else { return nil }
+        var text = Text("")
+        if let warnings {
+            text = Text("\(Image(systemName: "exclamationmark.triangle.fill")) \(warnings)").foregroundStyle(Theme.attention)
+            if line != nil { text = Text("\(text) · ") }
+        }
+        if let line { text = Text("\(text)\(line)") }
+        return text
     }
 
     /// "Local network · This Mac", "On another network · Member".
