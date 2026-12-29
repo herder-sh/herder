@@ -12,17 +12,21 @@ struct MachineWorkload: Hashable {
     let online: Bool
     let lastSeen: Date?
 
-    /// What the hubs among `machines` say of `hostId`: the newest sample any of them has, and
-    /// online when any hears from it. `nil` when no hub lists it.
+    /// What the hubs among `machines` say of `hostId`, from one hub's listing taken whole: one
+    /// that hears from it now first, then the newest sample, then the latest seen, as Linux's
+    /// `workload::host`. Mixing listings would show one hub's stale figures as another's live
+    /// ones. `nil` when no hub lists it.
     static func of(_ hostId: HostId, among machines: [Machine]) -> MachineWorkload? {
         let hosts = machines.filter(\.isHub).flatMap(\.hosts).filter { $0.hostId == hostId }
-        guard !hosts.isEmpty else { return nil }
-        let newest = hosts.compactMap(\.stats).max { sampled($0) < sampled($1) }
-        let seen = hosts.compactMap { Timestamp.date($0.lastSeen) }.max()
-        return MachineWorkload(stats: newest, online: hosts.contains(where: \.online), lastSeen: seen)
+        guard let host = hosts.max(by: { rank($0) < rank($1) }) else { return nil }
+        return MachineWorkload(stats: host.stats, online: host.online, lastSeen: Timestamp.date(host.lastSeen))
     }
 
-    private static func sampled(_ stats: HostStats) -> Date { Timestamp.date(stats.sampledAt) ?? .distantPast }
+    /// A listing's place: online, then sampled at (none lowest), then last seen.
+    private static func rank(_ host: FleetHost) -> (Int, Date, Date) {
+        (host.online ? 1 : 0, host.stats.flatMap { Timestamp.date($0.sampledAt) } ?? .distantPast,
+         Timestamp.date(host.lastSeen) ?? .distantPast)
+    }
 
     /// The figures the Machines row shows: only while the hub hears from the machine, as an
     /// offline machine's would be stale.
@@ -102,8 +106,9 @@ struct MachineWorkload: Hashable {
         "\(size(stats.diskFreeBytes)) free of \(size(stats.diskTotalBytes))"
     }
 
-    /// "3 days", "5 hours", "12 minutes": the largest whole unit.
+    /// "3 days", "5 hours", "12 minutes": the largest whole unit; "Under a minute" before one.
     static func uptime(_ seconds: UInt64) -> String {
+        if seconds < 60 { return "Under a minute" }
         let (unit, length): (String, UInt64) = switch seconds {
         case 86_400...: ("day", 86_400)
         case 3600...: ("hour", 3600)
@@ -182,8 +187,10 @@ struct WorkloadSection: View {
                     RowDivider()
                     row("Load average", MachineWorkload.load(stats), hint: MachineWorkload.cores(stats.cpuCores))
                     RowDivider()
-                    row("Memory", MachineWorkload.memory(stats), gauge: MachineWorkload.memoryPercent(stats))
-                    RowDivider()
+                    if stats.memoryTotalBytes > 0 {
+                        row("Memory", MachineWorkload.memory(stats), gauge: MachineWorkload.memoryPercent(stats))
+                        RowDivider()
+                    }
                     row("Swap", MachineWorkload.swap(stats))
                     RowDivider()
                     row("Disk", MachineWorkload.disk(stats), hint: "Where its worktrees are")

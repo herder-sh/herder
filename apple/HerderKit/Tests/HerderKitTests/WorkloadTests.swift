@@ -58,6 +58,7 @@ struct WorkloadTextTests {
         #expect(MachineWorkload.uptime(3 * 86_400 + 7200) == "3 days")
         #expect(MachineWorkload.uptime(3600) == "1 hour")
         #expect(MachineWorkload.uptime(300) == "5 minutes")
+        #expect(MachineWorkload.uptime(59) == "Under a minute")
         #expect(MachineWorkload.memoryPercent(calm).rounded() == 38)
         #expect(MachineWorkload.percent(140) == "100%")
     }
@@ -91,7 +92,9 @@ struct WorkloadTextTests {
         #expect(abs((workload.sampledAt ?? .distantPast).timeIntervalSince(seen)) < 1)
     }
 
-    @Test func theNewestSampleOfTwoHubsWins() throws {
+    /// One hub's listing is taken whole: the hub that hears from the machine now wins over one
+    /// with a newer sample that no longer does.
+    @Test func theListingOfAHubThatHearsFromItWins() throws {
         let old = workloadStats(cpu: 10, sampledAt: .now.addingTimeInterval(-600))
         let new = workloadStats(cpu: 80)
         let machines = [
@@ -100,7 +103,34 @@ struct WorkloadTextTests {
                     hosts: [FleetHost(hostId: "box", hostName: "box", online: true, lastSeen: "", stats: old)]),
         ]
         let workload = try #require(MachineWorkload.of("box", among: machines))
-        #expect(workload.stats == new && workload.online)
+        #expect(workload.stats == old && workload.online)
+    }
+
+    /// A hub that hears from the machine but has no stats (it predates them) wins over one with
+    /// stale stats from when it last heard: no figures, rather than stale ones shown as live.
+    @Test func anOnlineListingWithoutStatsHidesAnotherHubsStaleOnes() throws {
+        let hour = Date.now.addingTimeInterval(-3600)
+        let stale = workloadStats(sampledAt: hour)
+        let machines = [
+            hub([FleetHost(hostId: "box", hostName: "box", online: false, lastSeen: hour.ISO8601Format(), stats: stale)]),
+            machine("h-hub2", name: "old-hub", sessions: [],
+                    hosts: [FleetHost(hostId: "box", hostName: "box", online: true, lastSeen: Date.now.ISO8601Format())]),
+        ]
+        let workload = try #require(MachineWorkload.of("box", among: machines))
+        #expect(workload.online && workload.stats == nil && workload.current == nil)
+        #expect(MachineWorkload.line(workload.current, agents: 0) == nil)
+    }
+
+    /// Of two listings that both hear from it, the newer sample wins.
+    @Test func ofTwoOnlineListingsTheNewerSampleWins() throws {
+        let old = workloadStats(cpu: 10, sampledAt: .now.addingTimeInterval(-600))
+        let new = workloadStats(cpu: 80)
+        let machines = [
+            hub([FleetHost(hostId: "box", hostName: "box", online: true, lastSeen: "", stats: old)]),
+            machine("h-hub2", name: "other-hub", sessions: [],
+                    hosts: [FleetHost(hostId: "box", hostName: "box", online: true, lastSeen: "", stats: new)]),
+        ]
+        #expect(MachineWorkload.of("box", among: machines)?.stats == new)
     }
 
     @Test func aRowCarriesItsWorkloadAndAgents() throws {
