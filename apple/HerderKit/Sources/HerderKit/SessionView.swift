@@ -781,9 +781,6 @@ private struct FollowsEnd: ViewModifier {
     private func toEnd() {
         movedAt = .now
         if let state = latest.state { latest.ends.add(state.endOffset) }
-        #if os(iOS)
-        near.come(latest.blocks.suffix(8).map(\.id))
-        #endif
         if window.reachesEnd(in: latest.blocks) {
             proxy.scrollTo(TranscriptEnd.id, anchor: .bottom)
         } else {
@@ -804,6 +801,14 @@ private struct FollowsEnd: ViewModifier {
                   state.shortOfEnd else { return }
             clamp(to: state)
         }
+    }
+
+    /// To the end from wherever the reader is, its last rows ready as the view gets there.
+    private func readerToEnd() {
+        #if os(iOS)
+        near.come(blocks.suffix(8).map(\.id))
+        #endif
+        toEnd()
     }
 
     #if os(macOS)
@@ -1118,14 +1123,14 @@ private struct FollowsEnd: ViewModifier {
             .onChange(of: blocks.lastSentAt) { old, sent in
                 guard let sent, sent > old ?? .distantPast else { return }
                 follows = true
-                toEnd()
+                readerToEnd()
             }
             .overlay(alignment: .bottom) {
                 // One small round arrow while the reader is up the transcript, as in Messages.
                 if !follows {
                     IconButton(symbol: "arrow.down", help: "Jump to latest", bordered: true) {
                         follows = true
-                        toEnd()
+                        readerToEnd()
                     }
                     .floating()
                     .padding(.bottom, Space.p12)
