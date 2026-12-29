@@ -3996,3 +3996,263 @@ fn hub_area_screenshots() {
         }
     }
 }
+
+/// A sample of a host's workload, in whole GiB: `cpu` percent on `cores`, the load averages,
+/// memory and swap used of their totals, the disk's free of its total, up `days`.
+#[allow(clippy::too_many_arguments)] // Each figure a fixture sets; a struct would only rename them.
+fn workload_stats(
+    at: Timestamp,
+    (cpu, cores): (f64, u32),
+    (load_1m, load_5m, load_15m): (f64, f64, f64),
+    (memory_used, memory_total): (f64, u64),
+    (swap_used, swap_total): (f64, u64),
+    (disk_free, disk_total): (u64, u64),
+    days: u64,
+    warnings: Vec<herder_protocol::HostWarning>,
+) -> herder_protocol::HostStats {
+    const GIB: u64 = 1024 * 1024 * 1024;
+    let bytes = |gib: f64| (gib * GIB as f64) as u64;
+    herder_protocol::HostStats {
+        sampled_at: at,
+        cpu_cores: cores,
+        cpu_percent: cpu,
+        load_1m,
+        load_5m,
+        load_15m,
+        memory_total_bytes: memory_total * GIB,
+        memory_used_bytes: bytes(memory_used),
+        swap_total_bytes: swap_total * GIB,
+        swap_used_bytes: bytes(swap_used),
+        disk_total_bytes: disk_total * GIB,
+        disk_free_bytes: disk_free * GIB,
+        uptime_secs: days * 86_400 + 3600,
+        warnings,
+    }
+}
+
+/// Machine workload (P44.4) at `now`: a hub with trash-can-01 overloaded (24 cores at a load of
+/// 50, its disk nearly full) running three agents, devbox busy as usual with one, mac-mini
+/// whose daemon predates stats with one, and macbook-air offline for two hours with what it
+/// last reported; and each running session's turn start.
+pub fn workload_fleet(now: Timestamp) -> (Vec<Machine>, Vec<(SessionKey, SessionUpdate)>) {
+    use herder_protocol::{FleetHost, HostId, HostWarning};
+    let hours_ago =
+        |hours: i64| Timestamp::from_second(now.as_second() - hours * 3600).expect("a time");
+    let host = |id: &str, online: bool, seen: Timestamp, stats| FleetHost {
+        host_id: HostId::new(id),
+        host_name: id.to_owned(),
+        online,
+        last_seen: seen,
+        usage: None,
+        relay: false,
+        fingerprint: None,
+        addresses: Vec::new(),
+        stats,
+    };
+    let mut hub = machine("home-hub", "home-hub", Vec::new());
+    hub.hosts = vec![
+        host(
+            "trash-can-01",
+            true,
+            now,
+            Some(workload_stats(
+                now,
+                (96.0, 24),
+                (50.2, 48.7, 41.3),
+                (118.4, 128),
+                (2.0, 8),
+                (9, 1863),
+                12,
+                vec![HostWarning::Load, HostWarning::Disk],
+            )),
+        ),
+        host(
+            "devbox",
+            true,
+            now,
+            Some(workload_stats(
+                now,
+                (34.0, 16),
+                (1.2, 0.9, 0.7),
+                (12.1, 32),
+                (0.0, 0),
+                (120, 500),
+                3,
+                Vec::new(),
+            )),
+        ),
+        host("mac-mini", true, now, None),
+        host(
+            "macbook-air",
+            false,
+            hours_ago(2),
+            Some(workload_stats(
+                hours_ago(2),
+                (71.0, 8),
+                (6.4, 7.9, 8.2),
+                (15.2, 16),
+                (9.5, 10),
+                (4, 228),
+                5,
+                vec![HostWarning::Swap, HostWarning::Disk],
+            )),
+        ),
+    ];
+    let account = |id: &str, provider: &str| -> Account {
+        serde_json::from_value(json!({
+            "account_id": id, "provider": provider, "label": id, "usage": [],
+        }))
+        .expect("an account")
+    };
+    let running = |id: &str, title: &str, project: Option<&str>, account: &str| {
+        let mut head = head(id, project);
+        head.status = SessionStatus::Running;
+        head.title = Some(title.to_owned());
+        head.account_id = AccountId::new(account);
+        head
+    };
+    let mut trash = machine(
+        "trash-can-01",
+        "trash-can-01",
+        vec![
+            running(
+                "s-tc1",
+                "Speed up the CI cache",
+                Some("p-api"),
+                "claude-main",
+            ),
+            running(
+                "s-tc2",
+                "Migrate the billing tables",
+                Some("p-api"),
+                "codex-team",
+            ),
+            running(
+                "s-tc3",
+                "Fix flaky checkout e2e test",
+                Some("p-web"),
+                "claude-main",
+            ),
+            head("s-tc4", Some("p-web")),
+        ],
+    );
+    let mut devbox = machine(
+        "devbox",
+        "devbox",
+        vec![running(
+            "s-db1",
+            "Add a health endpoint",
+            Some("p-api"),
+            "claude-main",
+        )],
+    );
+    let mut mini = machine(
+        "mac-mini",
+        "mac-mini",
+        vec![running(
+            "s-mm1",
+            "Release notes for 2.4",
+            Some("p-web"),
+            "claude-main",
+        )],
+    );
+    let mut air = machine("macbook-air", "macbook-air", Vec::new());
+    air.connection = herder_client_core::ConnectionState::Disconnected {
+        error: "connection refused".to_owned(),
+    };
+    for machine in [&mut trash, &mut devbox, &mut mini, &mut air] {
+        machine.projects = vec![
+            crate::lists::tests::project("p-api", "api"),
+            crate::lists::tests::project("p-web", "web"),
+        ];
+        machine.accounts = vec![
+            account("claude-main", "claude"),
+            account("codex-team", "codex"),
+        ];
+    }
+    let started = |host: &Machine, session: &str, minutes: i64| {
+        let key = SessionKey {
+            host_id: host.host_id.clone(),
+            session_id: SessionId::new(session),
+        };
+        let at = Timestamp::from_second(now.as_second() - minutes * 60).expect("a time");
+        let event = |seq, body| Event {
+            session_id: SessionId::new(session),
+            seq,
+            at,
+            by: None,
+            body,
+        };
+        let update = SessionUpdate {
+            events: vec![
+                event(1, created("acme/api", session)),
+                event(
+                    2,
+                    EventBody::TurnStarted {
+                        turn_id: TurnId::new("turn-1"),
+                    },
+                ),
+            ],
+            streaming: Vec::new(),
+        };
+        (key, update)
+    };
+    let updates = vec![
+        started(&trash, "s-tc1", 12),
+        started(&trash, "s-tc2", 47),
+        started(&trash, "s-tc3", 3),
+        started(&devbox, "s-db1", 8),
+        started(&mini, "s-mm1", 25),
+    ];
+    (vec![hub, trash, devbox, mini, air], updates)
+}
+
+/// Machine workload on Linux (P44.4): Hub › Machines and the overloaded and the offline
+/// machine's pages, dark and light:
+/// `cargo test -p herder-gtk workload_screenshots -- --ignored` writes them to
+/// `docs/screenshots/p44-4/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn workload_screenshots() {
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let dir = out_dir("p44-4");
+    let window = MainWindow::new(None);
+    window.set_sender(std::rc::Rc::new(|_, _| {
+        Box::pin(async { Ok(herder_protocol::CommandResult::Applied) })
+    }));
+    let (fleet, updates) = workload_fleet(Timestamp::now());
+    window.show_machines(&fleet);
+    for (key, update) in &updates {
+        window.apply(key, update);
+    }
+    window.present();
+    window.set_size(1280, 900);
+    window.pick_for_test(crate::lists::Section::Hub);
+    let style = adw::StyleManager::default();
+    for (scheme, name) in [
+        (adw::ColorScheme::ForceDark, "dark"),
+        (adw::ColorScheme::ForceLight, "light"),
+    ] {
+        style.set_color_scheme(scheme);
+        window.hub_pop_to_root_for_test();
+        window.hub_section_for_test(crate::hub::Section::Machines);
+        settle(Duration::from_millis(1200));
+        capture(
+            &window.root(),
+            &dir.join(format!("linux-machines-{name}.png")),
+        );
+        for machine in ["trash-can-01", "macbook-air"] {
+            window.open_machine(&herder_protocol::HostId::new(machine));
+            settle(Duration::from_millis(1200));
+            capture(
+                &window.root(),
+                &dir.join(format!("linux-machine-{machine}-{name}.png")),
+            );
+        }
+    }
+    style.set_color_scheme(adw::ColorScheme::ForceDark);
+}

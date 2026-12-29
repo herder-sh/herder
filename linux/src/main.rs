@@ -24,6 +24,8 @@
 //! - `project_settings`: a project's settings.
 //! - `theme`: the colour tokens and the rules that use them.
 //! - `design`: the design system's components and their gallery (`--design-gallery`).
+//! - `workload`: a machine's workload: its row's line and its page's Workload and Agents
+//!   working.
 //!
 //! GTK and libadwaita are Linux's, so on any other OS the binary only says where it runs and
 //! the workspace still builds there.
@@ -170,6 +172,8 @@ mod view_tests;
 mod web_artifacts;
 #[cfg(target_os = "linux")]
 mod window;
+#[cfg(target_os = "linux")]
+mod workload;
 
 #[cfg(target_os = "linux")]
 fn main() -> gtk::glib::ExitCode {

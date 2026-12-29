@@ -1,4 +1,5 @@
-//! A machine's page under its card, section by section as the Mac's: MCP servers, Capacity,
+//! A machine's page under its card, section by section as the Mac's: Workload, Agents working,
+//! MCP servers, Capacity,
 //! Backup, Hub work, Secrets, Public addresses, Connection and herder. Each section is drawn into its
 //! own slot and drawn again only when what it shows changed, so a field being typed in keeps
 //! its text while round trips come in.
@@ -12,7 +13,7 @@ use gtk::glib;
 use herder_client_core::{ConnectionQuality, ConnectionState, Machine};
 use herder_protocol::{
     CommandBody, CommandResult, HostId, HostReplication, HubWorkSettings, LinkedHub,
-    MAX_TURNS_LIMIT, Role, SecretSet, Timestamp, UpdateStage, UpdateWhen,
+    MAX_TURNS_LIMIT, Role, SecretSet, SessionId, Timestamp, UpdateStage, UpdateWhen,
 };
 
 use crate::design::{self, DestructiveAction, Kind, Scope, Tone};
@@ -71,6 +72,10 @@ struct State {
     add_hub: Option<Rc<dyn Fn()>>,
     /// What **Open secrets** does with the hub's host id.
     open_hub: Option<OpenHub>,
+    /// What an agent's row under Agents working does: opens its session.
+    open_session: Option<OpenSession>,
+    /// When a session's turn started, as far as this device follows it.
+    turn_started: Option<TurnStarted>,
     all: Vec<Machine>,
     page: Option<Page>,
     backup: HashMap<HostId, Asked<BackupLink>>,
@@ -99,6 +104,12 @@ struct State {
 
 /// Opens a hub's page, by its host id.
 pub type OpenHub = Rc<dyn Fn(&HostId)>;
+
+/// Opens a session, by its machine and id.
+pub type OpenSession = Rc<dyn Fn(&HostId, &SessionId)>;
+
+/// When a session's running turn started, while this device follows the session.
+pub type TurnStarted = Rc<dyn Fn(&HostId, &SessionId) -> Option<Timestamp>>;
 
 /// The open page: its machine and its slots, in order.
 struct Page {
@@ -140,16 +151,18 @@ impl Slot {
 }
 
 /// The slots, by section.
-const MCP: usize = 0;
-const CAPACITY: usize = 1;
-const BACKUP: usize = 2;
-const HUB_WORK: usize = 3;
-const SECRETS: usize = 4;
-const PUBLIC: usize = 5;
-const CONNECTION: usize = 6;
-const ADDRESSES: usize = 7;
-const HEALTH: usize = 8;
-const HERDER: usize = 9;
+const WORKLOAD: usize = 0;
+const AGENTS: usize = 1;
+const MCP: usize = 2;
+const CAPACITY: usize = 3;
+const BACKUP: usize = 4;
+const HUB_WORK: usize = 5;
+const SECRETS: usize = 6;
+const PUBLIC: usize = 7;
+const CONNECTION: usize = 8;
+const ADDRESSES: usize = 9;
+const HEALTH: usize = 10;
+const HERDER: usize = 11;
 
 /// What the Hub work section is about.
 const HUB_WORK_CAPTION: &str = "Scheduled jobs and agents’ work your hub sends to this machine.";
@@ -176,6 +189,14 @@ impl Sections {
 
     pub fn set_open_hub(&self, open: OpenHub) {
         self.state.borrow_mut().open_hub = Some(open);
+    }
+
+    pub fn set_open_session(&self, open: OpenSession) {
+        self.state.borrow_mut().open_session = Some(open);
+    }
+
+    pub fn set_turn_started(&self, started: TurnStarted) {
+        self.state.borrow_mut().turn_started = Some(started);
     }
 
     /// Takes the machines: keeps each one's connection changes and round trips, and redraws
@@ -314,6 +335,38 @@ impl Sections {
         let runs_sessions = machine.hosts.is_empty() && !is_hub(&machine);
         let owner = machine.role == Some(Role::Owner);
         let connected = machine.connection == ConnectionState::Connected;
+        let now = Timestamp::now();
+
+        let workload =
+            crate::workload::Section::of(crate::workload::host(&machine.host_id, &all), now);
+        slots[WORKLOAD].draw(format!("{workload:?}"), || {
+            workload
+                .as_ref()
+                .map(|section| crate::workload::group(section).upcast())
+        });
+
+        let (open_session, turn_started) = {
+            let state = self.state.borrow();
+            (state.open_session.clone(), state.turn_started.clone())
+        };
+        let host_id = machine.host_id.clone();
+        let started = move |session: &SessionId| {
+            turn_started
+                .as_ref()
+                .and_then(|started| started(&host_id, session))
+        };
+        let agents = crate::workload::agents_of(&machine, &started, now);
+        slots[AGENTS].draw(format!("{runs_sessions}{agents:?}"), || {
+            runs_sessions.then(|| {
+                let host_id = machine.host_id.clone();
+                let open: Rc<dyn Fn(&SessionId)> = Rc::new(move |session: &SessionId| {
+                    if let Some(open) = &open_session {
+                        open(&host_id, session);
+                    }
+                });
+                crate::workload::agents_group(&agents, &open).upcast()
+            })
+        });
 
         let mcp = self.mcp.load(&machine.host_id);
         slots[MCP].draw(
@@ -438,7 +491,6 @@ impl Sections {
             .cloned()
             .unwrap_or_default();
         let log = self.log(&machine.host_id);
-        let now = Timestamp::now();
         let health = Health::new(&log, now);
         slots[HEALTH].draw(
             format!(
