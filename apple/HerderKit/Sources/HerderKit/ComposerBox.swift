@@ -136,13 +136,20 @@ struct ComposerBox<Footer: View>: View {
                         .accessibilityLabel("Live dictation: \(dictation.partial)")
                 }
                 // On a line of its own, so it reads whole on a phone.
-                if let problem = imageError ?? dictation.error {
-                    Label(problem, systemImage: "exclamationmark.triangle.fill")
-                        .font(Theme.meta).foregroundStyle(Theme.failure)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, compact ? Space.p12 : Space.p16)
-                        .padding(.bottom, Space.p4)
-                        .accessibilityIdentifier("composer-problem")
+                if imageError != nil || dictation.error != nil {
+                    Group {
+                        if let imageError {
+                            Label(imageError, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.failure)
+                        } else if let error = dictation.error {
+                            DictationNotice(failure: dictation.failure, error: error, key: agentKey)
+                        }
+                    }
+                    .font(Theme.meta)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, compact ? Space.p12 : Space.p16)
+                    .padding(.bottom, Space.p4)
+                    .accessibilityIdentifier("composer-problem")
+                    .transition(.opacity)
                 }
                 toolbar
                 .padding(.horizontal, Space.p8)
@@ -212,6 +219,11 @@ struct ComposerBox<Footer: View>: View {
         // Dictate in the menu bar.
         .focusedSceneValue(\.dictationCommand, takesKeys
             ? DictationCommand(listening: dictation.listening, toggle: toggleDictation) : nil)
+        // That nothing was heard is said, and goes.
+        .task(id: dictation.error) {
+            guard dictation.failure == .silence, (try? await Task.sleep(for: DictationNotice.silenceTime)) != nil else { return }
+            withAnimation(Motion.standard) { dictation.forgetSilence() }
+        }
         // Speak to Chat: it listens once this draft shows, after the draft's kept text is in.
         .onChange(observing: { AppCommands.shared.listening }, initial: true) { _, _ in
             guard AppCommands.shared.takeListening(for: draftKey) else { return }
@@ -417,6 +429,15 @@ struct ComposerBox<Footer: View>: View {
     private func addPage(_ page: String) -> some View {
         Button { agentPage?.add(page) } label: { Label(AgentPage.title(page), systemImage: "macwindow") }
             .accessibilityIdentifier("attach-page")
+    }
+
+    /// The key that talks to the agent, in its own chat: from another composer it would not write there.
+    private var agentKey: String? {
+        #if os(macOS)
+        inAgentPanel ? AgentVoiceMac.shared.key : nil
+        #else
+        nil
+        #endif
     }
 
     private var isFocused: Bool { editing }
@@ -654,6 +675,32 @@ struct ComposerBox<Footer: View>: View {
         }
     }
     #endif
+}
+
+/// Why a dictation brought no words, under the prompt: calm, and red only when nothing works until
+/// the person allows the microphone.
+struct DictationNotice: View {
+    let failure: Dictation.Failure?
+    let error: String
+    /// The key that would try again.
+    var key: String?
+
+    static let silenceTime = Duration.seconds(4)
+
+    var body: some View { Text(text).foregroundStyle(color) }
+
+    var text: String {
+        guard failure == .silence else { return error }
+        return "Didn’t catch that. " + (key.map { "Hold \($0) to try again." } ?? "Try again.")
+    }
+
+    var color: Color {
+        switch failure {
+        case .silence: Theme.tertiary
+        case .access: Theme.failure
+        case .microphone, .recognition, nil: Theme.secondary
+        }
+    }
 }
 
 extension View {

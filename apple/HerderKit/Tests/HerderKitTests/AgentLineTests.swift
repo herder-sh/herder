@@ -471,6 +471,19 @@ import AppKit
         try await shoot(panel, width: 393, height: 760, appearance: appearance, named: "chat-\(what)")
     }
 
+    /// What the composer says when a dictation brought no words, from calm to what needs the person.
+    @Test(arguments: ["dark", "light"])
+    func drawsDictationNotices(appearance: String) async throws {
+        let notices = [DictationNotice(failure: .silence, error: "", key: "⌃⇧⌘ Space"),
+                       DictationNotice(failure: .microphone, error: "Microphone in use by another app or a call."),
+                       DictationNotice(failure: .recognition, error: "Speech recognition failed: no model for this language"),
+                       DictationNotice(failure: .access, error: "Allow herder to use the microphone in System Settings.")]
+        let view = VStack(alignment: .leading, spacing: Space.p12) {
+            ForEach(notices.indices, id: \.self) { notices[$0].font(Theme.meta) }
+        }
+        try await shoot(view.padding(Space.p20), width: 420, height: 160, appearance: appearance, named: "dictation")
+    }
+
     /// An image pasted or dropped anywhere in the chat is in its composer, marked in its text.
     @Test func theChatTakesImagesAnywhere() async throws {
         let drafts = PromptDrafts(directory: temporaryProfile())

@@ -109,10 +109,7 @@ struct AgentCapsule: View {
 
     @ViewBuilder private var pictures: some View {
         if !voice.images.isEmpty { AttachmentStrip(images: voice.images, inline: true, remove: voice.removeImage) }
-        if let refused = voice.refused {
-            Label(refused, systemImage: "exclamationmark.triangle.fill").font(Theme.meta).foregroundStyle(Theme.failure)
-                .fixedSize(horizontal: false, vertical: true)
-        }
+        if let refused = voice.refused { hint(refused) }
     }
 
     private var words: some View {
