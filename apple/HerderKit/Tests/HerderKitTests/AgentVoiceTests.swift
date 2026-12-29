@@ -550,6 +550,13 @@ extension DictationTests {
             let still = talk.voice.leaves()
             #expect(still)
             #expect(talk.kept == "Half a thought. Ship it.")
+            // iOS's time ends too, and the person is back before it has arrived.
+            talk.voice.keepAll()
+            #expect(talk.kept == "Half a thought. Ship it.")
+            talk.voice.returns()
+            #expect(talk.kept == "Half a thought.")
+            _ = talk.voice.leaves()
+            #expect(talk.kept == "Half a thought. Ship it.")
             talk.stalls = false
             #expect(await eventually(within: 20) { talk.kept == "Half a thought." })
             #expect(talk.prompts == ["Ship it."])

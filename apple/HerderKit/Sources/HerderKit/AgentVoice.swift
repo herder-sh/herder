@@ -405,7 +405,6 @@ final class AgentVoice {
     func keepAll() {
         if let said = takeWaiting() { keep(said.words) }
         draftUnderway()
-        underway = []
         if recording != nil, early == nil {
             left = .talking
             early = dictation.partial
