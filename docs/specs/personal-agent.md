@@ -639,21 +639,22 @@ again, as does Escape. With the agent's session already open in full, they do no
 the key is Ctrl+J, also while a composer has the keyboard. On the web, where a key is a single one
 and browsers keep Ctrl's, it is J, outside a text field; Escape closes the chat from inside one.
 
-- Wide, it rises from the line at the left, 356 × 580 points and never taller than the window,
-  over the session list rather than the open session. Narrow, it is a sheet of nearly the full
-  height. (On the Mac and iPad, since P39.29, it opens at the window's bottom right, where the owner
-  looks for it. Its header moves it, and it opens where it was left, always whole in the window.)
+- Wide, it opens at the window's bottom right, above the line, 356 × 580 points and never taller
+  than the window. Its header moves it, and it opens where it was left, always whole in the window.
+  (Changed in P39.29 and P39.30: it opened at the left.) Narrow, it is a sheet of nearly the full
+  height.
 - Its header is the agent's tinted one (P39.17), with **Open in full**, which opens the session
   as before, and **Close**. Under it is the session view: transcript, requests with their
   buttons, and composer.
-- Images and files dropped anywhere on the chat go to its composer, and on the Mac so does an image pasted
-  while no text has the keyboard (P39.29). There its images also show as thumbnails, each with a remove button.
+- Images and files dropped anywhere on the chat go to its composer, and on the Mac and the web so does an image pasted
+  while no text has the keyboard (P39.29, P39.30). Its images show as thumbnails, each with a
+  remove button. The web takes images only.
 - The composer says `Message Collie`, and what any session's says while a question waits or a
   turn runs.
 - **Its draft** is one, whichever session the agent runs in and also while none runs, so what is
   typed stays when the agent moves to another machine.
-- **The page on screen.** (Changed in P39.29: it used to go with every message unless taken off,
-  which nobody had asked for. Linux and the web still do that, until #1662.) A message names no page by itself. The attach
+- **The page on screen.** (Changed in P39.29 and P39.30: it used to go with every message unless
+  taken off, which nobody had asked for.) A message names no page by itself. The attach
   menu offers the herder page behind the chat, `This page: ` and its name: a session's title, a
   project's name, or the page's title. It offers none on the Board or on Chats, or while a question
   waits. Once added, a removable label above the composer says `About: ` and the name. That one message ends
