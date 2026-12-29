@@ -645,7 +645,7 @@ fn Sidebar(
                             data-action="tasks"
                             on:click=move |_| open.run(Page::Tasks)
                         >
-                            <span class="row-icon" aria-hidden="true">"☑\u{fe0e}"</span>
+                            <span class="row-icon" aria-hidden="true">"✓"</span>
                             <span class="row-name">"Tasks"</span>
                             {move || (needs_you.get() > 0)
                                 .then(|| view! { <span class="badge tasks-needs">{needs_you.get()}</span> })}
