@@ -388,7 +388,9 @@ final class TranscriptScrollTests {
             #expect(drawn(scroll), "blank after flick \(flick) at \(scroll.top) of \(scroll.height)")
             // Rows above measured as they land shift the offset a point or so; the jump the owner
             // saw went thousands of points, into the middle of the transcript.
-            #expect(abs((scroll.fromEnd - before) - moved) < 20 || scroll.top < 1,
+            // At the top it can move less, never more: a flick that ended there had gone past 20,000
+            // points it never showed.
+            #expect(abs((scroll.fromEnd - before) - moved) < 20 || (scroll.top < 1 && scroll.fromEnd - before < moved),
                     "flick \(flick) of \(moved) moved \(scroll.fromEnd - before), to \(scroll.top) of \(scroll.height)")
         }
         while scroll.fromEnd > 1 {

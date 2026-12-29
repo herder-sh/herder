@@ -69,4 +69,34 @@ struct TranscriptPlaceTests {
         place.laid(["c": CGRect(x: 0, y: 1200, width: 400, height: 300)])
         #expect(place.place(in: view) == .moved(200))
     }
+
+    /// A flick at 300, going up 60 a frame, as a page of 2,000 comes in above 5,000 points.
+    @Test func aViewThatStayedAsAPageCameInAboveMovesWithTheRows() {
+        var row = PushedRow(id: "a", top: 0, height: 5000, offset: 300)
+        #expect(row.offsetToKeep(top: 0, height: 5000, offset: 240) == nil)
+        #expect(!row.landed)
+        // What the flick moved meanwhile is kept, as often as it is asked.
+        #expect(row.offsetToKeep(top: 2000, height: 7000, offset: 180) == 2180)
+        #expect(row.landed)
+        #expect(row.offsetToKeep(top: 2000, height: 7000, offset: 180) == 2180)
+        // There, the flick goes on; put back to where it was, it is moved again.
+        #expect(row.offsetToKeep(top: 2000, height: 7000, offset: 2120) == nil)
+        #expect(row.offsetToKeep(top: 2000, height: 7000, offset: 60) == 2060)
+    }
+
+    @Test func aViewThatMovedWithTheRowsIsLeft() {
+        var row = PushedRow(id: "a", top: 0, height: 5000, offset: 300)
+        // The view tells of its move before the rows do of theirs.
+        #expect(row.offsetToKeep(top: 0, height: 7000, offset: 2240) == nil)
+        #expect(row.offsetToKeep(top: 2000, height: 7000, offset: 2240) == nil)
+        // Moved twice over, it goes back.
+        #expect(row.offsetToKeep(top: 2000, height: 7000, offset: 4180) == 2180)
+    }
+
+    @Test func aJumpDropsThePushedRow() {
+        let place = TranscriptPlace()
+        place.pushed = PushedRow(id: "a", top: 0, height: 5000, offset: 300)
+        place.letGo()
+        #expect(place.pushed == nil)
+    }
 }
