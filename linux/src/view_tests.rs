@@ -9248,8 +9248,9 @@ fn machines_show_their_workload_and_agents_working() {
     }
 
     // No stats: no Workload at all, never zeros; its agent still shows.
+    // Once the page before has slid away: a page still leaving holds its tag.
     window.hub_pop_to_root_for_test();
-    settle(Duration::from_millis(50));
+    settle(Duration::from_millis(600));
     window.open_machine(&HostId::new("mac-mini"));
     settle(Duration::from_millis(50));
     let texts = window.hub_texts();
