@@ -340,7 +340,13 @@ impl SessionManager {
                 queued: false,
                 answered: false,
             },
-            Err(error) => refuse(not_stopped(&error)),
+            Err(error) => {
+                let now = self
+                    .agent_here(&stop.person, stop.session_id.as_ref())
+                    .await
+                    .map_or(session.status, |(_, _, session)| session.status);
+                refuse(not_stopped(&error, now))
+            }
         }
     }
 }
@@ -348,10 +354,15 @@ impl SessionManager {
 /// Answers a Stop while the person's agent runs no turn.
 const NOT_WORKING: &str = "Your personal agent is not working on anything.";
 
-/// Why the person's agent did not stop. A conflict says its turn ended meanwhile, which its
-/// listed status can be a moment late to show.
-fn not_stopped(error: &ErrorInfo) -> String {
-    if error.code == ErrorCode::Conflict {
+/// Why the person's agent did not stop, its session's status being `now`. The turn may have
+/// ended just before the Stop came; but a session with no turn can still be at work, with
+/// agents in the background or a prompt that waits for room on the machine.
+fn not_stopped(error: &ErrorInfo, now: SessionStatus) -> String {
+    let at_work = matches!(
+        now,
+        SessionStatus::Running | SessionStatus::WaitingForCapacity
+    );
+    if error.code == ErrorCode::Conflict && !at_work {
         return NOT_WORKING.to_owned();
     }
     format!("Your personal agent did not stop: {}", error.message)
@@ -368,18 +379,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_stop_as_the_turn_ends_says_nothing_is_running() {
-        let error = |code, message: &str| ErrorInfo {
-            code,
-            message: message.to_owned(),
+    fn a_stop_says_nothing_is_running_only_when_so() {
+        let refused = ErrorInfo {
+            code: ErrorCode::Conflict,
+            message: "no turn is running".to_owned(),
         };
-        assert_eq!(
-            not_stopped(&error(ErrorCode::Conflict, "no turn is running")),
-            NOT_WORKING
-        );
-        assert_eq!(
-            not_stopped(&error(ErrorCode::NotFound, "no such session")),
-            "Your personal agent did not stop: no such session"
-        );
+        for ended in [SessionStatus::Idle, SessionStatus::NeedsYou] {
+            assert_eq!(not_stopped(&refused, ended), NOT_WORKING);
+        }
+        // Agents in the background, or a prompt waiting for room: it is still at work.
+        for at_work in [SessionStatus::Running, SessionStatus::WaitingForCapacity] {
+            assert_eq!(
+                not_stopped(&refused, at_work),
+                "Your personal agent did not stop: no turn is running"
+            );
+        }
     }
 }
