@@ -138,7 +138,7 @@ struct WorkingSessionTests {
         hub.sessions[0].title = "Far away"
         // Its own events say its turn started, and on Claude.
         var script = Script("01A", host: "box")
-        let model = script.model([created(), .turnStarted(turnId: "t1")])
+        let model = script.model([created(), .sessionStatusChanged(status: .running, retryAt: nil), .turnStarted(turnId: "t1")])
         let lists = Lists(machines: [box, hub], sessions: [script.key: model])
         let working = try #require(lists.working["box"])
         #expect(working.map(\.title) == ["Fix the flaky test", "Write the release notes"])
