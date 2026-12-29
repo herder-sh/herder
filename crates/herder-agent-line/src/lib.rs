@@ -309,7 +309,17 @@ pub fn kept_words(name: &str) -> String {
     format!("What you write is kept until {name} runs.")
 }
 
-/// The label over the chat's composer, for the page named `page` behind it.
+/// What the attach menu offers, for the page named `page` behind the chat; a long name is cut, as
+/// a menu is as wide as its items.
+pub fn this_page(page: &str) -> String {
+    if page.chars().count() <= 40 {
+        return format!("This page: {page}");
+    }
+    let cut: String = page.chars().take(39).collect();
+    format!("This page: {}…", cut.trim_end())
+}
+
+/// The label over the chat's composer, once the person added the page named `page`.
 pub fn about(page: &str) -> String {
     format!("About: {page}")
 }
@@ -725,6 +735,11 @@ mod tests {
             "What you write is kept until Collie runs."
         );
         assert_eq!(about("Hub"), "About: Hub");
+        assert_eq!(this_page("Hub"), "This page: Hub");
+        assert_eq!(
+            this_page("Compare the battery replacement and bracelet links"),
+            "This page: Compare the battery replacement and bra…"
+        );
         assert_eq!(
             with_page("Is it done?", "Hub"),
             "Is it done?\n\n(On screen in herder: Hub)"
