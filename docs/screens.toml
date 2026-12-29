@@ -549,6 +549,20 @@ linux = "linux/src/machine_page.rs:hub_work"
 web = "crates/herder-web/src/machine_view.rs:HubWork"
 
 [[screen]]
+id = "machine-workload"
+name = "A machine page's Workload: warnings, CPU, load, memory, swap, disk and uptime"
+apple = { todo = "P44.3" }
+linux = { todo = "P44.4" }
+web = "crates/herder-web/src/machine_view.rs:Workload"
+
+[[screen]]
+id = "machine-agents"
+name = "A machine page's Agents working: the sessions running there"
+apple = { todo = "P44.3" }
+linux = { todo = "P44.4" }
+web = "crates/herder-web/src/machine_view.rs:AgentsWorking"
+
+[[screen]]
 id = "machines-unsigned"
 name = "Hub: a machine of yours this device is not signed in to, with Sign in"
 apple = "UnsignedLine"

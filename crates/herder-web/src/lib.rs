@@ -58,6 +58,7 @@ pub mod tasks;
 pub mod term;
 pub mod transcript;
 pub mod waiting;
+pub mod workload;
 
 #[cfg(target_arch = "wasm32")]
 mod activity_view;

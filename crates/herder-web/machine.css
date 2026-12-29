@@ -363,3 +363,40 @@ select {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* A machine's workload: plain figures, small native gauges, its warnings in the warning
+   colour (docs/specs/machine-workload.md). */
+
+.workload-warning {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.task-line.workload-warning {
+  font-size: 12px;
+}
+
+.task-line.workload-warning .glyph.warning {
+  width: 11px;
+  height: 10px;
+  flex: none;
+}
+
+.workload-seen {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.workload .kv-row.usage meter {
+  flex: 0 1 120px;
+}
+
+.workload .gauge-value {
+  flex: 1;
+  min-width: 0;
+}

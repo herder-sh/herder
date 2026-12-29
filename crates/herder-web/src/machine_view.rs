@@ -1,7 +1,7 @@
-//! A machine's page (`MachinePage`), under its sessions: its herder version and Update, how
-//! this browser reaches it, its round trips, how many turns it runs at once, its public
-//! addresses and its hub work. What an owner changes is the owner's alone: a member sees it
-//! read-only, and the machine refuses it anyway.
+//! A machine's page (`MachinePage`), under its sessions: its workload and the agents working
+//! there, its herder version and Update, how this browser reaches it, its round trips, how
+//! many turns it runs at once, its public addresses and its hub work. What an owner changes
+//! is the owner's alone: a member sees it read-only, and the machine refuses it anyway.
 
 use std::collections::HashMap;
 
@@ -16,6 +16,8 @@ use leptos::task::spawn_local;
 use crate::app::Ctx;
 use crate::machine::{self, Answer, MODES, UpdateJob, UpdateProgress};
 use crate::passkey::Passkeys;
+use crate::session_view::Opened;
+use crate::workload;
 
 /// What a machine said when asked, or why it did not.
 #[derive(Clone, Debug, PartialEq)]
@@ -116,7 +118,7 @@ pub fn watch(ctx: &Ctx, host_id: HostId) -> Memo<Option<Machine>> {
 /// its hub has none: it is not signed in there.
 // screen: machine-page
 #[component]
-pub fn MachinePage(ctx: Ctx, host_id: HostId) -> impl IntoView {
+pub fn MachinePage(ctx: Ctx, host_id: HostId, open: Callback<Opened>) -> impl IntoView {
     let machine = watch(&ctx, host_id.clone());
     // What decides the sections, so that a round trip redraws none of them.
     let shape = Memo::new(move |_| {
@@ -146,6 +148,10 @@ pub fn MachinePage(ctx: Ctx, host_id: HostId) -> impl IntoView {
             });
             view! {
                 <div class="machine-page" data-host=host_id.to_string()>
+                    {(!hub).then(|| view! {
+                        <Workload ctx=ctx.clone() host_id=host_id.clone() />
+                        <AgentsWorking machine=machine open=open />
+                    })}
                     <HerderUpdate ctx=ctx.clone() machine=machine />
                     <ConnectionCard ctx=ctx.clone() machine=machine />
                     <LinkQuality machine=machine />
@@ -155,6 +161,145 @@ pub fn MachinePage(ctx: Ctx, host_id: HostId) -> impl IntoView {
                     {member}
                 </div>
             }
+        })
+    }
+}
+
+/// The machine's workload as its hub last heard it: what overloads it, its CPU, load,
+/// memory, swap, disk and uptime. Offline, when it was last seen, and the figures it last
+/// sent, labelled as such. A machine whose hub sends no stats shows no figures.
+// screen: machine-workload
+#[component]
+fn Workload(ctx: Ctx, host_id: HostId) -> impl IntoView {
+    let machines = ctx.machines;
+    let heard = Memo::new(move |_| {
+        machines.with(|machines| {
+            let connected = machines
+                .iter()
+                .any(|m| m.host_id == host_id && m.connection == ConnectionState::Connected);
+            let heard = workload::heard(machines, &host_id);
+            let online = heard.as_ref().map_or(connected, |heard| heard.online);
+            (online, heard)
+        })
+    });
+    move || {
+        let (online, heard) = heard.get();
+        let heard = heard?;
+        if online && heard.stats.is_none() {
+            return None;
+        }
+        let now = Timestamp::now();
+        let seen = (!online).then(|| {
+            let known = heard.stats.as_ref().map(|stats| {
+                view! { <span class="caption secondary-text">{workload::last_known(stats, now)}</span> }
+            });
+            view! {
+                <p class="workload-seen">
+                    <span>{workload::last_seen(heard.last_seen, now)}</span>
+                    {known}
+                </p>
+            }
+        });
+        let figures = heard.stats.map(|stats| {
+            let warning = workload::warnings(&stats).map(|warning| {
+                view! {
+                    <p class="workload-warning" role="status">
+                        <span class="glyph warning" aria-hidden="true"></span>
+                        {warning}
+                    </p>
+                }
+            });
+            let row = |label: &'static str, value: String, detail: Option<String>| {
+                view! {
+                    <div class="kv-row">
+                        <span class="kv-label secondary-text">{label}</span>
+                        <span class="kv-value">
+                            <span>
+                                {value}
+                                {detail.map(|d| view! { <span class="secondary-text">{format!(" · {d}")}</span> })}
+                            </span>
+                        </span>
+                    </div>
+                }
+            };
+            let gauge = |label: &'static str, value: String, share: f64| {
+                view! {
+                    <div class="kv-row usage">
+                        <span class="kv-label secondary-text">{label}</span>
+                        <meter min="0" max="1" low="0.7" high="0.9" optimum="0" value=share.to_string()></meter>
+                        <span class="gauge-value">{value}</span>
+                    </div>
+                }
+            };
+            view! {
+                {warning}
+                <div class="kv">
+                    {gauge("CPU", workload::percent(stats.cpu_percent), (stats.cpu_percent / 100.0).clamp(0.0, 1.0))}
+                    {row("Load average", workload::load(&stats), Some(workload::cores(stats.cpu_cores)))}
+                    {gauge("Memory", workload::memory(&stats), workload::memory_share(&stats))}
+                    {row("Swap", workload::swap(&stats), None)}
+                    {row("Disk", workload::disk(&stats), None)}
+                    {row("Uptime", workload::uptime(stats.uptime_secs), None)}
+                </div>
+            }
+        });
+        Some(view! {
+            <Section title="Workload" class="workload">
+                {seen}
+                {figures}
+            </Section>
+        })
+    }
+}
+
+/// The sessions running on the machine now, each with its title, project, provider and how
+/// long since it started; one opens its session. While this browser does not reach the
+/// machine its list is stale, so there is none.
+// screen: machine-agents
+#[component]
+fn AgentsWorking(machine: Memo<Option<Machine>>, open: Callback<Opened>) -> impl IntoView {
+    let working = Memo::new(move |_| {
+        machine.with(|m| {
+            m.as_ref()
+                .filter(|m| m.connection == ConnectionState::Connected)
+                .map(workload::working)
+        })
+    });
+    move || {
+        let working = working.get()?;
+        let now = Timestamp::now();
+        let rows = if working.is_empty() {
+            view! { <li class="session secondary-text">"None running now"</li> }.into_any()
+        } else {
+            working
+                .into_iter()
+                .map(|one| {
+                    let line = one.line(now);
+                    let opened = Opened {
+                        via: one.row.via.clone(),
+                        session_id: one.head.session_id.clone(),
+                    };
+                    view! {
+                        <li class="session" data-session=one.row.id.clone()>
+                            <button class="task-row" on:click=move |_| open.run(opened.clone())>
+                                <span class="glyph running" aria-hidden="true"></span>
+                                <span class="task-text">
+                                    <span class="session-title">{one.row.title.clone()}</span>
+                                    <span class="task-line secondary-text">{line}</span>
+                                </span>
+                                <span class="chevron" aria-hidden="true">"›"</span>
+                            </button>
+                        </li>
+                    }
+                })
+                .collect_view()
+                .into_any()
+        };
+        Some(view! {
+            <section class="page-section agents-working">
+                <h2 class="section-heading">"Agents working"</h2>
+                <ul class="sessions card">{rows}</ul>
+            </section>
         })
     }
 }
