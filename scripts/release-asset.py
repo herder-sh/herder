@@ -29,12 +29,12 @@ from pathlib import Path
 REPO = os.environ.get("GITHUB_REPOSITORY", "herder-sh/herder")
 
 # Only these files, under this tag, with exactly this content. Delete v0.32.0's once a release
-# after it is out with its package repos, and v0.34.1's once a later release's appcast verifies.
+# after it is out with its package repos, and v0.34.2's once a later release's appcast verifies.
 PINNED = {
-    # Built by release.yml at v0.34.1 on the owner's self-hosted Mac, while hosted macOS runners
+    # Built by release.yml at v0.34.2 on the owner's self-hosted Mac, while hosted macOS runners
     # were unavailable: its attestation verifies but for --deny-self-hosted-runners.
-    ("v0.34.1", "appcast.xml"):
-        "7aafa2fdd756433b0fef0d0f6e25cae3599e4854fe419683b1a2b200d1cb1734",
+    ("v0.34.2", "appcast.xml"):
+        "498d3046c61cd5ea1445378e7f324200a3e6efe1fdd9fb2acaa9c6527daf9aaf",
     ("v0.32.0", "appcast.xml"):
         "c6a07d2bddce57defda90c32f28016df98dd208ed6774e691ae1280e655c242a",
     ("v0.32.0", "herder-web-0.32.0.tar.gz"):
