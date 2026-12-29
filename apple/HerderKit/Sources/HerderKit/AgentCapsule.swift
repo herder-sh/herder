@@ -119,7 +119,7 @@ struct AgentCapsule: View {
     }
 
     private var words: some View {
-        let said = voice.dictation.partial
+        let said = voice.words
         return Text(said.isEmpty ? "Say it…" : said)
             .font(Theme.body)
             .foregroundStyle(said.isEmpty ? Theme.tertiary : Theme.text)

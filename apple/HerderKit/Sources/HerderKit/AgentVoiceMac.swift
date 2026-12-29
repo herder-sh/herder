@@ -88,17 +88,19 @@ final class AgentVoiceMac: NSObject, NSMenuDelegate {
         let key = name.shortcut
         let shared = key?.toSwiftUI.map { Keymap.shared.conflict($0, for: .talkToAgent) != nil } ?? false
         keyTaken = key.map { shared || $0.isTakenBySystem || !KeyboardShortcuts.isEnabled(for: name) } ?? false
-        for (name, pressed) in [(Self.heldEscape, KeyboardShortcuts.Key.escape), (Self.heldPaste, .v)] {
+        for (name, pressed) in [(Self.heldEscape, KeyboardShortcuts.Shortcut(.escape, modifiers: [])),
+                                (Self.heldPaste, KeyboardShortcuts.Shortcut(.v, modifiers: .command))] {
             let held = Self.pressing(pressed, with: key)
             // Setting it calls this again.
             if name.shortcut != held { KeyboardShortcuts.setShortcut(held, for: name) }
         }
     }
 
-    /// `pressed` as it comes while `key` is held; `nil` when that is `pressed` alone.
-    static func pressing(_ pressed: KeyboardShortcuts.Key, with key: KeyboardShortcuts.Shortcut?) -> KeyboardShortcuts.Shortcut? {
-        guard let key, key.carbonModifiers != 0, key.key != pressed else { return nil }
-        return KeyboardShortcuts.Shortcut(carbonKeyCode: pressed.rawValue, carbonModifiers: key.carbonModifiers)
+    /// `pressed` as it comes while `key` is held; `nil` when that is `pressed` itself, or `key`.
+    static func pressing(_ pressed: KeyboardShortcuts.Shortcut, with key: KeyboardShortcuts.Shortcut?) -> KeyboardShortcuts.Shortcut? {
+        guard let key, key.carbonModifiers != 0, key.carbonKeyCode != pressed.carbonKeyCode else { return nil }
+        let held = KeyboardShortcuts.Shortcut(carbonKeyCode: pressed.carbonKeyCode, carbonModifiers: key.carbonModifiers)
+        return held == pressed ? nil : held
     }
 
     private func asksLogin() -> Bool {
@@ -143,15 +145,20 @@ final class AgentVoiceMac: NSObject, NSMenuDelegate {
 
     /// Takes Escape and ⌘V from the app in front, or gives them back.
     private func takeKeys() {
-        // Picking an image, the person's keys are the picker's.
-        let listens = voice.state == .listening && picker == nil
-        let pastes = listens && ImageAttachment.available()
+        let (listens, pastes) = Self.takes(voice.state, picking: picker != nil, image: ImageAttachment.available())
         func take(_ names: KeyboardShortcuts.Name..., when takes: Bool) {
             if takes { KeyboardShortcuts.enable(names) } else { KeyboardShortcuts.disable(names) }
         }
         take(Self.escape, Self.heldEscape, when: listens)
         take(Self.paste, Self.heldPaste, when: pastes)
         if self.pastes != pastes { self.pastes = pastes }
+    }
+
+    /// Whether Escape and ⌘V are herder's: only while it listens, and ⌘V only with an `image` to
+    /// paste. While the person is `picking` one, their keys are the picker's.
+    static func takes(_ state: AgentVoice.State, picking: Bool, image: Bool) -> (escape: Bool, paste: Bool) {
+        let listens = state == .listening && !picking
+        return (listens, listens && image)
     }
 
     /// The key that adds the clipboard's image: with the talk key held, V alone is left to press.
@@ -182,7 +189,8 @@ final class AgentVoiceMac: NSObject, NSMenuDelegate {
             self.picker = nil
             if response == .OK { voice.add(picker.urls) }
             takeKeys()
-            if let before, before != .current {
+            // Unless they are in another app by now.
+            if NSApp.isActive, let before, before != .current {
                 NSApp.yieldActivation(to: before)
                 before.activate()
             }

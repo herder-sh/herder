@@ -68,6 +68,8 @@ final class AgentVoice {
     static let undoTime = Duration.seconds(2)
     /// Far longer than anybody talks to it: by then they went away with herder listening.
     static let longest = Duration.seconds(300)
+    /// How long the words wait for a dropped image, which an app may be slow to give or never does.
+    static let readingTime = Duration.seconds(5)
     static let noteTime = Duration.seconds(2)
     static let answerTime = Duration.seconds(8)
     /// It is asked once, so it waits longer.
@@ -137,10 +139,11 @@ final class AgentVoice {
     @ObservationIgnored private var pressed: ContinuousClock.Instant?
     /// The recording under way, so that a late end of an earlier one changes nothing.
     @ObservationIgnored private var recording: UUID?
-    @ObservationIgnored private var heard = ""
-    /// Dropped images still being read, which the words wait for.
-    @ObservationIgnored private var reading: Task<Void, Never>?
-    /// The recording under way ran for `longest`: what it heard is kept, not sent.
+    private var heard = ""
+    /// How many drops are still being read, which the words wait for.
+    @ObservationIgnored private var reading = 0
+    /// The recording under way ran for `longest`, or a drop took too long to read: what it heard
+    /// is kept, not sent.
     @ObservationIgnored private var tooLong = false
     /// What `keepAll` kept of the recording under way, before all of it was written down.
     @ObservationIgnored private var early: String?
@@ -253,7 +256,7 @@ final class AgentVoice {
         page = !outside && inFront() ? pageBehind : nil
         images = []
         refused = nil
-        reading = nil
+        reading = 0
         tapped = false
         let id = UUID()
         recording = id
@@ -267,10 +270,7 @@ final class AgentVoice {
                                   whisperModel: choice.model, opensFirst: true) { [weak self] in self?.heard = $0 }
         Task { [weak self] in
             await job?.value
-            while let reading = self?.reading {
-                await reading.value
-                if self?.reading == reading { self?.reading = nil }
-            }
+            await self?.read(id)
             self?.ended(id)
         }
         Task { [weak self, longest] in
@@ -304,6 +304,21 @@ final class AgentVoice {
         images = []
         dictation.cancel()
         show(.cancelled)
+    }
+
+    /// What was said so far: all of it once it is written down, else the preview.
+    var words: String { heard.isEmpty ? dictation.partial : heard }
+
+    /// Waits for what was dropped during the recording `id`.
+    private func read(_ id: UUID) async {
+        let end = clock.now + Self.readingTime
+        while recording == id, reading > 0 {
+            guard clock.now < end else {
+                tooLong = true
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
     }
 
     func dropPage() { page = nil }
@@ -342,11 +357,12 @@ final class AgentVoice {
     /// Adds what was dropped, once it is read.
     func add(_ providers: [NSItemProvider]) {
         guard let id = recording, !outside else { return }
-        reading = Task { [weak self, reading] in
-            await reading?.value
+        reading += 1
+        Task { [weak self] in
             let urls = await FileAttachment.urls(providers)
             let images = urls.isEmpty ? await ImageAttachment.load(providers) : []
             guard let self, recording == id else { return }
+            reading -= 1
             if urls.isEmpty {
                 add(images, refused: images.isEmpty ? "That image cannot be sent." : nil)
             } else {
@@ -545,9 +561,9 @@ final class AgentVoice {
         if outside { underway = [] }
         if recording != nil, early == nil {
             left = .talking
-            early = dictation.partial
+            early = words
             // Only the Mac has images, which is quitting: nothing of this recording is kept again.
-            keep(dictation.partial, images)
+            keep(words, images)
             images = []
         }
     }

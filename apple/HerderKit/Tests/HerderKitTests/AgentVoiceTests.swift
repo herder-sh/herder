@@ -428,7 +428,8 @@ extension DictationTests {
         @Test func aDroppedImageIsWaitedFor() async throws {
             let image = try AgentSample.image(1), data = image.data
             let provider = NSItemProvider()
-            provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { done in
+            provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { @Sendable done in
+                nonisolated(unsafe) let done = done
                 DispatchQueue.global().asyncAfter(deadline: .now() + 1.2) { done(data, nil) }
                 return nil
             }
@@ -436,6 +437,22 @@ extension DictationTests {
             await talk.hold { talk.voice.add([provider]) }
             #expect(await eventually { talk.prompts == ["This one. [Image #1]"] })
             #expect(talk.pictures == [[image]])
+
+            // herder quits meanwhile: the words are written down by then, and kept.
+            let quits = Talk("And this one.", fleet: try AgentSample.fleet())
+            await quits.hold { quits.voice.add([provider]) }
+            #expect(await eventually { quits.voice.words == "And this one." })
+            quits.voice.keepAll()
+            #expect(quits.kept == "And this one.")
+            quits.voice.cancel()
+
+            // One that never comes does not hold them for ever.
+            let never = NSItemProvider()
+            never.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { @Sendable _ in nil }
+            let waits = Talk("Never mind it.", fleet: try AgentSample.fleet())
+            await waits.hold { waits.voice.add([never]) }
+            #expect(await waits.rests(.problem(.notSent)))
+            #expect(waits.kept == "Never mind it.")
         }
 
         /// Picking an image goes on listening once the key is up; another file is refused, and says so.
@@ -845,15 +862,27 @@ extension DictationTests {
 
         /// Escape comes with the modifiers of the key that is still held.
         @Test func escapeWorksWhileTheKeyIsHeld() throws {
-            let escape = try #require(AgentVoiceMac.pressing(.escape, with: .init(.space, modifiers: [.control, .shift, .command])))
+            let escape = try #require(AgentVoiceMac.pressing(.init(.escape, modifiers: []), with: .init(.space, modifiers: [.control, .shift, .command])))
             #expect(escape == .init(.escape, modifiers: [.control, .shift, .command]))
-            #expect(AgentVoiceMac.pressing(.escape, with: .init(.f5)) == nil)
-            #expect(AgentVoiceMac.pressing(.escape, with: nil) == nil)
+            #expect(AgentVoiceMac.pressing(.init(.escape, modifiers: []), with: .init(.f5)) == nil)
+            #expect(AgentVoiceMac.pressing(.init(.escape, modifiers: []), with: nil) == nil)
             // Escape with the same modifiers is the key itself then.
-            #expect(AgentVoiceMac.pressing(.escape, with: .init(.escape, modifiers: [.control])) == nil)
+            #expect(AgentVoiceMac.pressing(.init(.escape, modifiers: []), with: .init(.escape, modifiers: [.control])) == nil)
             // As does the V of ⌘V.
-            #expect(AgentVoiceMac.pressing(.v, with: .init(.space, modifiers: [.control, .shift, .command]))
+            #expect(AgentVoiceMac.pressing(.init(.v, modifiers: .command), with: .init(.space, modifiers: [.control, .shift, .command]))
                 == .init(.v, modifiers: [.control, .shift, .command]))
+            // With ⌘ alone it is ⌘V, which would paste twice.
+            #expect(AgentVoiceMac.pressing(.init(.v, modifiers: .command), with: .init(.f5, modifiers: .command)) == nil)
+        }
+
+        /// The app in front keeps ⌘V unless herder listens and there is an image to paste.
+        @Test func pastingIsTheAppsInFrontUnlessItAddsAnImage() {
+            #expect(AgentVoiceMac.takes(.listening, picking: false, image: true) == (true, true))
+            #expect(AgentVoiceMac.takes(.listening, picking: false, image: false) == (true, false))
+            #expect(AgentVoiceMac.takes(.listening, picking: true, image: true) == (false, false))
+            for state in [AgentVoice.State.idle, .finishing, .sent(answered: false), .askLogin, .answer("Done.")] {
+                #expect(AgentVoiceMac.takes(state, picking: false, image: true) == (false, false))
+            }
         }
 
         /// The attach button works while ⌃ of the talk key is down, which makes a click a menu's.

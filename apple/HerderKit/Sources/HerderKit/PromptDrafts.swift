@@ -64,7 +64,7 @@ final class PromptDrafts {
         }
 
         /// Puts `words` at the end, with `images` marked after them, `instead` of what was there.
-        mutating func add(_ words: String, instead: String, images added: [Herder.Image]) {
+        @MainActor mutating func add(_ words: String, instead: String, images added: [Herder.Image]) {
             let marked = PromptText.marking(words, images: added.count, after: images.count)
             text = PromptDrafts.putting(marked, to: text, instead: instead)
             images += added.map { Picture(mediaType: $0.mediaType, data: $0.data) }
