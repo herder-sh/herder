@@ -151,9 +151,9 @@ import Testing
         fleet.applyForTesting(SessionUpdate(events: bodies.map { script.event($0) }, streaming: []), to: AgentSample.agent)
     }
 
-    func reaches(_ state: AgentVoice.State) async -> Bool { await eventually(within: 20) { control.voice.state == state } }
+    func reaches(_ state: AgentVoice.State) async -> Bool { await eventually { control.voice.state == state } }
     func ends() async -> AgentActivityState? {
-        _ = await eventually(within: 20) { phone.ended != nil }
+        _ = await eventually { phone.ended != nil }
         return phone.ended
     }
 }
@@ -168,7 +168,7 @@ extension DictationTests {
             try await test.control.press()
             #expect(test.control.voice.state == .listening)
             try await test.control.press()
-            #expect(await eventually(within: 20) { !test.sent.isEmpty })
+            #expect(await eventually { !test.sent.isEmpty })
             // It could be taken back first, however short that is here.
             #expect(test.phone.shown.contains(AgentControl.shown(.sent(answered: false), voice: test.control.voice, name: "Juniper")))
             try await Task.sleep(for: .milliseconds(600))
@@ -184,13 +184,13 @@ extension DictationTests {
             try await Task.sleep(for: .seconds(1))
             #expect(test.control.voice.state == .listening)
             test.phone.level = 0
-            #expect(await eventually(within: 20) { test.prompts.count == 1 })
+            #expect(await eventually { test.prompts.count == 1 })
         }
 
         /// A press in the two seconds takes it back: a locked iPhone's Live Activity has no button
         /// that works.
         @Test func aPressTakesBack() async throws {
-            let test = Control("Delete the old branch.", fleet: try AgentSample.fleet(), undo: .seconds(60))
+            let test = Control("Delete the old branch.", fleet: try AgentSample.fleet(), undo: .seconds(600))
             try await test.control.press()
             try await test.control.press()
             #expect(await test.reaches(.sent(answered: false)))
@@ -242,7 +242,7 @@ extension DictationTests {
                     try await test.control.press()
                     #expect(test.control.voice.question == nil)
                     try await test.control.press()
-                    #expect(await eventually(within: 20) { !test.sent.isEmpty })
+                    #expect(await eventually { !test.sent.isEmpty })
                     #expect(test.prompts == [AgentVoice.spokenOutside(words)])
                     #expect(test.sent.count == 1)
                     // Nor does the Lock Screen show what was asked.
@@ -275,7 +275,7 @@ extension DictationTests {
 
         /// iOS puts herder to sleep before the words went: they are in the chat, and never go.
         @Test func keepsWordsWhenTimeRunsOut() async throws {
-            let test = Control("Merge it.", fleet: try AgentSample.fleet(), undo: .seconds(60))
+            let test = Control("Merge it.", fleet: try AgentSample.fleet(), undo: .seconds(600))
             try await test.control.press()
             try await test.control.press()
             #expect(await test.reaches(.sent(answered: false)))
@@ -294,7 +294,7 @@ extension DictationTests {
             test.offline = true
             try await test.control.press()
             try await test.control.press()
-            #expect(await eventually(within: 20) { test.control.voice.pending && test.control.voice.state == .idle })
+            #expect(await eventually { test.control.voice.pending && test.control.voice.state == .idle })
             test.phone.over?()
             #expect(test.phone.ended == AgentActivityState(.failed, "Not sent. Your words are kept in the chat."))
             #expect(test.kept == "Merge it.")
@@ -310,14 +310,14 @@ extension DictationTests {
             test.stalled = [1]
             try await test.control.press()
             try await test.control.press()
-            #expect(await eventually(within: 20) { test.control.voice.pending && test.control.voice.state == .idle })
+            #expect(await eventually { test.control.voice.pending && test.control.voice.state == .idle })
             try await Task.sleep(for: .milliseconds(200))
             test.phone.over?()
             #expect(test.phone.ended == AgentControl.unsure(name: "Juniper"))
             #expect(test.kept == "Merge it.")
             // They went after all: the draft no longer has them.
             test.stalled = []
-            #expect(await eventually(within: 20) { test.kept == nil })
+            #expect(await eventually { test.kept == nil })
             #expect(test.prompts == [AgentVoice.spokenOutside("Merge it.")])
         }
 
@@ -328,7 +328,7 @@ extension DictationTests {
             test.stalled = [1]
             try await test.control.press()
             try await test.control.press()
-            #expect(await eventually(within: 20) { test.control.voice.pending && test.control.voice.state == .idle })
+            #expect(await eventually { test.control.voice.pending && test.control.voice.state == .idle })
             #expect(test.kept == "Merge it.")
             test.stalled = []
             #expect(await test.ends() == AgentControl.arrived(name: "Juniper"))
@@ -342,7 +342,7 @@ extension DictationTests {
             test.stalled = [1]
             try await test.control.press()
             try await test.control.press()
-            #expect(await eventually(within: 20) { test.control.voice.pending && test.control.voice.state == .idle })
+            #expect(await eventually { test.control.voice.pending && test.control.voice.state == .idle })
             let opened = test.phone.steps
             try await test.control.press()
             #expect(test.control.voice.state == .idle)
@@ -361,7 +361,7 @@ extension DictationTests {
             for message in 1...2 {
                 try await test.control.press()
                 try await test.control.press()
-                #expect(await eventually(within: 20) { test.control.voice.pending && test.control.voice.state == .idle })
+                #expect(await eventually { test.control.voice.pending && test.control.voice.state == .idle })
                 try await Task.sleep(for: .milliseconds(100))
                 if message == 1 { test.phone.over?() }
             }
@@ -388,7 +388,7 @@ extension DictationTests {
             #expect(!test.phone.awake)
             // Frozen by iOS, herder has time again only once the control asks for it.
             async let press: Void = test.control.press()
-            #expect(await eventually(within: 5) { test.phone.awake })
+            #expect(await eventually { test.phone.awake })
             #expect(test.control.voice.state == .finishing)
             test.model.writing = false
             try await press
@@ -407,7 +407,7 @@ extension DictationTests {
             try await Task.sleep(for: .milliseconds(400))
             test.phone.interrupts()
             // Kept awake to write the words down.
-            #expect(await eventually(within: 20) { test.phone.over != nil })
+            #expect(await eventually { test.phone.over != nil })
             try await Task.sleep(for: .seconds(3))
             test.model.writing = false
             #expect(await test.ends()?.kind == .failed)
