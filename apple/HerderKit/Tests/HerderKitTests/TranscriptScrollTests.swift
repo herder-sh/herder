@@ -853,6 +853,7 @@ final class TranscriptScrollTests {
     private static func flick(_ scroll: NSScrollView, up: Bool, frame: (String) async -> Void = { _ in }) async -> CGFloat {
         var sent: CGFloat = 0
         var count = 0
+        var app = Duration.zero, check = Duration.zero, worst = Duration.zero, slow = 0
         func send(_ delta: Int, _ phase: CGScrollPhase) async {
             guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
                                       wheel1: Int32(up ? delta : -delta), wheel2: 0, wheel3: 0) else { return }
@@ -861,8 +862,14 @@ final class TranscriptScrollTests {
             guard let ns = NSEvent(cgEvent: event) else { return }
             deliver(ns, to: scroll)
             sent += CGFloat(delta)
+            let t0 = ContinuousClock.now
             await spin(0.008)
+            let t1 = ContinuousClock.now
+            app += t1 - t0; worst = max(worst, t1 - t0)
+            if t1 - t0 > .milliseconds(50) { slow += 1 }
             count += 1
+            defer { check += ContinuousClock.now - t1 }
+            if ProcessInfo.processInfo.environment["FLICK_BARE"] != nil { return }
             await frame("frame \(count), \(phase == .began ? "began" : phase == .ended ? "ended" : "moved \(delta)")")
         }
         await send(0, .began)
@@ -873,7 +880,9 @@ final class TranscriptScrollTests {
             speed *= 0.95
         }
         await send(0, .ended)
+        let t2 = ContinuousClock.now
         await settle(scroll)
+        print("RESULT flick \(up ? "up" : "down") frames \(count) app \(app) worst \(worst) over50ms \(slow) check \(check) settle \(ContinuousClock.now - t2) \(scroll.position)")
         return sent
     }
 

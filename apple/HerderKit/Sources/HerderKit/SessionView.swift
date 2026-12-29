@@ -985,7 +985,7 @@ private struct FollowsEnd: ViewModifier {
         let blocks = latest.blocks
         let screen = state.container.height
         let range = window.range(in: blocks)
-        if range.lowerBound > 0, state.offsetY < (readerMoves ? Self.aheadInMotion : 5) * screen {
+        if range.lowerBound > 0, state.offsetY < (readerMoves ? (flickWay == "off" ? 0.25 : Self.aheadInMotion) : 5) * screen {
             latest.extended = state
             growsAbove = true
             let first = blocks[range.lowerBound].id
@@ -1020,8 +1020,9 @@ private struct FollowsEnd: ViewModifier {
             let moves = keepPushedRow()
             // A row no longer laid out, in a turn that folded, never lands.
             let gone = place.pushed.map { place.frames[$0.id] == nil } ?? true
-            guard landed && !moves || gone || tries == 0 else { return endGrowth(tries: tries - 1) }
+            guard landed && !moves || gone || tries == 0 || flickWay == "off" else { return endGrowth(tries: tries - 1) }
             growsAbove = false
+            print("GROW end landed \(landed) tries \(tries) offset \(latest.state?.offsetY ?? -1) height \(latest.state?.contentHeight ?? -1) rows \(window.range(in: blocks))")
             place.pushed = nil
             checkPlaceSoon()
         }
@@ -1041,6 +1042,8 @@ private struct FollowsEnd: ViewModifier {
         guard let state = latest.state, let top = place.pushed.flatMap({ place.frames[$0.id]?.minY }),
               let offset = place.pushed?.offsetToKeep(top: top, height: state.contentHeight, offset: state.offsetY),
               byReader else { return false }
+        print("GROW keep top \(top) offset \(state.offsetY) -> \(offset) scrolling \(scrolling) moving \(moving.now)")
+        guard flickWay == "full" else { return false }
         scroll(toOffset: offset)
         return true
     }
@@ -2157,3 +2160,5 @@ private struct ChildRequests: View {
         }
     }
 }
+
+private let flickWay = ProcessInfo.processInfo.environment["FLICK_FIX"] ?? "full"
