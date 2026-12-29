@@ -164,8 +164,8 @@ struct TranscriptEnds {
         ends.filter { now - $0.at <= Self.kept }.map(\.offset)
     }
 
-    /// Longer than such an app takes over one update; no longer, as a tap on the status bar
-    /// can pass where an end was.
+    /// Longer than a late jump was seen to take after the next block, half a second to one; no
+    /// longer, as a tap on the status bar can pass where an end was.
     private static let kept = Duration.seconds(5)
 }
 
