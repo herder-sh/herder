@@ -19,8 +19,10 @@
 //! of the run's provider here hit its limit, after reactive failover, the host pushes the
 //! checkpoint, stops the session and releases the run (`no_account`) for another host.
 //!
-//! The runs are kept in memory only: a restart closes the turns it cut short, and the run, its
-//! lease unrenewed, goes to another host.
+//! The runs whose sessions work are saved in [`RUNS_FILE`] too. A restart resumes the turn it cut
+//! short, so the host goes on with the run: it renews the lease and reports the run's end. A run
+//! whose lease ran out while the daemon was down stops as any other, and so does one whose turn
+//! a second restart cut short, as that turn does not resume.
 //!
 //! Owners mark the machine 24/7 and change the permission cap from a client (`set_hub_work`). The change is written to
 //! the config file's `[hub_work]` table and applies at once: the host's facts change, and its
@@ -39,7 +41,8 @@ use herder_protocol::{
     ReleaseReason, Role, RunId, RunOffer, RunUpdate, SessionId, SessionStatus, Timestamp, UserId,
 };
 use jiff::SignedDuration;
-use tokio::sync::watch;
+use serde::{Deserialize, Serialize};
+use tokio::sync::{Notify, watch};
 use tracing::{info, warn};
 
 use super::SessionManager;
@@ -52,6 +55,9 @@ use crate::worktree::{self, checkpoint};
 /// changed.
 pub const CHECKPOINT_EVERY: Duration = Duration::from_secs(60);
 
+/// The file in the data dir with the runs this host goes on with after a restart.
+const RUNS_FILE: &str = "hub-runs.json";
+
 /// How long before the hub's lease runs out a host stops a run it could not renew.
 pub const FENCE_MARGIN: SignedDuration = SignedDuration::from_secs(30);
 
@@ -60,6 +66,9 @@ const FENCE_EVERY: Duration = Duration::from_secs(1);
 
 /// How often a session's journal is read for how its run ends.
 const POLL: Duration = Duration::from_millis(100);
+
+/// How many of a session's events are read at a time for how its run ends.
+const RUN_EVENTS: usize = 512;
 
 /// How long an interrupted run's turn may take to close before its session is left as it is.
 const STOP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -111,6 +120,10 @@ pub struct HubWork {
     /// How often runs are checkpointed.
     checkpoint_every: Duration,
     runs: Mutex<HashMap<RunId, Held>>,
+    /// The dir with the [`RUNS_FILE`]; without one, a restart forgets the runs.
+    dir: Option<PathBuf>,
+    /// Wakes the task that saves the runs.
+    unsaved: Notify,
     /// The sessions the hub placed here.
     placed: Mutex<Placed>,
     /// Bumped whenever a run, or the settings, have news for the hub.
@@ -175,9 +188,19 @@ struct Held {
     unsent: VecDeque<HostMessage>,
     /// Whether its session ended, or the run was released, so it needs no lease.
     ended: bool,
+    /// Whether a restart goes on with it: its session took its prompt, and it was not released.
+    lasts: bool,
     /// The work its last checkpoint pushed, which its pushes take turns on
     /// ([`checkpoint::push_run`]).
     pushed: Pushed,
+}
+
+/// A run as [`RUNS_FILE`] has it.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+struct SavedRun {
+    offer: RunOffer,
+    fence: Option<Timestamp>,
+    session: SessionId,
 }
 
 /// How a run's session ended.
@@ -209,6 +232,8 @@ impl HubWork {
             clock: OnceLock::new(),
             checkpoint_every: CHECKPOINT_EVERY,
             runs: Mutex::default(),
+            dir: None,
+            unsaved: Notify::new(),
             placed: Mutex::default(),
             changed: watch::Sender::new(0),
         }
@@ -219,6 +244,15 @@ impl HubWork {
     pub fn checkpoint_every(self, every: Duration) -> Self {
         Self {
             checkpoint_every: every,
+            ..self
+        }
+    }
+
+    /// Saves the runs in `dir`, the daemon's data dir, to go on with them after a restart.
+    #[must_use]
+    pub fn remember_in(self, dir: PathBuf) -> Self {
+        Self {
+            dir: Some(dir),
             ..self
         }
     }
@@ -467,6 +501,7 @@ impl HubWork {
         };
         let stale = self.lock().remove(&run_id);
         if let Some(stale) = stale {
+            self.unsaved.notify_one();
             self.stop(sessions, &run_id, stale, "the hub offers it afresh");
         }
         if let Some(refusal) = refusal {
@@ -482,6 +517,7 @@ impl HubWork {
                 session: None,
                 unsent: VecDeque::new(),
                 ended: false,
+                lasts: false,
                 pushed: Pushed::default(),
             },
         );
@@ -498,6 +534,7 @@ impl HubWork {
                 return;
             };
             held.fence = Some(fence);
+            self.unsaved.notify_one();
             if std::mem::replace(&mut held.leased, true) {
                 return;
             }
@@ -510,9 +547,15 @@ impl HubWork {
     /// The run is not this host's any more: it is forgotten, and a session it started stops.
     /// One not started yet never starts.
     pub(crate) fn withdrawn(&self, sessions: &SessionManager, run_id: &RunId) {
+        self.give_up(sessions, run_id, "the hub took it back");
+    }
+
+    /// Forgets `run_id`, stopping its session, because of `why`.
+    fn give_up(&self, sessions: &SessionManager, run_id: &RunId, why: &str) {
         let held = self.lock().remove(run_id);
         if let Some(held) = held {
-            self.stop(sessions, run_id, held, "the hub took it back");
+            self.unsaved.notify_one();
+            self.stop(sessions, run_id, held, why);
         }
     }
 
@@ -531,6 +574,9 @@ impl HubWork {
                 .filter_map(|run_id| runs.remove(&run_id).map(|held| (run_id, held)))
                 .collect()
         };
+        if !lapsed.is_empty() {
+            self.unsaved.notify_one();
+        }
         for (run_id, held) in lapsed {
             self.stop(sessions, &run_id, held, "its lease ran out unrenewed");
         }
@@ -568,6 +614,7 @@ impl HubWork {
         }
         runs.retain(|_, held| !held.ended);
         drop(runs);
+        self.unsaved.notify_one();
         let mut placed = self.placed.lock().unwrap_or_else(PoisonError::into_inner);
         messages.append(&mut placed.unsent);
         messages
@@ -600,6 +647,7 @@ impl HubWork {
             return;
         };
         held.ended = true;
+        held.lasts = false;
         held.unsent.push_back(HostMessage::ReleaseRun {
             run_id: run_id.clone(),
             reason,
@@ -607,6 +655,94 @@ impl HubWork {
         });
         drop(runs);
         self.notify();
+    }
+
+    /// The session of `run_id` took its prompt: from now on a restart goes on with the run.
+    fn prompted(&self, run_id: &RunId) {
+        if let Some(held) = self.lock().get_mut(run_id) {
+            held.lasts = true;
+            self.unsaved.notify_one();
+        }
+    }
+
+    /// The runs a restart goes on with, in order. One that ended is among them until the hub was
+    /// sent its end.
+    fn lasting(&self) -> Vec<SavedRun> {
+        let mut runs: Vec<SavedRun> = self
+            .lock()
+            .values()
+            .filter(|held| held.lasts)
+            .filter_map(|held| {
+                Some(SavedRun {
+                    offer: held.offer.clone(),
+                    fence: held.fence,
+                    session: held.session.clone()?,
+                })
+            })
+            .collect();
+        runs.sort_by(|a, b| a.offer.run_id.as_str().cmp(b.offer.run_id.as_str()));
+        runs
+    }
+
+    /// Holds the runs the daemon had when it last stopped again; returns them.
+    fn restore(&self) -> Vec<SavedRun> {
+        let Some(dir) = &self.dir else {
+            return Vec::new();
+        };
+        let path = dir.join(RUNS_FILE);
+        let saved = match std::fs::read(&path) {
+            Ok(saved) => saved,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+            Err(err) => {
+                warn!("cannot read {}: {err}", path.display());
+                return Vec::new();
+            }
+        };
+        let saved: Vec<SavedRun> = match serde_json::from_slice(&saved) {
+            Ok(saved) => saved,
+            Err(err) => {
+                warn!("cannot read {}: {err}", path.display());
+                return Vec::new();
+            }
+        };
+        let mut runs = self.lock();
+        for run in &saved {
+            runs.insert(
+                run.offer.run_id.clone(),
+                Held {
+                    offer: run.offer.clone(),
+                    leased: true,
+                    fence: run.fence,
+                    session: Some(run.session.clone()),
+                    unsent: VecDeque::new(),
+                    ended: false,
+                    lasts: true,
+                    pushed: Pushed::default(),
+                },
+            );
+        }
+        saved
+    }
+
+    /// Saves the runs in `dir` whenever they changed from `saved`, what the file has.
+    async fn save(&self, dir: PathBuf, mut saved: Vec<SavedRun>) {
+        loop {
+            self.unsaved.notified().await;
+            let runs = self.lasting();
+            if runs == saved {
+                continue;
+            }
+            let (dir, file) = (dir.clone(), runs.clone());
+            let written = tokio::task::spawn_blocking(move || {
+                crate::data_dir::write_private(&dir, RUNS_FILE, &serde_json::to_vec(&file)?)
+            })
+            .await;
+            match written {
+                Ok(Ok(())) => saved = runs,
+                Ok(Err(err)) => warn!("cannot save the hub's runs: {err:#}"),
+                Err(err) => warn!("cannot save the hub's runs: {err}"),
+            }
+        }
     }
 
     /// The runs whose sessions work now, each with what its last checkpoint pushed.
@@ -631,14 +767,29 @@ impl HubWork {
 }
 
 impl SessionManager {
-    /// Takes the hub's work as `work` says; once. From now until the manager's shutdown, runs
-    /// whose leases run out unrenewed stop, and the work of each run is checkpointed.
+    /// Takes the hub's work as `work` says; once. Goes on with the runs a restart left. From now
+    /// until the manager's shutdown, runs whose leases run out unrenewed stop, and the work of
+    /// each run is checkpointed.
     pub fn run_hub_work(&self, work: Arc<HubWork>) -> anyhow::Result<()> {
         self.inner
             .hub_work
             .set(Arc::clone(&work))
             .map_err(|_| anyhow::anyhow!("hub work is taken already"))?;
         let shutdown = self.inner.shutdown.clone();
+        let restored = work.restore();
+        for run in &restored {
+            let (sessions, work, run) = (self.clone(), Arc::clone(&work), run.clone());
+            tokio::spawn(async move { sessions.go_on_with(&work, run).await });
+        }
+        if let Some(dir) = work.dir.clone() {
+            let (work, stop) = (Arc::clone(&work), shutdown.clone());
+            tokio::spawn(async move {
+                tokio::select! {
+                    () = stop.cancelled() => {},
+                    () = work.save(dir, restored) => {},
+                }
+            });
+        }
         let (sessions, fenced) = (self.clone(), Arc::clone(&work));
         let stop = shutdown.clone();
         tokio::spawn(async move {
@@ -781,6 +932,30 @@ impl SessionManager {
                 return;
             }
         };
+        work.prompted(&run_id);
+        self.follow_run(work, run_id, session_id).await;
+    }
+
+    /// Goes on with `run`, which a restart of the daemon left, to its end. A turn cut short twice
+    /// waits for a person rather than resuming; nobody may be there, so its run is given up and
+    /// goes to a host again once its lease runs out.
+    async fn go_on_with(&self, work: &HubWork, run: SavedRun) {
+        let (run_id, session_id) = (run.offer.run_id, run.session);
+        match self.inner.journal.session(session_id.clone()).await {
+            Ok(Some(session)) if session.status == SessionStatus::NeedsYou => {
+                work.give_up(self, &run_id, "restarts cut its turn short twice");
+                return;
+            }
+            Ok(_) => {}
+            Err(err) => warn!(%session_id, "cannot read a run's session: {err:#}"),
+        }
+        info!(%run_id, %session_id, "going on with a run from the hub after a restart");
+        self.follow_run(work, run_id, session_id).await;
+    }
+
+    /// Reports how the run in `session_id` ends to the hub, or releases it, as
+    /// [`Self::run_offer`] says.
+    async fn follow_run(&self, work: &HubWork, run_id: RunId, session_id: SessionId) {
         let update = match self.run_end(&session_id).await {
             Ok(RunEnd::Done) => RunUpdate::Done,
             Ok(RunEnd::Failed(message)) | Err(message) => RunUpdate::Failed { message },
@@ -972,12 +1147,12 @@ impl SessionManager {
     async fn run_end(&self, session_id: &SessionId) -> Result<RunEnd, String> {
         let (mut after, mut started, mut limited) = (0, false, false);
         let (mut provider, mut reply) = (None, None);
+        let mut status = None;
         loop {
             let events = self
-                .read_since(session_id, after, 512)
+                .read_since(session_id, after, RUN_EVENTS)
                 .await
                 .map_err(|err| format!("{err:#}"))?;
-            let mut status = None;
             for event in &events {
                 after = event.seq;
                 match &event.body {
@@ -999,7 +1174,11 @@ impl SessionManager {
                     _ => {}
                 }
             }
-            match status {
+            // More to read: the status so far may be long past, as after a restart.
+            if events.len() == RUN_EVENTS {
+                continue;
+            }
+            match status.take() {
                 Some((SessionStatus::Idle, _)) if started => return Ok(RunEnd::Done),
                 Some((
                     SessionStatus::Error
