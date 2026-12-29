@@ -9171,6 +9171,7 @@ fn machines_show_their_workload_and_agents_working() {
         window.apply(key, update);
     }
     window.pick_for_test(crate::lists::Section::Hub);
+    window.root().present();
     window.hub_section_for_test(crate::hub::Section::Machines);
     settle(Duration::from_millis(20));
     let texts = window.hub_texts();
