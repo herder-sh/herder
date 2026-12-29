@@ -790,8 +790,11 @@ private struct FollowsEnd: ViewModifier {
     /// following the end.
     private func scroll(toOffset y: CGFloat) {
         position.scrollTo(y: y)
+        latest.scrolls += 1
+        let scroll = latest.scrolls
         onMainRunLoop(after: 0) {
-            if position.y != nil { position = ScrollPosition() }
+            // Not a later one's, which it kept from ever moving the view.
+            if scroll == latest.scrolls, position.y != nil { position = ScrollPosition() }
         }
     }
 
@@ -1044,13 +1047,13 @@ private struct FollowsEnd: ViewModifier {
     /// Under the reader's hand on the Mac, moves the view with the row that was the first as
     /// others come in above it; whether it had to. A flick that had reached that row stayed at
     /// the top as they came, so more did, and it went on to the session's start. Standing still,
-    /// `checkPlace` keeps the place; on the iPhone the scroll view does, and setting it would end
-    /// a flick.
+    /// or with the session's history coming in above, `checkPlace` keeps the place; on the iPhone
+    /// the scroll view does, and setting it would end a flick.
     @discardableResult private func keepPushedRow() -> Bool {
         guard let state = latest.state.map(whereItIs), let top = place.pushed.flatMap({ place.frames[$0.id]?.minY }),
               let offset = place.pushed?.offsetToKeep(top: top, height: state.contentHeight, offset: state.offsetY) else { return false }
         #if os(macOS)
-        guard !follows, scrolling || moving.now || handJustMoved || wheeled else { return false }
+        guard !follows, scrolling || moving.now || handJustMoved || wheeled, !place.cameAbove else { return false }
         move(toOffset: offset)
         return true
         #else
@@ -1276,6 +1279,8 @@ private struct FollowsEnd: ViewModifier {
     var waiting = false
     /// The transcript is on screen.
     var shown = false
+    /// How many times it has been scrolled to an offset.
+    var scrolls = 0
 }
 
 #if os(macOS)

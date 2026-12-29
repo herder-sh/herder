@@ -168,12 +168,18 @@ final class TranscriptScrollTests {
             #expect(scroll.atEnd, "a reply came: \(scroll.position)\n\(transcriptLog())")
         }
         if shape == "sent" { for i in 0..<4 { await reply(turn: "s\(i)", words: 5 + i * 9) } }
-        let tall = scroll.contentView.bounds.height
+        // What the header and the composer take of the window. By the window's own height, not the
+        // one asked for: a screen can be too low to give it that.
+        let controls = { (self.window.contentView?.bounds.height ?? 0) - scroll.contentView.bounds.height }
+        let before = controls()
         for line in Array(1...6) + [12, 0, 1] {
             window.setContentSize(NSSize(width: size.width, height: size.height - 16 * CGFloat(line)))
             await Self.settle(scroll)
             await Self.spin(0.3)
-            #expect(abs(tall - scroll.contentView.bounds.height - 16 * CGFloat(line)) <= 1, "line \(line) took no room")
+            #expect(abs(controls() - before) <= 1, """
+                line \(line) took no room: the view is \(scroll.contentView.bounds.height) of \(window.contentView?.bounds.height ?? 0), \
+                asked for \(size.height - 16 * CGFloat(line)) on a screen of \(window.screen?.visibleFrame.height ?? 0), and was \(before) less
+                """)
             #expect(drawn(scroll) && scroll.atEnd, "line \(line): \(scroll.position)\n\(transcriptLog())")
         }
     }
