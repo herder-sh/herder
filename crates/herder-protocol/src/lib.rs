@@ -113,7 +113,10 @@ pub use replication::{
     MAX_ARTIFACT_EDIT_VERSIONS, MAX_BATCH_EVENTS, REPLICATION_VERSION, RawEventBody, RejectReason,
     ReplicationError, ReplicationErrorCode, SecretFetch, SessionSummary,
 };
-pub use resources::{Constraint, Container, ContainerState, HostResources, Pressure, SessionUsage};
+pub use resources::{
+    Constraint, Container, ContainerState, HostResources, HostStats, HostWarning, Pressure,
+    SessionUsage,
+};
 pub use schedules::{
     AccountHeadroom, DEFAULT_SCHEDULE_DEADLINE_SECS, HostFacts, ReleaseReason, RunOffer, RunRef,
     RunState, RunUpdate, Schedule, ScheduleCommand, ScheduleCommandBody, ScheduleCommandOutcome,

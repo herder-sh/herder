@@ -778,6 +778,7 @@ mod tests {
                 last_seen: Timestamp::now(),
                 usage: None,
                 relay: false,
+                stats: None,
             })
             .collect();
         hub.sessions = [("s1", "devbox"), ("s2", "devbox"), ("s3", "laptop")]

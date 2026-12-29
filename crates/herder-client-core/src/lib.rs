@@ -2621,6 +2621,7 @@ mod tests {
                 relay: false,
                 fingerprint: None,
                 addresses: Vec::new(),
+                stats: None,
             }];
             hub
         };

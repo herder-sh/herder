@@ -4505,6 +4505,7 @@ fn with_hub(fleet: &mut Vec<herder_client_core::Machine>) {
         last_seen: herder_protocol::Timestamp::UNIX_EPOCH,
         usage: None,
         relay: false,
+        stats: None,
     }];
     hub.person_id = Some(herder_protocol::PersonId::new("p1"));
     fleet.push(hub);

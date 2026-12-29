@@ -6,6 +6,7 @@ Use these specs to see what herder is building, which decisions are settled, and
 
 | Phase | Scope and acceptance criteria |
 | --- | --- |
+| P44 · Machine workload | [CPU, memory, disk and agents working on each machine](machine-workload.md) |
 | P43 · Native tasks | [Requests become tasks the agent sees through, with tracker write-back](agent-todos.md) |
 | P42 · Basecamp and Jira tasks | [Tracker tasks in one screen; agent tasks run on their own](trackers.md) |
 | P41 · Skills on the hub | [One skill library for every linked machine](hub-skills.md) |

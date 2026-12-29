@@ -2738,6 +2738,7 @@ fn best_machine_screenshots() {
         last_seen: Timestamp::now(),
         usage: None,
         relay: false,
+        stats: None,
     }];
     fleet.push(hub);
     window.show_machines(&fleet);
@@ -3572,6 +3573,7 @@ pub fn agent_fleet() -> (Vec<Machine>, Vec<(SessionKey, SessionUpdate)>) {
         last_seen: Timestamp::now(),
         usage: None,
         relay: false,
+        stats: None,
     }];
     let key = |id: &str| SessionKey {
         host_id: herder_protocol::HostId::new("h1"),

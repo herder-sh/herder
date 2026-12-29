@@ -1107,6 +1107,7 @@ impl World {
             last_seen: "2026-01-01T00:00:00Z".parse().unwrap(),
             usage: None,
             relay: false,
+            stats: None,
         }]);
         daemon.fanout.projects_changed(vec![Project {
             project_id: ProjectId::new("github.com/org/repo"),

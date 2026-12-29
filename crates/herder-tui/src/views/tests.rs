@@ -1834,6 +1834,7 @@ fn best_machine_in_the_new_session_dialog_on_narrow_and_wide_screens() {
         last_seen: Timestamp::UNIX_EPOCH,
         usage: None,
         relay: false,
+        stats: None,
     }];
     machines.push(hub);
     machines[0].accounts = vec![fake::account("claude-main", "Main")];

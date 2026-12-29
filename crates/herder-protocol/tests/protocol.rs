@@ -2667,7 +2667,28 @@ fn server_fixtures() -> Vec<ServerMessage> {
     messages
 }
 
-/// Host lists and statuses of a hub: one empty, one with an online and an offline host.
+/// A busy host's workload, overloaded on load, memory and disk.
+fn host_stats() -> HostStats {
+    HostStats {
+        sampled_at: at(),
+        cpu_cores: 24,
+        cpu_percent: 97.5,
+        load_1m: 50.2,
+        load_5m: 48.0,
+        load_15m: 31.4,
+        memory_total_bytes: 64 << 30,
+        memory_used_bytes: 41 << 30,
+        swap_total_bytes: 8 << 30,
+        swap_used_bytes: 1 << 30,
+        disk_total_bytes: 1 << 40,
+        disk_free_bytes: 9 << 30,
+        uptime_secs: 1_209_600,
+        warnings: vec![HostWarning::Load, HostWarning::Swap, HostWarning::Disk],
+    }
+}
+
+/// Host lists and statuses of a hub: one empty, one with an online host without stats and an
+/// offline one with its last stats.
 fn fleet_fixtures() -> Vec<ServerMessage> {
     vec![
         ServerMessage::Hosts { hosts: Vec::new() },
@@ -2686,6 +2707,7 @@ fn fleet_fixtures() -> Vec<ServerMessage> {
                         attachments_cap: Some(1 << 30),
                     }),
                     relay: true,
+                    stats: None,
                 },
                 FleetHost {
                     addresses: Vec::new(),
@@ -2700,6 +2722,7 @@ fn fleet_fixtures() -> Vec<ServerMessage> {
                         attachments_cap: None,
                     }),
                     relay: false,
+                    stats: Some(host_stats()),
                 },
             ],
         },
@@ -4503,6 +4526,11 @@ fn host_fixtures() -> Vec<HostMessage> {
             people: vec![person_id()],
         },
         HostMessage::ArtifactEditors { people: Vec::new() },
+        HostMessage::HostStats(host_stats()),
+        HostMessage::HostStats(HostStats {
+            warnings: Vec::new(),
+            ..host_stats()
+        }),
         HostMessage::SignInChallenge {
             request_id: 7,
             challenge: PasskeyChallenge {
@@ -6306,4 +6334,45 @@ fn artifact_edit_fields_stay_compatible() {
         serde_json::from_value::<HostMessage>(editors).unwrap(),
         HostMessage::ArtifactEditors { people } if people.is_empty()
     ));
+}
+
+#[test]
+fn a_host_without_stats_lists_none_and_an_older_hub_skips_them() {
+    // A hub older than stats sends hosts without them.
+    let host: FleetHost = serde_json::from_value(json!({
+        "host_id": "01J9HOST",
+        "host_name": "devbox",
+        "online": true,
+        "last_seen": "2026-12-29T10:00:00Z",
+    }))
+    .unwrap();
+    assert_eq!(host.stats, None);
+    assert!(serde_json::to_value(&host).unwrap().get("stats").is_none());
+
+    // A hub older than stats reads the message as one it does not know.
+    #[derive(serde::Deserialize)]
+    #[serde(tag = "type", rename_all = "snake_case")]
+    enum OlderHostMessage {
+        #[allow(dead_code)] // Only its variant name matters: what an older hub knows.
+        Hello(serde_json::Value),
+        #[serde(other)]
+        Unknown,
+    }
+    let wire = serde_json::to_value(HostMessage::HostStats(host_stats())).unwrap();
+    assert!(matches!(
+        serde_json::from_value::<OlderHostMessage>(wire).unwrap(),
+        OlderHostMessage::Unknown
+    ));
+}
+
+#[test]
+fn a_newer_host_warning_reads_as_unknown() {
+    let mut wire = serde_json::to_value(host_stats()).unwrap();
+    wire["warnings"] = json!(["load", "thermal"]);
+    let stats: HostStats = serde_json::from_value(wire).unwrap();
+    assert_eq!(
+        stats.warnings,
+        vec![HostWarning::Load, HostWarning::Unknown]
+    );
+    assert!(serde_json::to_string(&HostWarning::Unknown).is_err());
 }

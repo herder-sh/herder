@@ -120,8 +120,9 @@ pub enum ServerMessage {
         sessions: Vec<SessionHead>,
     },
     /// Every host whose sessions a hub lists, with its liveness; sent by a hub only, after
-    /// hello and whenever a host connects, disconnects or first replicates. A daemon never
-    /// sends it: its sessions all run on its own host.
+    /// hello and whenever a host connects, disconnects or first replicates, and as hosts'
+    /// stats arrive ([`FleetHost::stats`]). A daemon never sends it: its sessions all run on
+    /// its own host.
     Hosts {
         /// The hosts, ordered by host id.
         hosts: Vec<FleetHost>,
@@ -308,7 +309,7 @@ pub struct ServerHello {
 }
 
 /// A host that replicates to a hub, as the hub lists it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct FleetHost {
     /// The host.
     pub host_id: HostId,
@@ -339,6 +340,12 @@ pub struct FleetHost {
     /// said ([`ServerHello::addresses`]); empty until it said.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub addresses: Vec<String>,
+    /// The host's workload as it last reported it ([`crate::HostMessage::HostStats`]), kept
+    /// after it goes offline; absent until it reported any since the hub started, and from a
+    /// host or hub older than stats. The hub sends `hosts` again as stats arrive, at most
+    /// once every [`crate::HostStats::INTERVAL_SECS`] seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stats: Option<crate::HostStats>,
 }
 
 /// What one host's copies take on the hub.
