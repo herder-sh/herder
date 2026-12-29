@@ -11,6 +11,7 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -97,6 +98,37 @@ impl Daemon {
         }
     }
 
+    /// Starts a host on `dir` whose bridge listens on a free port, and that port. A port found
+    /// free may be taken by another program before the host binds it, which leaves the host
+    /// without a bridge: then it starts again on another.
+    async fn start_host(dir: &Path) -> (Self, u16) {
+        let deadline = tokio::time::Instant::now() + TIMEOUT;
+        loop {
+            let port = free_port().await;
+            let host = Self::start(dir, Some(port)).await;
+            if bridge_status(port, &host.fingerprint().await).await == Some(101) {
+                return (host, port);
+            }
+            host.stop().await;
+            std::fs::remove_dir_all(dir).unwrap();
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "the host never had its bridge"
+            );
+        }
+    }
+
+    /// The fingerprint of the daemon's certificate.
+    async fn fingerprint(&self) -> String {
+        let data_dir = self.data_dir.clone();
+        let address =
+            tokio::task::spawn_blocking(move || control::request(&data_dir, &Request::Address));
+        let Response::Address { fingerprint, .. } = address.await.unwrap().unwrap() else {
+            panic!("no address");
+        };
+        fingerprint
+    }
+
     /// The code that claims the daemon, the addresses it listens on and its fingerprint.
     async fn claim_code(&self) -> (String, Vec<String>, String) {
         let data_dir = self.data_dir.clone();
@@ -119,7 +151,25 @@ struct Door {
     addr: SocketAddr,
     /// Each connection carried, in the order it came, by what cuts it.
     carried: Arc<Mutex<Vec<CancellationToken>>>,
+    /// How many of them are open now.
+    open: Arc<AtomicUsize>,
     task: JoinHandle<()>,
+}
+
+/// Counts a connection of a [`Door`] open until it drops.
+struct Open(Arc<AtomicUsize>);
+
+impl Open {
+    fn new(open: &Arc<AtomicUsize>) -> Self {
+        open.fetch_add(1, Ordering::SeqCst);
+        Self(Arc::clone(open))
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl Door {
@@ -127,14 +177,17 @@ impl Door {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let carried = Arc::new(Mutex::new(Vec::new()));
+        let open = Arc::new(AtomicUsize::new(0));
         let task = tokio::spawn({
-            let carried = Arc::clone(&carried);
+            let (carried, open) = (Arc::clone(&carried), Arc::clone(&open));
             async move {
                 while let Ok((mut near, _)) = listener.accept().await {
                     let cut = CancellationToken::new();
                     carried.lock().unwrap().push(cut.clone());
                     let to = to.clone();
+                    let open = Open::new(&open);
                     tokio::spawn(async move {
+                        let _open = open;
                         let Ok(mut far) = TcpStream::connect(to).await else {
                             return;
                         };
@@ -149,6 +202,7 @@ impl Door {
         Self {
             addr,
             carried,
+            open,
             task,
         }
     }
@@ -156,6 +210,11 @@ impl Door {
     /// How many connections it took.
     fn accepted(&self) -> usize {
         self.carried.lock().unwrap().len()
+    }
+
+    /// How many connections it carries now.
+    fn open(&self) -> usize {
+        self.open.load(Ordering::SeqCst)
     }
 
     /// Cuts the first `n` connections it took.
@@ -294,10 +353,13 @@ impl Fleet {
     /// `through_door`, the host knows the hub's address as `hub_at`'s, which, as source NAT
     /// would, hides the host's sockets from the hub; else as the hub's own.
     async fn start(wireguard: bool, through_door: bool) -> Self {
+        let _ = tracing_subscriber::fmt()
+            .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
+            .with_writer(std::io::stderr)
+            .try_init(); // DBG
         let tmp = tempfile::tempdir().unwrap();
         let hub = Daemon::start(&tmp.path().join("hub"), None).await;
-        let bridge = free_port().await;
-        let host = Daemon::start(&tmp.path().join("host"), Some(bridge)).await;
+        let (host, bridge) = Daemon::start_host(&tmp.path().join("host")).await;
         let owner = Client::open(
             tmp.path().join("owner").to_str().unwrap().to_owned(),
             "herder-test".into(),
@@ -421,7 +483,9 @@ impl Fleet {
                     .await
             })
         };
-        let code = tokio::time::timeout(TIMEOUT, code).await.unwrap().unwrap();
+        let Ok(code) = tokio::time::timeout(TIMEOUT, code).await.unwrap() else {
+            panic!("the login ended showing no code: {:?}", login.await);
+        };
         (code, login)
     }
 
@@ -711,7 +775,18 @@ async fn logins_parked_through_the_bridge_leave_the_hosts_link_room() {
     let fleet = Fleet::start(false, true).await;
     let page = Page::at(WEB_APP, fleet.bridge).await;
     let url = page.url(&fleet.hub_fingerprint);
-    // Every connection the door took so far is the host link's.
+    // Every connection the door took so far is the host link's. The hub lists the host online
+    // while the link's first check is connected, before the link opens its own sockets; once
+    // the door carries two, its control socket is among them, as the check hangs up before
+    // the link starts.
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while fleet.hub_at.open() < 2 {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the link never opened its sockets"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
     let linked = fleet.hub_at.accepted();
     let mut parked = Vec::new();
     let mut browsers = Vec::new();
@@ -771,6 +846,37 @@ async fn logins_parked_through_the_bridge_leave_the_hosts_link_room() {
 
     drop((parked, browsers, over, held));
     fleet.stop().await;
+}
+
+/// The status the bridge on `port`, if anything listens there, answers the web app's stream to
+/// `target` with.
+async fn bridge_status(port: u16, target: &str) -> Option<u16> {
+    let request = format!(
+        "GET {} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: {WEB_APP}\r\n\
+         Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+        bridge_path(target)
+    );
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.ok()?;
+    stream.write_all(request.as_bytes()).await.ok()?;
+    let mut answer = Vec::new();
+    let mut byte = [0; 1];
+    while !answer.ends_with(b"\r\n") {
+        let read = tokio::time::timeout(TIMEOUT, stream.read(&mut byte))
+            .await
+            .ok()?
+            .ok()?;
+        if read == 0 {
+            return None;
+        }
+        answer.push(byte[0]);
+    }
+    String::from_utf8(answer)
+        .ok()?
+        .split(' ')
+        .nth(1)?
+        .parse()
+        .ok()
 }
 
 /// Opens a stream to `target` through the bridge on `port`, as the web app does: the status it

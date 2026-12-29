@@ -44,6 +44,11 @@ pub struct HubRoute {
     /// the daemon opens for its clients: one tunnel per config.
     own_vpn: Option<Arc<Tunnels>>,
     state: Mutex<State>,
+    /// Held while the tunnel is looked for and opened: connections dialling at once, as the
+    /// control and backup sockets and the bridge do when the hub's address fails, share one
+    /// tunnel. Two with the same key would take the hub's one peer for it in turn, each
+    /// stalling the other's connections.
+    opening: tokio::sync::Mutex<()>,
 }
 
 #[derive(Default)]
@@ -91,6 +96,7 @@ impl HubRoute {
             data_dir,
             own_vpn,
             state: Mutex::default(),
+            opening: tokio::sync::Mutex::new(()),
         })
     }
 
@@ -214,6 +220,7 @@ impl HubRoute {
             .hub_address
             .parse()
             .with_context(|| format!("{} is not an IP address and port", enrollment.hub_address))?;
+        let opening = self.opening.lock().await;
         let held = self
             .lock()
             .up
@@ -234,6 +241,7 @@ impl HubRoute {
                 tunnel
             }
         };
+        drop(opening);
         let stream = tunnel
             .connect(remote)
             .await
@@ -363,6 +371,36 @@ mod tests {
                 .is_none()
         );
         assert!(!route.is_up());
+    }
+
+    /// Connections dialled through the hub's WireGuard at once share one tunnel: its
+    /// handshakes all come from one socket.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn connections_dialled_at_once_open_one_tunnel() {
+        let dir = tempfile::tempdir().unwrap();
+        let route = HubRoute::new(dir.path().to_owned(), None);
+        route.public_key().unwrap();
+        let server = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = server.local_addr().unwrap().to_string();
+        route
+            .set_enrollment("hub-a", Some(enrollment(&endpoint)))
+            .unwrap();
+        let mut dialling = tokio::task::JoinSet::new();
+        for _ in 0..8 {
+            let route = Arc::clone(&route);
+            dialling.spawn(async move { route.through_hub("hub-a").await.map(|_| ()) });
+        }
+        // The server never answers; every handshake a tunnel sends in the first second comes.
+        let mut sockets = std::collections::HashSet::new();
+        let mut packet = [0; 2048];
+        let until = Instant::now() + Duration::from_secs(1);
+        while let Ok(Ok((_, from))) =
+            tokio::time::timeout_at(until, server.recv_from(&mut packet)).await
+        {
+            sockets.insert(from);
+        }
+        assert_eq!(sockets.len(), 1, "{sockets:?}");
+        dialling.abort_all();
     }
 
     /// After the hub's address failed, connections go through the tunnel first until it
