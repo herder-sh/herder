@@ -88,6 +88,11 @@ public final class Fleet {
     var developerToolsAsked: Set<HostId> = []
     /// The sessions sent from a draft that their machine has not created yet; see `start`.
     private(set) var starting: [StartingSession] = []
+    /// The starts whose machine has not taken the prompt yet, by the id `PromptDrafts` holds each by.
+    private(set) var sending: Set<String> = []
+    /// Lets go of the first prompt a session's machine refused, once the machine has it after all;
+    /// `PromptDrafts` has it on disk until then. By the key its session was created under.
+    @ObservationIgnored private var refusedStarts: [SessionKey: () -> Void] = [:]
     /// A session started away from its list, as Fix with AI starts one, for the window to show.
     var revealed: SessionKey?
     /// A claim a hub setup asks you to approve, for the window to show its approval sheet.
@@ -239,6 +244,7 @@ public final class Fleet {
     func applyForTesting(_ update: SessionUpdate, to key: SessionKey) {
         track(key)
         change(key) { $0.apply(update) }
+        releaseStart(key)
     }
 
     /// Sets the messages this device has on their way to a session, for tests.
@@ -670,6 +676,9 @@ public final class Fleet {
             if heads[key] == nil { done.remove(key) }
             listsChanged()
         }
+        // Listed again, a session no longer knows its first prompt was refused: that stays on
+        // disk, for the next launch to put back in its draft.
+        refusedStarts = refusedStarts.filter { start in allCopies(of: start.key).contains { boxes[$0] != nil } }
     }
 
     /// Folds a session's updates, cached state first, until it is no longer listed.
@@ -725,6 +734,7 @@ public final class Fleet {
         observe(key, before: before.status, wasLoaded: before.loaded, answers: before.answers)
         // A fold that caught up with its machine hands what it queued over to the tray.
         settle(key)
+        releaseStart(key)
         // The request lists show it at once too.
         if urgent { refreshLists() }
         return true
@@ -1001,24 +1011,34 @@ public final class Fleet {
     /// Starts a session from a draft in the background, so the draft is free to close and
     /// another to start meanwhile: it is listed in `starting` until its machine creates it, when
     /// the session's own row, titled by the prompt on its way, takes its place. A failure puts
-    /// the prompt back in the draft, kept in `drafts`, and is toasted.
+    /// the prompt back in the draft, kept in `drafts`, and is toasted; so does the next launch, if
+    /// the app quits before the machine has taken the prompt.
     func start(
         _ draft: Draft, accountId: AccountId, model: String, mode: PermissionMode, prompt: String,
-        images: [Herder.Image] = [], files: [PromptFile] = [], drafts: PromptDrafts = .shared
+        images: [Herder.Image] = [], files: [PromptFile] = [], choices: PromptDrafts.Content.Choices? = nil,
+        drafts: PromptDrafts = .shared
     ) -> Task<Result<SessionKey, any Error>, Never> {
+        let held = drafts.hold(PromptDrafts.Content(text: prompt, images: images, files: files, choices: choices),
+                               from: draft, for: draft.hostId)
         let pending = StartingSession(draft: draft, prompt: prompt)
         starting.append(pending)
+        sending.insert(held)
         return Task {
-            defer { starting.removeAll { $0.id == pending.id } }
+            defer {
+                starting.removeAll { $0.id == pending.id }
+                sending.remove(held)
+            }
             do {
-                return .success(try await createSession(
+                let key = try await createSession(
                     on: draft.hostId, repo: draft.createArguments.repo,
                     projectId: try await cloneIfMissing(draft.createArguments.projectId, on: draft.hostId),
                     chat: draft.isChat, accountId: accountId, model: model, mode: mode, prompt: prompt,
-                    images: images, files: files, created: { starting.removeAll { $0.id == pending.id } }))
+                    images: images, files: files, created: { starting.removeAll { $0.id == pending.id } })
+                // Only now: the session is there before its prompt is.
+                started(key, from: held, in: drafts)
+                return .success(key)
             } catch {
-                drafts.restore(PromptDrafts.Content(text: prompt, images: images, files: files, draft: draft),
-                               for: draft.key)
+                drafts.putBack(held)
                 let machine = machines.first { $0.hostId == draft.hostId }
                 let name = machine?.name ?? draft.hostId
                 if let need = HostNeed.of(error, on: machine) {
@@ -1082,6 +1102,7 @@ public final class Fleet {
         }
         // The queue may have listed it before the machine answered.
         settle(key)
+        releaseStart(key)
     }
 
     /// Sends a reply typed or dictated in a notification to `key`'s session, as `submit`
@@ -1112,6 +1133,27 @@ public final class Fleet {
         for copy in allCopies(of: key) {
             change(copy) { body(&$0.outbox) }
             if let shown = latest[copy] { body(&shown.model.outbox) }
+        }
+    }
+
+    /// Lets go of what `drafts` holds as `held` for `key`'s start, just submitted, once its machine
+    /// has the prompt: one refused stays on disk, as its session shows it only while the app runs.
+    /// The answer to the send tells, as the session may have gone, or come back anew, meanwhile.
+    func started(_ key: SessionKey, from held: String, in drafts: PromptDrafts) {
+        guard refusals[key] != nil else { return drafts.placed(held) }
+        drafts.shelve(held)
+        guard session(key)?.outbox.contains(where: { $0.state != .delivered }) == true else { return }
+        refusedStarts[key] = { drafts.placed(held) }
+    }
+
+    /// Lets go of a refused first prompt once nothing sent to its session is refused or on its way.
+    /// A session no longer known here says nothing, so its prompt stays.
+    private func releaseStart(_ key: SessionKey) {
+        for copy in allCopies(of: key) {
+            guard let release = refusedStarts[copy],
+                  session(key)?.outbox.allSatisfy({ $0.state == .delivered }) == true else { continue }
+            refusedStarts[copy] = nil
+            release()
         }
     }
 
