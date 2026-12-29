@@ -146,7 +146,8 @@ struct TasksView: View {
 
     var body: some View {
         let lookup = TaskLookup(fleet: fleet, model: model)
-        let board = TaskBoard(lookup.cards, projectId: project, areaId: area, query: query, names: names(lookup))
+        let board = TaskBoard(lookup.cards, projectId: project, areaId: area, query: query, allDone: showsAllDone,
+                              names: names(lookup))
         Group {
             if lookup.hubs.isEmpty {
                 EmptyState(symbol: TaskWords.symbol, title: "Tasks need a hub",
@@ -331,8 +332,7 @@ struct TasksView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 MacBoard(lanes: shownLanes, lanesShown: lanes != .none, counts: counts,
-                         olderDone: board.olderDone.count, showsAllDone: $showsAllDone,
-                         olderCards: board.olderDone) { card in
+                         olderDone: board.olderDone.count, showsAllDone: $showsAllDone) { card in
                     cardView(card, lookup, lanes: lanes)
                 }
                 .focusable()
@@ -402,8 +402,8 @@ struct TasksView: View {
     // MARK: iPhone
 
     private func phoneLayout(_ lookup: TaskLookup, _ board: TaskBoard) -> some View {
-        let lanes: BoardLanes = laneChoices.on(project) ? (project == nil ? .byProject : .byArea) : .none
-        let shown = board.lanes(area == nil ? lanes : .none, areas: lookup.areas(project), projectName: fleet.projectName)
+        let lanes = laneKind(lookup)
+        let shown = board.lanes(lanes, areas: lookup.areas(project), projectName: fleet.projectName)
         let counts = board.counts()
         let needsYou = counts[.needsYou] ?? 0
         return ScrollView {
@@ -460,7 +460,7 @@ struct TasksView: View {
     @ViewBuilder private func stageList(_ lanes: [BoardLane], lookup: TaskLookup, lanes kind: BoardLanes,
                                         board: TaskBoard) -> some View {
         let shown = lanes.filter { !($0.cards[stage] ?? []).isEmpty }
-        if shown.isEmpty && (stage != .done || board.olderDone.isEmpty) {
+        if shown.isEmpty {
             EmptyRow(text: "Nothing in \(stage.short)").surface()
         }
         ForEach(shown) { lane in
@@ -469,11 +469,8 @@ struct TasksView: View {
                 ForEach(lane.cards[stage] ?? []) { card in cardView(card, lookup, lanes: kind) }
             }
         }
-        if stage == .done, !board.olderDone.isEmpty {
-            VStack(alignment: .leading, spacing: Space.p8) {
-                SectionHeader("Earlier", count: board.olderDone.count)
-                ForEach(board.olderDone) { card in cardView(card, lookup, lanes: .none) }
-            }
+        if stage == .done {
+            DoneLink(olderDone: board.olderDone.count, showsAllDone: $showsAllDone)
         }
     }
 }
@@ -486,18 +483,16 @@ extension Fleet {
 }
 
 /// The Mac's board: the columns' titles, then each lane's cards under them, or, without lanes,
-/// each column's cards scrolling on their own. Done holds today's, with "Show N more" and
-/// "All done" for the rest.
+/// each column's cards scrolling on their own. Done holds today's; "Show N more · All done"
+/// under it adds the earlier ones.
 private struct MacBoard<Card: View>: View {
     let lanes: [BoardLane]
     let lanesShown: Bool
     let counts: [BoardColumn: Int]
     let olderDone: Int
     @Binding var showsAllDone: Bool
-    let olderCards: [BoardCard]
     @ViewBuilder let card: (BoardCard) -> Card
     @State private var folded: Set<String> = []
-    @State private var doneShown = TasksLimits.done
 
     var body: some View {
         GeometryReader { geometry in
@@ -514,6 +509,11 @@ private struct MacBoard<Card: View>: View {
                         ScrollView(.vertical) {
                             VStack(alignment: .leading, spacing: Space.p16) {
                                 ForEach(lanes) { lane in laneView(lane, width: width, gap: gap) }
+                                HStack(spacing: gap) {
+                                    ForEach(BoardColumn.allCases) { column in
+                                        Group { if column == .done { doneLink } }.frame(width: width, alignment: .leading)
+                                    }
+                                }
                             }
                             .padding(.bottom, Space.p16)
                         }
@@ -568,28 +568,14 @@ private struct MacBoard<Card: View>: View {
     @ViewBuilder private func cell(_ lane: BoardLane, _ column: BoardColumn) -> some View {
         let cards = lane.cards[column] ?? []
         VStack(alignment: .leading, spacing: Space.p8) {
-            if column == .done && !lanesShown {
-                ForEach(cards.prefix(doneShown)) { card($0) }
-                let more = cards.count - min(cards.count, doneShown)
-                HStack(spacing: Space.p4) {
-                    if more > 0 {
-                        Button("Show \(more) more") { doneShown += TasksLimits.done }
-                        if olderDone > 0 { Text("·").foregroundStyle(Theme.tertiary) }
-                    }
-                    if olderDone > 0 {
-                        Button(showsAllDone ? "Today only" : "All done") { showsAllDone.toggle() }
-                    }
-                }
-                .buttonStyle(.ghost)
-                .controlSize(.small)
-                if showsAllDone {
-                    ForEach(olderCards) { card($0) }
-                }
-            } else {
-                ForEach(cards) { card($0) }
-            }
+            ForEach(cards) { card($0) }
+            if column == .done && !lanesShown { doneLink }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    @ViewBuilder private var doneLink: some View {
+        DoneLink(olderDone: olderDone, showsAllDone: $showsAllDone)
     }
 }
 
@@ -607,9 +593,21 @@ final class BoardLaneChoices {
     func set(_ on: Bool, for project: ProjectId?) { chosen[project ?? ""] = on }
 }
 
-enum TasksLimits {
-    /// How many of today's done tasks the Done column shows before "Show N more".
-    static let done = 5
+/// Under Done: "Show N more · All done" adds the N done before today; "Only today" takes them
+/// away again.
+struct DoneLink: View {
+    let olderDone: Int
+    @Binding var showsAllDone: Bool
+
+    var body: some View {
+        if showsAllDone || olderDone > 0 {
+            Button(showsAllDone ? "Only today" : "Show \(olderDone) more · All done") { showsAllDone.toggle() }
+                .buttonStyle(.plain)
+                .font(Theme.meta)
+                .foregroundStyle(Theme.accent)
+                .accessibilityIdentifier("tasks-all-done")
+        }
+    }
 }
 
 /// A column's title: its name and count; Needs you's count in a system-red badge.
@@ -734,7 +732,7 @@ struct TaskCard: View {
                     .foregroundStyle(Theme.secondary)
                 }
                 foot
-                if card.isNew, let item = card.item {
+                if card.startable, let item = card.item {
                     StartTaskButton(task: item, projects: projects, going: starting, start: start)
                 }
             }

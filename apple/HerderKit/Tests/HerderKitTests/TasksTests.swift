@@ -148,6 +148,33 @@ struct TasksTests {
         let started = TaskFixtures.task(.jira, "WEB-90", "Started", .assignedToMe, project: TaskFixtures.web, .running,
                                         entry: "e-working")
         #expect(!TaskFixtures.cards(items: [started]).contains { $0.title == "Started" })
+        // Unless that task is dropped, or this ledger doesn't hold it (another person's): then
+        // the item shows, so nothing is lost.
+        let afterDrop = TaskFixtures.task(.jira, "WEB-91", "After drop", .assignedToMe, project: TaskFixtures.web, .running,
+                                          entry: "e-dropped")
+        let elsewhere = TaskFixtures.task(.jira, "WEB-92", "Elsewhere", .assignedToMe, project: TaskFixtures.web, .running,
+                                          entry: "e-someone-elses")
+        let shown = TaskFixtures.cards(items: [afterDrop, elsewhere])
+        #expect(shown.first { $0.title == "After drop" }?.column == .working)
+        #expect(shown.first { $0.title == "Elsewhere" }?.column == .working)
+    }
+
+    @Test func aFailedRunIsNotNewButStartsAgain() {
+        let failed = TaskFixtures.task(.jira, "WEB-93", "Failed run", .assignedToMe, project: TaskFixtures.web, .failed)
+        let card = TaskFixtures.cards(items: [failed]).first { $0.title == "Failed run" }
+        #expect(card?.column == .toDo)
+        #expect(card?.isNew == false)
+        #expect(card?.startable == true)
+        #expect(TaskFixtures.cards().first { $0.title == "Export bookings as CSV" }?.startable == true)
+    }
+
+    @Test func allDonePutsTheEarlierDoneTasksOnTheBoard() {
+        let board = TaskBoard(TaskFixtures.cards(), projectId: nil, areaId: nil, query: "", allDone: true)
+        #expect(Set(titles(board.column(.done))) == ["Fix the login redirect", "Rotate the staging keys"])
+        #expect(board.olderDone.count == 1)
+        // In its lane, too, as lanes show.
+        let lanes = board.lanes(.byProject, areas: [], projectName: { $0 })
+        #expect(lanes.contains { titles($0.cards[.done]).contains("Rotate the staging keys") })
     }
 
     @Test func aNativeTaskTakesItsProjectFromItsAreaElseItsMainSession() {

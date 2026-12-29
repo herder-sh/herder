@@ -75,6 +75,12 @@ struct BoardCard: Identifiable {
 
     /// A tracker item not started yet: "New from Basecamp", with Start.
     var isNew: Bool {
+        if case .item(let item) = source { return item.task.state == .new }
+        return false
+    }
+
+    /// A tracker item Start takes up: a new one, or one whose run failed.
+    var startable: Bool {
         if case .item(let item) = source { return TaskWords.startable(item.task.state) && stage == .toDo }
         return false
     }
@@ -103,7 +109,8 @@ struct BoardLane: Identifiable {
 struct TaskBoard {
     /// The cards shown, filtered by project, area and search.
     let cards: [BoardCard]
-    /// Done tasks that aren't today's, behind "All done".
+    /// Done tasks that aren't today's: "Show N more · All done" counts them, and puts them in
+    /// `cards`.
     let olderDone: [BoardCard]
 
     /// The cards of every hub: each native task the board shows, and each tracker item no task
@@ -127,9 +134,14 @@ struct TaskBoard {
                              tracker: completes(entry.entry).first?.tracker,
                              updatedAt: Timestamp.date(entry.entry.updatedAt))
         }
-        let completed = entries.filter { $0.entry.spec.status != .dropped }.flatMap { completes($0.entry) }
+        // A task the board shows takes its item up: the one the item names, or one that
+        // completes it. A dropped task, or one this ledger doesn't hold, leaves the item showing.
+        let live = entries.filter { facts($0).stage != nil }
+        let liveIds = Set(live.map { $0.entry.entryId })
+        let completed = live.flatMap { completes($0.entry) }
         let shown = items.filter { item in
-            item.task.entryId == nil && !completed.contains { $0.tracker == item.task.task.tracker && $0.taskId == item.task.task.taskId }
+            !(item.task.entryId.map(liveIds.contains) ?? false)
+                && !completed.contains { $0.tracker == item.task.task.tracker && $0.taskId == item.task.task.taskId }
         }
         return tasks + shown.map { item in
             BoardCard(source: .item(item), id: item.id, hub: item.hub, title: item.task.title, stage: stage(item.task.state),
@@ -157,8 +169,8 @@ struct TaskBoard {
     }
 
     /// The board of `cards` in `projectId` (every project for nil) and `areaId` (every area for
-    /// nil) that `query` finds, Done holding today's only.
-    init(_ cards: [BoardCard], projectId: ProjectId?, areaId: AreaId?, query: String,
+    /// nil) that `query` finds, Done holding today's only unless `allDone`.
+    init(_ cards: [BoardCard], projectId: ProjectId?, areaId: AreaId?, query: String, allDone: Bool = false,
          names: (BoardCard) -> [String] = { _ in [] }, now: Date = .now, calendar: Calendar = .current) {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let found = cards.filter { card in
@@ -168,7 +180,7 @@ struct TaskBoard {
                 && (query.isEmpty || Self.matches(card, query, names: names(card)))
         }
         let today = { (card: BoardCard) in card.updatedAt.map { calendar.isDate($0, inSameDayAs: now) } ?? false }
-        self.cards = found.filter { $0.column != .done || today($0) }
+        self.cards = found.filter { allDone || $0.column != .done || today($0) }
         olderDone = found.filter { $0.column == .done && !today($0) }.sorted(by: Self.newest)
     }
 

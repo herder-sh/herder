@@ -208,31 +208,27 @@ struct TaskPage: View {
         let evidence = spec.evidence.compactMap(CardWords.evidence)
         let failures = entry.entry.writeBacks.compactMap(CardWords.writeBackFailure)
         let rows = spec.sessions.count + spec.refs.count + spec.prs.count + evidence.count + failures.count
+        // Each row as a view, so a hairline goes between two rows and not after the last.
+        let views: [AnyView] = failures.map { failure in
+            AnyView(linkRow(failure, kind: "Tracker not updated", symbol: "exclamationmark.triangle", url: nil))
+        } + spec.sessions.map { session in
+            let summary = lookup.sessions[session.sessionId]
+            return AnyView(linkRow(summary?.title ?? "Session", kind: summary.map { "Session · \($0.state.label)" } ?? "Session",
+                                   symbol: "terminal", url: ShortcutActions.link(SessionKey(hostId: session.hostId, sessionId: session.sessionId))))
+        } + spec.prs.map { pr in
+            AnyView(linkRow(pr, kind: "Pull request", symbol: "arrow.triangle.pull", url: pr))
+        } + spec.refs.map { ref in
+            AnyView(reference(ref, lookup))
+        } + evidence.map { item in
+            AnyView(linkRow(item.text, kind: item.kind, symbol: "checkmark.seal", url: item.url))
+        }
         return VStack(alignment: .leading, spacing: Space.p8) {
-            SectionHeader("Linked", count: rows)
+            SectionHeader("Linked", count: rows > 0 ? rows : nil)
             SettingsGroup {
                 if rows == 0 { EmptyRow(text: "Nothing linked yet") }
-                ForEach(Array(failures.enumerated()), id: \.offset) { _, failure in
-                    linkRow(failure, kind: "Tracker not updated", symbol: "exclamationmark.triangle", url: nil)
-                    RowDivider()
-                }
-                ForEach(spec.sessions, id: \.sessionId) { session in
-                    let summary = lookup.sessions[session.sessionId]
-                    linkRow(summary?.title ?? "Session", kind: summary.map { "Session · \($0.state.label)" } ?? "Session",
-                            symbol: "terminal", url: ShortcutActions.link(SessionKey(hostId: session.hostId, sessionId: session.sessionId)))
-                    RowDivider()
-                }
-                ForEach(spec.prs, id: \.self) { pr in
-                    linkRow(pr, kind: "Pull request", symbol: "arrow.triangle.pull", url: pr)
-                    RowDivider()
-                }
-                ForEach(Array(spec.refs.enumerated()), id: \.offset) { _, ref in
-                    reference(ref, lookup)
-                    RowDivider()
-                }
-                ForEach(Array(evidence.enumerated()), id: \.offset) { _, item in
-                    linkRow(item.text, kind: item.kind, symbol: "checkmark.seal", url: item.url)
-                    RowDivider()
+                ForEach(views.indices, id: \.self) { index in
+                    if index > 0 { RowDivider() }
+                    views[index]
                 }
             }
         }
@@ -305,7 +301,7 @@ struct TaskPage: View {
                 if let pr = item.task.prUrl, let url = URL(string: pr) {
                     Button("Pull request") { openURL(url) }.buttonStyle(.secondary)
                 }
-                if card.isNew {
+                if card.startable {
                     StartTaskButton(task: item, projects: JobSheet.projects(fleet),
                                     going: model.starting.contains(item.id)) { projectId in
                         Task {

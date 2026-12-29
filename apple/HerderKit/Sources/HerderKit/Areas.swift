@@ -276,6 +276,9 @@ struct AreaPage: View {
                     }
                 }
                 if owner {
+                    // The default goes only as the last area: another takes it over first.
+                    let others = (model.areas[key] ?? []).contains { !$0.archived && $0.areaId != area.areaId }
+                    let held = area.default && others
                     SettingsGroup {
                         Button { archiving = archive(area) } label: {
                             Text("Archive area").font(Theme.label).foregroundStyle(Theme.danger)
@@ -284,8 +287,13 @@ struct AreaPage: View {
                                 .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
+                        .disabled(held)
+                        .opacity(held ? 0.4 : 1)
                         .accessibilityIdentifier("area-archive")
                     }
+                    Text(held ? "Make another area the default before archiving this one." : "Its tasks move to the default area.")
+                        .font(Theme.meta)
+                        .foregroundStyle(Theme.secondary)
                 }
             } else {
                 EmptyRow(text: "This area is gone").surface()
