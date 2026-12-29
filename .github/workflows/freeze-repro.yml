@@ -23,7 +23,7 @@ jobs:
         with:
           name: bindings
           path: ${{ runner.temp }}
-          run-id: 52415882413
+          run-id: 52436858715
           github-token: ${{ github.token }}
       - run: tar -xf "$RUNNER_TEMP/bindings.tar"
       - run: xcodebuild -downloadComponent MetalToolchain
