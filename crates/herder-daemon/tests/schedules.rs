@@ -664,6 +664,18 @@ impl HostDaemon {
             .count()
     }
 
+    /// Waits until `session_id` started `turns` turns.
+    async fn turns_reach(&self, session_id: &SessionId, turns: usize) {
+        let deadline = tokio::time::Instant::now() + TIMEOUT;
+        while self.turns(session_id).await < turns {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "{session_id} never started turn {turns}"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
     /// The worktree of `session_id`.
     async fn worktree(&self, session_id: &SessionId) -> PathBuf {
         let (sessions, id) = (self.sessions.clone(), session_id.clone());
@@ -1475,7 +1487,8 @@ async fn cut_short(
         .runs_when(&job_id, |runs| runs[0].session_id.is_some())
         .await;
     let session = runs[0].session_id.clone().unwrap();
-    laptop.status_when(&session, SessionStatus::Running).await;
+    // Running alone may come before the turn is journaled, which the restart is to find open.
+    laptop.turns_reach(&session, 1).await;
     let deadline = tokio::time::Instant::now() + TIMEOUT;
     while !std::fs::read_to_string(dir.join("hub-runs.json"))
         .is_ok_and(|saved| saved.contains(session.as_str()))
@@ -1567,14 +1580,7 @@ async fn a_run_whose_turn_two_restarts_cut_short_is_given_up() {
     };
     let laptop =
         HostDaemon::start_with(&dir, "laptop", "alice", on(), config.clone(), options()).await;
-    let deadline = tokio::time::Instant::now() + TIMEOUT;
-    while laptop.turns(&session).await < 2 {
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "the turn never resumed"
-        );
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    laptop.turns_reach(&session, 2).await;
     laptop.runtime.kill().await;
 
     let laptop = HostDaemon::start_with(&dir, "laptop", "alice", on(), config, options()).await;
