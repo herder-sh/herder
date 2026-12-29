@@ -36,7 +36,7 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 # Randomness in the browser, for ring (0.2) and the WebSocket handshake's keys and ulid (0.4).
 getrandom = { version = "0.4", features = ["wasm_js"] }
 getrandom-02 = { package = "getrandom", version = "0.2", features = ["js"] }
-gloo-timers = { version = "0.3", features = ["futures"] }
+gloo-timers = { version = "0.4", features = ["futures"] }
 gtk = { package = "gtk4", version = "0.11", features = ["v4_12"] }
 herder-adapters = { path = "crates/herder-adapters" }
 herder-agent-line = { path = "crates/herder-agent-line" }
@@ -63,7 +63,7 @@ leptos = { version = "0.8", features = ["csr"] }
 # Rewrites published HTML pages: lucide placeholders to SVG, Tailwind CSS into the head.
 lol_html = "3"
 js-sys = "0.3"
-jsonschema = { version = "0.66", default-features = false }
+jsonschema = { version = "0.67", default-features = false }
 nix = { version = "0.32", features = ["fs", "hostname", "net", "poll", "signal"] }
 # Published artifacts on disk or S3-compatible storage. S3 signs with ring and sends through
 # herder's own hyper client, so neither aws-lc-rs nor reqwest is pulled in.
@@ -81,7 +81,7 @@ qrcode = { version = "0.15", default-features = false, features = ["std"] }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 regex = "1"
 ring = "0.17"
-rpassword = "7"
+rpassword = "8"
 # rustls's clock in the browser.
 rustls-pki-types = { version = "1", features = ["web"] }
 rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
