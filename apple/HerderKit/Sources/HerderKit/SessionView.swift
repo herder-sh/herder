@@ -928,18 +928,18 @@ private struct FollowsEnd: ViewModifier {
         #endif
         let readerMoves = scrolling || moving.now || handJustMoved || wheeled
         guard !follows, !readerMoves || place.cameAbove else {
+            let now = whereItIs(state)
             #if os(macOS)
             // Until a page coming in has settled, `keepPushedRow` does this.
             let settled = place.pushed?.settled ?? !growsAbove
-            let now = whereItIs(state)
             let moved = follows || !settled ? nil : place.rowsMovedUnder(now.visible)
             place.hold(now.visible)
             if let moved { return move(toOffset: now.offsetY + moved) }
             #else
-            place.hold(state.visible)
+            place.hold(now.visible)
             #endif
             if !follows {
-                extendWindow(state, readerMoves: true)
+                extendWindow(now, readerMoves: true)
                 extendOnceStill()
             }
             return
@@ -1074,9 +1074,12 @@ private struct FollowsEnd: ViewModifier {
     #if os(macOS)
     /// Moves the view to `y` at once, under the reader's hand. A `ScrollPosition` applies at the
     /// next layout, and took back the tick of the wheel that came before it: a flick stopped up
-    /// to 60 points short.
+    /// to 60 points short. By it all the same once the scroll is over, as macOS 27 then takes a
+    /// scroll view moved itself back as content comes, and where the content's view is not yet
+    /// tall enough to go there.
     private func move(toOffset y: CGFloat) {
-        guard let view = place.probe?.enclosingScrollView else { return scroll(toOffset: y) }
+        guard scrolling, let view = place.probe?.enclosingScrollView, let content = view.documentView,
+              y + view.contentView.bounds.height <= content.frame.height else { return scroll(toOffset: y) }
         view.contentView.scroll(to: NSPoint(x: view.contentView.bounds.minX, y: y))
         view.reflectScrolledClipView(view.contentView)
     }
