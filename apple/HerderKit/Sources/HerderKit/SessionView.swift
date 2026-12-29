@@ -96,7 +96,8 @@ private struct SessionPane: View {
             guard !showsTerminal, readOnly(model, summary) == nil else { return nil }
             return drafts.passageComments(for: PromptDrafts.key(opened, in: fleet))
         }
-        let blocks = fleet.transcript(key, activity: activity)
+        let offline = self.offline(summary)
+        let blocks = SessionHeading.transcript(fleet.transcript(key, activity: activity), offline: offline)
         let matches = find.shown ? find.matches(blocks) : []
         GeometryReader { pane in
         let controlsBudget = max(1, pane.size.height / 2)
@@ -155,7 +156,8 @@ private struct SessionPane: View {
                             .layoutValue(key: TranscriptColumn.Row.self, value: block.id)
                     }
                     // A turn waiting for its usage limit to reset says so in its failure's card.
-                    if model?.loaded == true && model?.status == .waitingForCapacity && model?.retryAt == nil {
+                    // Not while the host is out of reach: what it said last no longer holds.
+                    if model?.loaded == true && model?.status == .waitingForCapacity && model?.retryAt == nil && !offline {
                         let resources = fleet.machines.first { $0.hostId == key.hostId }?.resources
                         WaitingForCapacityNote(load: resources.map(TurnLoad.init)) { pages.open(.machine(key.hostId)) }
                     }
@@ -378,7 +380,9 @@ private struct SessionPane: View {
                 HStack(spacing: Space.p6) {
                     let state = agent ? model?.agentState(fleet.queue(of: key), activity: activity)
                         : model?.headerState(fleet.queue(of: key), activity: activity) ?? .idle
-                    if let state { StatusGlyph(state: state, size: 7) }
+                    let offline = !agent && SessionHeading.saysOffline(state: state, offline: self.offline(summary))
+                    if offline { ReachMark(reach: .offline) }
+                    else if let state { StatusGlyph(state: state, size: 7) }
                     let detail = SessionHeading.detail(project: summary?.project, machine: summary?.machine,
                                                        archiving: fleet.archiving.contains(key))
                     if agent {
@@ -394,14 +398,15 @@ private struct SessionPane: View {
                         // Whole, else without the machine, else the state alone: never cut, so
                         // "Catching up…" beside it is the line's only ellipsis.
                         ViewThatFits(in: .horizontal) {
-                            stateLine(model, detail)
+                            stateLine(model, detail, offline: offline)
                             if let project = summary?.project, !project.isEmpty, detail != project {
-                                stateLine(model, project)
+                                stateLine(model, project, offline: offline)
                             }
-                            stateLine(model, "")
+                            stateLine(model, "", offline: offline)
                         }
                     }
-                    if let machine = fleet.machines.first(where: { $0.hostId == key.hostId }) {
+                    // Offline already says what its signal would.
+                    if !offline, let machine = fleet.machines.first(where: { $0.hostId == key.hostId }) {
                         SignalLabel(signal: ConnectionSignal(machine, among: fleet.machines))
                     }
                     CatchingUpMark(catchingUp: fleet.catchingUp(key), labelled: true)
@@ -416,11 +421,12 @@ private struct SessionPane: View {
         }
     }
 
-    /// The session's state, then `detail` after a dot.
-    private func stateLine(_ model: SessionModel?, _ detail: String) -> some View {
+    /// The session's state, or "Offline" while its host is out of reach, then `detail` after a dot.
+    private func stateLine(_ model: SessionModel?, _ detail: String, offline: Bool = false) -> some View {
         let state = model?.headerState(fleet.queue(of: key), activity: activity)
-        return (Text((state == model?.state ? model?.stateLabel : state?.label) ?? "")
-            .foregroundStyle(state == .needsYou ? Theme.attention : Theme.secondary)
+        let label = offline ? SessionHeading.offline : (state == model?.state ? model?.stateLabel : state?.label)
+        return (Text(label ?? "")
+            .foregroundStyle(state == .needsYou && !offline ? Theme.attention : Theme.secondary)
          + Text(detail.isEmpty ? "" : " · " + detail).foregroundStyle(Theme.tertiary))
             .lineLimit(1)
     }
@@ -632,9 +638,7 @@ private struct SessionPane: View {
 
     /// The composer, or why there is none.
     private func composer(_ model: SessionModel, _ summary: SessionSummary?) -> some View {
-        let away = Fleet.away(machine: fleet.namesMachine(of: key) ? summary?.machine : nil,
-                              offline: summary?.machineOffline == true,
-                              reached: fleet.reachesHost(of: key))
+        let away = self.away(summary)
         return VStack(spacing: Space.p8) {
             if let readOnly = readOnly(model, summary) {
                 ComposerNote(text: readOnly, symbol: "lock")
@@ -663,6 +667,19 @@ private struct SessionPane: View {
             try? await Task.sleep(for: Fleet.awayDelay)
             if !Task.isCancelled { awayLong = true }
         }
+    }
+
+    /// The line over the composer while the session's host is out of reach, at once.
+    private func away(_ summary: SessionSummary?) -> String? {
+        Fleet.away(machine: fleet.namesMachine(of: key) ? summary?.machine : nil,
+                   offline: summary?.machineOffline == true,
+                   reached: fleet.reachesHost(of: key))
+    }
+
+    /// Whether the composer says the host is out of reach: then the screen says only that, and
+    /// nothing the host said last, such as a wait for a free slot, which no longer holds.
+    private func offline(_ summary: SessionSummary?) -> Bool {
+        awayLong && away(summary) != nil
     }
 
     /// The oldest approval, else the oldest question, on any route, as the TUI pins them.
@@ -1994,6 +2011,28 @@ enum ModePreference {
 /// The header's status line after the session's state: its project and machine, or that it
 /// is being archived.
 enum SessionHeading {
+    /// The header's state while the session's host is out of reach.
+    static let offline = "Offline"
+
+    /// Whether the header says "Offline" for a session in `state`: while its host is out of
+    /// reach, over what the host said last (a turn waiting for capacity, or running). A request
+    /// that waits for the person still stands, its answer sent once the host is back, as does an
+    /// archived or moved session.
+    static func saysOffline(state: SessionState?, offline: Bool) -> Bool {
+        offline && ![.needsYou, .archived, .moved].contains(state)
+    }
+
+    /// The transcript as shown: while the host is out of reach, without the agent at work or the
+    /// wait for it to take a message, which the host can't say now. What was sent stays, each
+    /// message saying it waits to send.
+    static func transcript(_ blocks: [TranscriptBlock], offline: Bool) -> [TranscriptBlock] {
+        guard offline else { return blocks }
+        return blocks.filter {
+            if case .working = $0 { return false }
+            return true
+        }
+    }
+
     static func detail(project: String?, machine: String?, archiving: Bool) -> String {
         let parts = archiving ? ["Archiving…"] : [project, machine].compactMap { $0 }
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")

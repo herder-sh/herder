@@ -52,4 +52,24 @@ import Testing
         #expect(Fleet.away(machine: nil, offline: false, reached: false)
             == "The host is out of reach · messages send once it’s back")
     }
+
+    /// Out of reach, the screen says only that: the header says Offline over the wait for
+    /// capacity the host said last, and the transcript drops the wait for the agent, keeping
+    /// what was sent.
+    @Test func aHostOutOfReachHidesWhatItSaidLast() {
+        #expect(SessionHeading.saysOffline(state: .waiting, offline: true))
+        #expect(SessionHeading.saysOffline(state: .running, offline: true))
+        #expect(!SessionHeading.saysOffline(state: .waiting, offline: false))
+        // A question still waits for the person; its answer goes once the host is back.
+        #expect(!SessionHeading.saysOffline(state: .needsYou, offline: true))
+        #expect(!SessionHeading.saysOffline(state: .archived, offline: true))
+
+        let sent = Outgoing(text: "fix it")
+        let blocks: [TranscriptBlock] = [.user(id: "u", text: "fix it", outgoing: sent),
+                                         .working(since: nil, waiting: true)]
+        #expect(SessionHeading.transcript(blocks, offline: false).count == 2)
+        let shown = SessionHeading.transcript(blocks, offline: true)
+        #expect(shown.count == 1)
+        guard case .user = shown.first else { Issue.record("the message sent should stay"); return }
+    }
 }

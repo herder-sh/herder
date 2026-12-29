@@ -9136,3 +9136,19 @@ fn a_project_counts_its_open_agent_tasks_and_opens_them() {
     window.pick_for_test(crate::lists::Section::Tasks);
     board_shows(&window, "Tracker runs only on a project's opt-in");
 }
+
+/// A machine out of reach heads its sessions "offline", not with what it said last: a turn it
+/// had waiting for a free slot may have started, or the machine restarted. A sign-in it waits
+/// for still stands.
+#[test]
+fn a_machine_out_of_reach_heads_its_session_offline() {
+    use crate::session::Session;
+    use crate::session_view::state_mark;
+    let session = Session::default();
+    let word = |status, reached| state_mark(status, &session, reached).1;
+    assert_eq!(word(SessionStatus::WaitingForCapacity, true), "waiting");
+    assert_eq!(word(SessionStatus::WaitingForCapacity, false), "offline");
+    assert_eq!(word(SessionStatus::Running, false), "offline");
+    assert_eq!(word(SessionStatus::NeedsLogin, false), "needs login");
+    assert_eq!(word(SessionStatus::Archived, false), "archived");
+}
