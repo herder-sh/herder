@@ -22,7 +22,8 @@ name: pages
 # scripts/release-asset.py verifies each of these files before it is unpacked or served: this
 # repository's release.yml (packages.yml for the repos) built it on that release's tag. A file
 # a release does not have is a warning; one that does not verify fails the deploy, and the
-# site stays as it was.
+# site stays as it was. The one exception is the Mac app's appcast.xml: one that does not
+# verify is a warning, and the site keeps the feed it served before.
 
 on:
   push:
@@ -80,12 +81,20 @@ jobs:
             grep -q "$url" _site/index.html
           fi
           # The Mac app's Sparkle feed: the latest release's appcast.xml, which offers its zip.
-          file=$(scripts/release-asset.py asset "$TAG" appcast.xml "$RUNNER_TEMP/appcast")
-          if [ -n "$file" ]; then
-            cp "$file" _site/appcast.xml
-            echo "serving the appcast of $TAG"
+          # One that doesn't verify (built on a self-hosted runner, say) never goes out: the
+          # site keeps the feed it serves now, and the rest of it still deploys.
+          if file=$(scripts/release-asset.py asset "$TAG" appcast.xml "$RUNNER_TEMP/appcast"); then
+            if [ -n "$file" ]; then
+              cp "$file" _site/appcast.xml
+              echo "serving the appcast of $TAG"
+            else
+              echo "::warning::$TAG has no appcast.xml, so the Mac app sees no update"
+            fi
+          elif curl -fsS --max-time 30 -o _site/appcast.xml https://herder.sh/appcast.xml; then
+            echo "::warning::$TAG's appcast.xml does not verify, so the site keeps serving the feed it had"
           else
-            echo "::warning::$TAG has no appcast.xml, so the Mac app sees no update"
+            rm -f _site/appcast.xml
+            echo "::warning::$TAG's appcast.xml does not verify and no feed was served before, so the Mac app sees no update"
           fi
       # The web app moved to its own origin, app.herder.sh (web.yml). Until the latest release
       # has a build for it, /app/ keeps serving that release's build for /app/, as before. From
