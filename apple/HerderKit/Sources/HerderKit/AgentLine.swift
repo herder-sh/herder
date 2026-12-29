@@ -275,8 +275,9 @@ struct ImageCatcher: NSViewRepresentable {
         func pastes(with responder: NSResponder?) -> Bool {
             guard let view = responder as? NSView else { return responder == nil || responder === window }
             if (view as? NSText)?.isEditable == true { return false }
-            let shown = view.visibleRect
-            guard !shown.isEmpty else { return false }
+            // A view that does not clip is visible past its own bounds, as far as the window goes.
+            let shown = view.visibleRect.intersection(view.bounds)
+            guard !shown.isEmpty, !view.isHiddenOrHasHiddenAncestor else { return false }
             return bounds.contains(convert(view.convert(NSPoint(x: shown.midX, y: shown.midY), to: nil), from: nil))
         }
 
