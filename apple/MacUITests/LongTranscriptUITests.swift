@@ -107,18 +107,22 @@ final class LongTranscriptUITests: XCTestCase {
         for (shape, scroll) in scrolls {
             scroll()
             Thread.sleep(forTimeInterval: 0.5)
-            let inView = app.textViews.allElementsBoundByIndex.first {
-                $0.isHittable && transcript.frame.contains($0.frame.origin)
-            }
-            guard let reading = inView else {
+            // From one snapshot: asked for one by one, two seconds apiece, the texts laid out took
+            // two minutes, the turn ended and folded its rounds, and the reader was at the end.
+            guard let reading = try Self.reading(in: transcript.snapshot()) else {
                 XCTFail("\(shape): nothing to read after scrolling up")
                 continue
             }
-            let frame = reading.frame
             Thread.sleep(forTimeInterval: 3)
-            XCTAssertTrue(reading.exists && reading.isHittable, "\(shape): what the reader read left the view")
-            XCTAssertEqual(reading.frame.minY, frame.minY, accuracy: 1, "\(shape): the transcript moved under the reader")
-            XCTAssertTrue(pill.exists, "\(shape): no arrow to the end while scrolled up")
+            let now = try Self.texts(in: transcript.snapshot()).filter { $0.value as? String == reading.value as? String }
+            let arrow = pill.exists
+            // A turn that ended folds its rounds from under a reader among them, who is then at the end.
+            let ended = app.buttons["Interrupt"].firstMatch.exists ? "" : "; the turn had ended by then"
+            XCTAssertTrue(
+                now.contains { abs($0.frame.minY - reading.frame.minY) <= 1 },
+                "\(shape): the transcript moved under the reader: \(reading.frame.minY) to \(now.map(\.frame.minY))\(ended)"
+            )
+            XCTAssertTrue(arrow, "\(shape): no arrow to the end while scrolled up\(ended)")
             attachScreenshot("streaming, scrolled \(shape)")
         }
 
@@ -268,6 +272,11 @@ final class LongTranscriptUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.1)
         } while Date() < deadline
         return false
+    }
+
+    /// The first text in `snapshot` whose top is in view.
+    private static func reading(in snapshot: XCUIElementSnapshot) -> XCUIElementSnapshot? {
+        texts(in: snapshot).first { !$0.frame.isEmpty && snapshot.frame.contains($0.frame.origin) }
     }
 
     /// The text views in `snapshot`.
