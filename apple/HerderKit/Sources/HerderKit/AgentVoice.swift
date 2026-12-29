@@ -2,6 +2,7 @@ import AVFoundation
 import Herder
 import Observation
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Talking to the person's agent (`docs/specs/personal-agent.md`, "Voice" of Decided in P39.20):
 /// what is said is written down as it is said, sent two seconds after the person ends it unless
@@ -57,6 +58,7 @@ final class AgentVoice {
     private struct Said {
         let id = UUID()
         let words: String
+        var images: [Herder.Image] = []
         let question: Question?
         let page: String?
     }
@@ -85,6 +87,10 @@ final class AgentVoice {
     private(set) var question: Question?
     /// The herder page the words name, which the person can take off.
     private(set) var page: String?
+    /// The images that go with the words, in the order they were added.
+    private(set) var images: [Herder.Image] = []
+    /// Why the last one added cannot go.
+    private(set) var refused: String?
     let dictation: Dictation
     /// The pointer is on what shows, which then stays.
     var hovered = false
@@ -132,6 +138,8 @@ final class AgentVoice {
     /// The recording under way, so that a late end of an earlier one changes nothing.
     @ObservationIgnored private var recording: UUID?
     @ObservationIgnored private var heard = ""
+    /// Dropped images still being read, which the words wait for.
+    @ObservationIgnored private var reading: Task<Void, Never>?
     /// The recording under way ran for `longest`: what it heard is kept, not sent.
     @ObservationIgnored private var tooLong = false
     /// What `keepAll` kept of the recording under way, before all of it was written down.
@@ -243,6 +251,9 @@ final class AgentVoice {
         }
         question = outside ? nil : Self.question(of: fleet)
         page = !outside && inFront() ? pageBehind : nil
+        images = []
+        refused = nil
+        reading = nil
         tapped = false
         let id = UUID()
         recording = id
@@ -256,6 +267,10 @@ final class AgentVoice {
                                   whisperModel: choice.model, opensFirst: true) { [weak self] in self?.heard = $0 }
         Task { [weak self] in
             await job?.value
+            while let reading = self?.reading {
+                await reading.value
+                if self?.reading == reading { self?.reading = nil }
+            }
             self?.ended(id)
         }
         Task { [weak self, longest] in
@@ -286,11 +301,65 @@ final class AgentVoice {
         recording = nil
         if let early { drafts.remove(early, from: PromptDrafts.agentKey) }
         early = nil
+        images = []
         dictation.cancel()
         show(.cancelled)
     }
 
     func dropPage() { page = nil }
+
+    /// Listening goes on once the key comes up, as after a tap: the person picks an image.
+    func goOn() {
+        guard state == .listening else { return }
+        pressed = nil
+        tapped = true
+    }
+
+    // MARK: Images
+
+    /// Adds the images that fit to what is being said; `refused` says why others do not.
+    func add(_ added: [Herder.Image], refused: String? = nil) {
+        guard hears, !outside else { return }
+        let fitting = ImageAttachment.fitting(added, carried: images.reduce(0) { $0 + $1.data.count })
+        images += fitting.images
+        self.refused = fitting.refused ?? refused
+    }
+
+    /// Adds image files, picked or dropped.
+    func add(_ urls: [URL]) {
+        var added: [Herder.Image] = []
+        var refused: String?
+        for url in urls {
+            guard UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true else {
+                refused = "Only images go with what you say. Add other files in the chat."
+                continue
+            }
+            do { added.append(try ImageAttachment.make(Data(contentsOf: url))) } catch { refused = error.localizedDescription }
+        }
+        add(added, refused: refused)
+    }
+
+    /// Adds what was dropped, once it is read.
+    func add(_ providers: [NSItemProvider]) {
+        guard let id = recording, !outside else { return }
+        reading = Task { [weak self, reading] in
+            await reading?.value
+            let urls = await FileAttachment.urls(providers)
+            let images = urls.isEmpty ? await ImageAttachment.load(providers) : []
+            guard let self, recording == id else { return }
+            if urls.isEmpty {
+                add(images, refused: images.isEmpty ? "That image cannot be sent." : nil)
+            } else {
+                add(urls)
+            }
+        }
+    }
+
+    func removeImage(_ index: Int) {
+        guard images.indices.contains(index) else { return }
+        images.remove(at: index)
+        refused = nil
+    }
 
     private func ended(_ id: UUID) {
         guard recording == id else { return }
@@ -306,11 +375,14 @@ final class AgentVoice {
         case .recognition:
             keepHeard(words)
             show(.problem(.recognition(dictation.error ?? "")))
-        case .silence where words.isEmpty: show(.silent)
+        case .silence where words.isEmpty && images.isEmpty: show(.silent)
         case .silence, nil:
-            if !heard.isEmpty, finished {
-                send(Said(words: heard, question: question, page: page), now: left == .sending)
-            } else if words.isEmpty {
+            // Images go without a word too.
+            if !heard.isEmpty || words.isEmpty && !images.isEmpty, finished {
+                let said = Said(words: heard, images: images, question: question, page: page)
+                images = []
+                send(said, now: left == .sending)
+            } else if words.isEmpty, images.isEmpty {
                 show(.silent)
             } else {
                 // The recording ended while the person still talked, as when headphones come or go
@@ -326,11 +398,11 @@ final class AgentVoice {
     /// Sends `said` once it can no longer be taken back; `now` when nobody is there to.
     private func send(_ said: Said, now: Bool) {
         if outside, !sendsOutside() {
-            keep(said.words)
+            keep(said)
             return show(.problem(.kept))
         }
         guard let fleet, fleet.lists.agent != nil else {
-            keep(said.words)
+            keep(said)
             return show(.problem(.away))
         }
         leaving?.cancel()
@@ -377,7 +449,7 @@ final class AgentVoice {
             if sent, drafted {
                 drafts.remove(said.words, from: PromptDrafts.agentKey)
             } else if !sent {
-                if !drafted { keep(said.words) }
+                if !drafted { keep(said) }
                 let away = fleet?.lists.agent == nil
                 // Listening anew by then: the chat has the words, and says so on its own.
                 // So does the Live Activity of words that were kept.
@@ -397,7 +469,9 @@ final class AgentVoice {
         do {
             if let question = said.question, Self.asks(question, in: fleet) {
                 do {
-                    let answer = HeldAnswer(questionId: question.id, answer: Self.answer(said.words, to: question))
+                    // Only an answer in words takes images.
+                    let words = said.images.isEmpty ? Self.answer(said.words, to: question) : .text(text: Self.text(of: said))
+                    let answer = HeldAnswer(questionId: question.id, answer: words, images: said.images)
                     try await post(fleet, answer.command(agent), agent)
                     follow(agent, after: before)
                     return true
@@ -405,8 +479,8 @@ final class AgentVoice {
                     // Answered meanwhile: on to the message.
                 }
             }
-            let text = outside ? Self.spokenOutside(said.words) : AgentPage.adding(said.page, to: said.words)
-            try await post(fleet, .sendPrompt(sessionId: agent.sessionId, text: text, images: [], files: []), agent)
+            let text = outside ? Self.spokenOutside(said.words) : AgentPage.adding(said.page, to: Self.text(of: said))
+            try await post(fleet, .sendPrompt(sessionId: agent.sessionId, text: text, images: said.images, files: []), agent)
             // From outside herder nothing shows of the chat.
             if !outside { follow(agent, after: before) }
             return true
@@ -421,20 +495,28 @@ final class AgentVoice {
         words + "\n\n(Spoken to herder’s control on the iPhone, which works while it is locked)"
     }
 
-    private func keep(_ words: String) {
-        if !words.isEmpty { drafts.append(words, to: PromptDrafts.agentKey) }
+    /// The words as a composer would send them, each image marked.
+    private static func text(of said: Said) -> String { PromptText.marking(said.words, images: said.images.count) }
+
+    private func keep(_ said: Said) { keep(said.words, said.images) }
+
+    private func keep(_ words: String, _ images: [Herder.Image] = []) {
+        if !words.isEmpty || !images.isEmpty { drafts.append(words, images: images, to: PromptDrafts.agentKey) }
     }
 
     /// Keeps the `words` of the recording that ended, in place of what was kept of it before.
     private func keepHeard(_ words: String) {
-        defer { early = nil }
-        if words.isEmpty || words == early { return }
-        drafts.append(words, to: PromptDrafts.agentKey, instead: early ?? "")
+        defer {
+            early = nil
+            images = []
+        }
+        if words.isEmpty || words == early { return keep("", images) }
+        drafts.append(words, images: images, to: PromptDrafts.agentKey, instead: early ?? "")
     }
 
     /// Puts what is on its way in the draft until it has arrived.
     private func draftUnderway() {
-        for said in underway where drafted.insert(said.id).inserted { keep(said.words) }
+        for said in underway where drafted.insert(said.id).inserted { keep(said) }
     }
 
     /// Takes what is still on its way out of the draft, whose composer the person would send again.
@@ -455,7 +537,7 @@ final class AgentVoice {
     /// draft, and nothing goes out later that is not on its way already. A recording still being
     /// written down is kept as far as it is, and whole, but not sent, if herder lives on to finish it.
     func keepAll() {
-        if let said = takeWaiting() { keep(said.words) }
+        if let said = takeWaiting() { keep(said) }
         draftUnderway()
         for task in delivering.values { task.cancel() }
         delivering = [:]
@@ -464,7 +546,9 @@ final class AgentVoice {
         if recording != nil, early == nil {
             left = .talking
             early = dictation.partial
-            keep(dictation.partial)
+            // Only the Mac has images, which is quitting: nothing of this recording is kept again.
+            keep(dictation.partial, images)
+            images = []
         }
     }
 
@@ -626,7 +710,10 @@ final class AgentVoice {
     }
 
     /// Shows `state` as it is, for a screenshot.
-    func setForTesting(_ state: State, question: Question? = nil, page: String? = nil, tapped: Bool = false, undo: Bool = false) {
+    func setForTesting(_ state: State, question: Question? = nil, page: String? = nil, tapped: Bool = false, undo: Bool = false,
+                       images: [Herder.Image] = [], refused: String? = nil) {
+        self.images = images
+        self.refused = refused
         self.question = question
         self.page = page
         self.tapped = tapped

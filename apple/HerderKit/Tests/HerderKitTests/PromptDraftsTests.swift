@@ -116,7 +116,7 @@ struct PromptDraftsTests {
         let id = UUID()
         var shown = "Look at"
         drafts.save(.init(text: shown, images: []), for: PromptDrafts.agentKey)
-        drafts.composer(id, of: PromptDrafts.agentKey) { shown = PromptDrafts.putting($0, to: shown, instead: $1) }
+        drafts.composer(id, of: PromptDrafts.agentKey) { words, instead, _ in shown = PromptDrafts.putting(words, to: shown, instead: instead) }
         shown += " the release"
         drafts.append("and merge it.", to: PromptDrafts.agentKey)
         #expect(shown == "Look at the release and merge it.")

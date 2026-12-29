@@ -447,7 +447,7 @@ private struct AgentAway: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             if let content = drafts.load(PromptDrafts.agentKey) { kept = content }
-            drafts.composer(id, of: PromptDrafts.agentKey) { kept.text = PromptDrafts.putting($0, to: kept.text, instead: $1) }
+            drafts.composer(id, of: PromptDrafts.agentKey) { kept.add($0, instead: $1, images: $2) }
         }
         .onDisappear { drafts.composer(id, of: PromptDrafts.agentKey, add: nil) }
         // At once: the agent's own composer reads it as soon as one runs.

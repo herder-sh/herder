@@ -694,6 +694,14 @@ is.
 | No hub | `Your agent needs a hub.` | `Open herder` |
 | The integration is off, with no agent | `Your agent is off. A hub’s owner turns it on in Integrations.` | `Open herder` |
 
+- **Images** go with the words (P39.29). While herder listens, the capsule takes them pasted with ⌘V,
+  dropped on it, or picked with its **+**, and shows each as a thumbnail with a remove button. ⌘V, or
+  V while the key is held, is taken from the app in front only while herder listens and an image is on
+  the clipboard; the capsule then says `⌘V adds the image you copied`. Picking goes on listening once the
+  key is up. They are sent as the chat's composer sends them, with an answer too, and alone when
+  nothing was said. What is kept, undone or stopped below is kept, undone or stopped with its images.
+  Other files go in the chat. The iPhone's card takes no images: a picker over it would end the
+  recording.
 - **The microphone opens with the key**, before the speech model has loaded, so the first words
   are heard. The very first press asks for the microphone instead; nothing is recorded until the
   person has answered.
@@ -942,6 +950,7 @@ Each layer lands on a product that already works end to end.
     button, Siri, and the controls.
 18. **[P39.24](https://github.com/herder-sh/herder/issues/1560) The agent's line and chat in the Linux app.**
 19. **[P39.25](https://github.com/herder-sh/herder/issues/1561) The agent's line and chat in the web app.**
+20. **[P39.29](https://github.com/herder-sh/herder/issues/1660) Images with what is said on the Mac.** After P39.22.
 
 ## Done when
 

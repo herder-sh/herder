@@ -63,6 +63,13 @@ final class PromptDrafts {
             self.choices = choices
         }
 
+        /// Puts `words` at the end, with `images` marked after them, `instead` of what was there.
+        mutating func add(_ words: String, instead: String, images added: [Herder.Image]) {
+            let marked = PromptText.marking(words, images: added.count, after: images.count)
+            text = PromptDrafts.putting(marked, to: text, instead: instead)
+            images += added.map { Picture(mediaType: $0.mediaType, data: $0.data) }
+        }
+
         var herderImages: [Herder.Image] { images.map { Herder.Image(mediaType: $0.mediaType, data: $0.data) } }
         var promptFiles: [PromptFile] { files.map { PromptFile(name: $0.name, data: $0.data) } }
         var isEmpty: Bool {
@@ -191,23 +198,26 @@ final class PromptDrafts {
         return both
     }
 
-    /// The composers open on a draft, each taking words for its end and what they replace there
-    /// (`putting`): what they show is newer than what is kept.
-    @ObservationIgnored private var open: [(id: UUID, key: String, add: (String, String) -> Void)] = []
+    /// Takes words for the end of a draft, what they replace there (`putting`), and the images
+    /// that come with them, which the words do not mark yet (`PromptText.marking`).
+    typealias Add = (String, String, [Herder.Image]) -> Void
+
+    /// The composers open on a draft: what they show is newer than what is kept.
+    @ObservationIgnored private var open: [(id: UUID, key: String, add: Add)] = []
 
     /// A composer of the draft kept by `key` came on show (`add` given) or went (`nil`).
-    func composer(_ id: UUID, of key: String, add: ((String, String) -> Void)?) {
+    func composer(_ id: UUID, of key: String, add: Add?) {
         open.removeAll { $0.id == id }
         if let add { open.append((id, key, add)) }
     }
 
-    /// Puts `words` at the end of the draft kept by `key`; `instead` of what was put there before
-    /// them, unless the person changed that.
-    func append(_ words: String, to key: String, instead: String = "") {
-        if let composer = open.last(where: { $0.key == key }) { composer.add(words, instead) }
+    /// Puts `words` at the end of the draft kept by `key`, with `images`; `instead` of what was
+    /// put there before them, unless the person changed that.
+    func append(_ words: String, images: [Herder.Image] = [], to key: String, instead: String = "") {
+        if let composer = open.last(where: { $0.key == key }) { composer.add(words, instead, images) }
         // Kept in any case: herder may quit before the composer keeps what it shows.
         var content = load(key) ?? Content(text: "", images: [])
-        content.text = Self.putting(words, to: content.text, instead: instead)
+        content.add(words, instead: instead, images: images)
         save(content, for: key)
     }
 

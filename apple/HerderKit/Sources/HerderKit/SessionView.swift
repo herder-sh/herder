@@ -1414,7 +1414,10 @@ private struct Composer: View {
 
     /// Words said to the agent that could not be sent go to the end of what is typed here.
     private func takeWords(for kept: String) {
-        drafts.composer(composerId, of: kept) { text = PromptDrafts.putting($0, to: text, instead: $1) }
+        drafts.composer(composerId, of: kept) { words, instead, added in
+            text = PromptDrafts.putting(PromptText.marking(words, images: added.count, after: images.count), to: text, instead: instead)
+            images += added
+        }
     }
 
     private func show(_ content: PromptDrafts.Content) {

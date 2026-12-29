@@ -781,7 +781,8 @@ The words and rules are in `docs/specs/personal-agent.md` ("Voice on the Mac" of
 - **`AgentVoiceMac`** runs from launch, with or without a window: the system-wide key (`Shortcut.talkToAgent`,
   ⌃⇧⌘ Space), Escape (also with the key's modifiers held) as a system-wide key only while herder listens, and the capsule's window, 440 pt
   wide under the menu bar of the screen in use. The window never takes the keyboard from the app in
-  front.
+  front, so ⌘V is a system-wide key too, only while herder listens with an image on the clipboard
+  (`takeKeys`). Images show in the composer's `AttachmentStrip`, `inline`: 44 pt, without its margins.
 - **The menu bar mark** is the agent's letter in a disc, a template image, and amber when the agent
   needs the person.
 - **Settings → Shortcuts** has the key with the others, and says when macOS refuses it. Under General,

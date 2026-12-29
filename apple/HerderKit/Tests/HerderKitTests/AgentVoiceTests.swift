@@ -1,9 +1,11 @@
 import AVFoundation
 import Foundation
 import Herder
+import ImageIO
 @testable import HerderKit
 import SwiftUI
 import Testing
+import UniformTypeIdentifiers
 #if os(macOS)
 import AppKit
 import KeyboardShortcuts
@@ -73,6 +75,11 @@ import KeyboardShortcuts
         sent.compactMap { if case .sendPrompt(_, let text, _, _) = $0 { text } else { nil } }
     }
 
+    /// The images of each message.
+    var pictures: [[Herder.Image]] {
+        sent.compactMap { if case .sendPrompt(_, _, let images, _) = $0 { images } else { nil } }
+    }
+
     func hears(_ words: String) { ear.words = words }
     func fails(_ error: any Error) { ear.failure = error }
     /// More than a second of speech, enough for a preview.
@@ -81,16 +88,34 @@ import KeyboardShortcuts
     func breaks() { ear.ends = true }
     func hush() { ear.samples = Array(repeating: 0, count: 8_000) }
 
-    /// Holds the key while speaking, then lets it go.
-    func hold() async {
+    /// Holds the key while speaking, then lets it go; `meanwhile` is done as they speak.
+    func hold(_ meanwhile: () -> Void = {}) async {
         voice.press()
         #expect(voice.state == .listening)
+        meanwhile()
         try? await Task.sleep(for: AgentVoice.tap + .milliseconds(150))
         voice.release()
     }
 
     func rests(_ state: AgentVoice.State) async -> Bool { await eventually { voice.state == state } }
     func came(to state: AgentVoice.State) async -> Bool { await eventually { states.contains(state) } }
+}
+
+extension AgentSample {
+    /// A made-up picture; each `number` is another.
+    static func image(_ number: Int, width: Int = 40, height: Int = 30) throws -> Herder.Image {
+        let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(red: 0.2 * CGFloat(number), green: 0.5, blue: 0.8, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        context.setFillColor(CGColor(gray: 0.95, alpha: 1))
+        context.fill(CGRect(x: width / 8, y: height / 8, width: width * 3 / 4, height: height / 2))
+        let data = NSMutableData()
+        let png = try #require(CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(png, try #require(context.makeImage()), nil)
+        #expect(CGImageDestinationFinalize(png))
+        return Herder.Image(mediaType: "image/png", data: data as Data)
+    }
 }
 
 /// In `DictationTests`, whose tests run one at a time: one dictation at a time runs in the app.
@@ -316,6 +341,121 @@ extension DictationTests {
             #expect(late.sent.count == 1)
         }
 
+        /// Images added while the person speaks go with the words, marked as the chat's composer
+        /// marks them, and with the next words no more.
+        @Test func imagesGoWithTheWords() async throws {
+            let one = try AgentSample.image(1), two = try AgentSample.image(2)
+            let talk = Talk("What is wrong here?", fleet: try AgentSample.fleet())
+            await talk.hold {
+                talk.voice.add([one, two])
+                talk.voice.add([two])
+                talk.voice.removeImage(1)
+            }
+            #expect(await eventually { !talk.sent.isEmpty })
+            #expect(talk.prompts == ["What is wrong here? [Image #1] [Image #2]"])
+            #expect(talk.pictures == [[one, two]])
+            #expect(await talk.rests(.idle))
+            await talk.hold()
+            #expect(await eventually { talk.sent.count == 2 })
+            #expect(talk.pictures.last == [])
+            // Nobody speaks: nothing to add to.
+            #expect(await talk.rests(.idle))
+            talk.voice.add([one])
+            #expect(talk.voice.images.isEmpty)
+        }
+
+        /// They go without a word said, unless the person takes them back or stops.
+        @Test func imagesGoAlone() async throws {
+            let image = try AgentSample.image(1)
+            let talk = Talk("", fleet: try AgentSample.fleet())
+            talk.hush()
+            await talk.hold { talk.voice.add([image]) }
+            #expect(await eventually { talk.prompts == ["[Image #1]"] })
+            #expect(talk.pictures == [[image]])
+
+            let undone = Talk("Look.", fleet: try AgentSample.fleet(), undo: .seconds(600))
+            await undone.hold { undone.voice.add([image]) }
+            #expect(await undone.rests(.sent(answered: false)))
+            undone.voice.undo()
+            undone.voice.press()
+            #expect(undone.voice.images.isEmpty)
+            undone.voice.add([image])
+            undone.voice.cancel()
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(undone.sent.isEmpty)
+            #expect(undone.kept == nil)
+        }
+
+        /// An answer to the agent's question takes them too, in words even where they name a choice.
+        @Test func imagesGoWithAnAnswer() async throws {
+            let image = try AgentSample.image(1)
+            let talk = Talk("publish", fleet: try AgentSample.fleet(AgentSample.waits([AgentSample.question()])))
+            await talk.hold { talk.voice.add([image]) }
+            #expect(await eventually { !talk.sent.isEmpty })
+            guard case .answerQuestion(_, _, let said, let images, _)? = talk.sent.first else {
+                Issue.record("sent \(talk.sent)")
+                return
+            }
+            #expect(said == .text(text: "publish [Image #1]"))
+            #expect(images == [image])
+        }
+
+        /// What cannot be sent is in the chat with its images, numbered after those it had, also in
+        /// a composer that is open.
+        @Test func imagesAreKeptWhenTheSendFails() async throws {
+            let one = try AgentSample.image(1), two = try AgentSample.image(2)
+            let talk = Talk("And this.", fleet: try AgentSample.fleet())
+            talk.drafts.save(.init(text: "[Image #1] Half a thought.", images: [one]), for: PromptDrafts.agentKey)
+            var shown: [Herder.Image] = []
+            talk.drafts.composer(UUID(), of: PromptDrafts.agentKey) { shown += $2 }
+            talk.refusal = { _ in HerderError.Unreachable(detail: "gone") }
+            await talk.hold { talk.voice.add([two]) }
+            #expect(await talk.rests(.problem(.notSent)))
+            #expect(talk.kept == "[Image #1] Half a thought. And this. [Image #2]")
+            #expect(talk.drafts.load(PromptDrafts.agentKey)?.herderImages == [one, two])
+            #expect(shown == [two])
+
+            // herder quits as the person speaks.
+            let quits = Talk("", fleet: try AgentSample.fleet())
+            quits.voice.press()
+            quits.voice.add([one])
+            quits.voice.keepAll()
+            #expect(quits.kept == "[Image #1]")
+            quits.voice.cancel()
+        }
+
+        /// The words wait for an image that is still being read as the key comes up.
+        @Test func aDroppedImageIsWaitedFor() async throws {
+            let image = try AgentSample.image(1), data = image.data
+            let provider = NSItemProvider()
+            provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { done in
+                DispatchQueue.global().asyncAfter(deadline: .now() + 1.2) { done(data, nil) }
+                return nil
+            }
+            let talk = Talk("This one.", fleet: try AgentSample.fleet())
+            await talk.hold { talk.voice.add([provider]) }
+            #expect(await eventually { talk.prompts == ["This one. [Image #1]"] })
+            #expect(talk.pictures == [[image]])
+        }
+
+        /// Picking an image goes on listening once the key is up; another file is refused, and says so.
+        @Test func pickingAnImageGoesOnListening() async throws {
+            let folder = temporaryProfile()
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let picture = folder.appendingPathComponent("shot.png"), notes = folder.appendingPathComponent("notes.txt")
+            try AgentSample.image(1).data.write(to: picture)
+            try Data("Notes".utf8).write(to: notes)
+            let talk = Talk("Look.", fleet: try AgentSample.fleet())
+            await talk.hold { talk.voice.goOn() }
+            #expect(talk.voice.state == .listening && talk.voice.tapped)
+            talk.voice.add([picture, notes])
+            #expect(talk.voice.images.count == 1)
+            #expect(talk.voice.refused != nil)
+            talk.voice.removeImage(0)
+            #expect(talk.voice.images.isEmpty && talk.voice.refused == nil)
+            talk.voice.cancel()
+        }
+
         /// Words that cannot be sent are at the end of the draft in the agent's chat.
         @Test func wordsAreKeptWhenTheSendFails() async throws {
             let talk = Talk("Ship it on Monday.", fleet: try AgentSample.fleet())
@@ -363,7 +503,7 @@ extension DictationTests {
             let drafts = PromptDrafts(directory: temporaryProfile())
             var shown = "Typed"
             let id = UUID()
-            drafts.composer(id, of: PromptDrafts.agentKey) { shown = PromptDrafts.putting($0, to: shown, instead: $1) }
+            drafts.composer(id, of: PromptDrafts.agentKey) { words, instead, _ in shown = PromptDrafts.putting(words, to: shown, instead: instead) }
             drafts.append("and said.", to: PromptDrafts.agentKey)
             #expect(shown == "Typed and said.")
             #expect(drafts.load(PromptDrafts.agentKey)?.text == "and said.")
@@ -705,12 +845,24 @@ extension DictationTests {
 
         /// Escape comes with the modifiers of the key that is still held.
         @Test func escapeWorksWhileTheKeyIsHeld() throws {
-            let escape = try #require(AgentVoiceMac.escape(with: .init(.space, modifiers: [.control, .shift, .command])))
+            let escape = try #require(AgentVoiceMac.pressing(.escape, with: .init(.space, modifiers: [.control, .shift, .command])))
             #expect(escape == .init(.escape, modifiers: [.control, .shift, .command]))
-            #expect(AgentVoiceMac.escape(with: .init(.f5)) == nil)
-            #expect(AgentVoiceMac.escape(with: nil) == nil)
+            #expect(AgentVoiceMac.pressing(.escape, with: .init(.f5)) == nil)
+            #expect(AgentVoiceMac.pressing(.escape, with: nil) == nil)
             // Escape with the same modifiers is the key itself then.
-            #expect(AgentVoiceMac.escape(with: .init(.escape, modifiers: [.control])) == nil)
+            #expect(AgentVoiceMac.pressing(.escape, with: .init(.escape, modifiers: [.control])) == nil)
+            // As does the V of ⌘V.
+            #expect(AgentVoiceMac.pressing(.v, with: .init(.space, modifiers: [.control, .shift, .command]))
+                == .init(.v, modifiers: [.control, .shift, .command]))
+        }
+
+        /// The attach button works while ⌃ of the talk key is down, which makes a click a menu's.
+        @Test func aClickWithControlDownIsAClick() throws {
+            let click = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: NSPoint(x: 3, y: 4), modifierFlags: [.control, .shift],
+                                                        timestamp: 1, windowNumber: 0, context: nil, eventNumber: 2, clickCount: 1, pressure: 1))
+            let plain = CapsulePanel.plain(click)
+            #expect(plain.type == .leftMouseDown && plain.locationInWindow == click.locationInWindow && plain.clickCount == 1)
+            #expect(!plain.modifierFlags.contains(.control) && plain.modifierFlags.contains(.shift))
         }
 
         @Test func theMenuBarMarkIsAmberOnlyWhenTheAgentNeedsYou() throws {
@@ -739,6 +891,16 @@ extension DictationTests {
             ("problems", [voice(.problem(.microphoneRefused)), voice(.problem(.microphone("The microphone could not start. Another app may be using it."))),
                           voice(.problem(.recognition("No speech model for this language."))), voice(.problem(.noHub)), voice(.problem(.off))]),
         ]
+        let shots = try [AgentSample.image(1, width: 640, height: 400), AgentSample.image(2, width: 300, height: 400)]
+        let images = [voice(.listening, tapped: true, images: shots),
+                      voice(.listening, question: true, images: [shots[0]], refused: "Only images go with what you say. Add other files in the chat."),
+                      voice(.finishing, images: shots)]
+        try await shoot(VStack(spacing: Space.p20) {
+            AgentCapsule(voice: voice(.listening), name: "Juniper", key: "⌃⇧⌘ Space", pasteKey: "V") { _ in }
+            ForEach(images.indices, id: \.self) { index in
+                AgentCapsule(voice: images[index], name: "Juniper", key: "⌃⇧⌘ Space", pasteKey: "⌘V") { _ in }
+            }
+        }, width: 520, named: "images", appearance: appearance)
         for (name, voices) in sheets {
             for inApp in [false, true] {
                 try await shoot(VStack(spacing: Space.p20) {
@@ -751,10 +913,10 @@ extension DictationTests {
     }
 
     private func voice(_ state: AgentVoice.State, question: Bool = false, page: String? = nil, tapped: Bool = false,
-                       undo: Bool = false) -> AgentVoice {
+                       undo: Bool = false, images: [Herder.Image] = [], refused: String? = nil) -> AgentVoice {
         let voice = AgentVoice()
         let asked = AgentVoice.Question(id: "q", text: "Publish the release notes now?", choices: ["Publish", "Wait"])
-        voice.setForTesting(state, question: question ? asked : nil, page: page, tapped: tapped, undo: undo)
+        voice.setForTesting(state, question: question ? asked : nil, page: page, tapped: tapped, undo: undo, images: images, refused: refused)
         return voice
     }
 
