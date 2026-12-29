@@ -54,16 +54,10 @@ struct MachineWorkload: Hashable {
         return said.isEmpty ? nil : said.joined(separator: " · ")
     }
 
-    /// The Machines row's line: "CPU 34% · 12.1 / 32 GB · 3 agents". Without stats only the
-    /// agents, and `nil` when there is nothing to say.
-    static func line(_ stats: HostStats?, agents: Int) -> String? {
-        var parts: [String] = []
-        if let stats {
-            parts.append("CPU \(percent(stats.cpuPercent))")
-            if stats.memoryTotalBytes > 0 { parts.append(memory(stats)) }
-        }
-        if agents > 0 { parts.append(Self.agents(agents)) }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    /// How long ago a machine was last seen: "12m ago", "3h ago", "just now".
+    static func ago(_ date: Date, now: Date) -> String {
+        let age = Timestamp.age(date, now: now)
+        return age == "now" ? "just now" : "\(age) ago"
     }
 
     /// "1 agent", "3 agents".
@@ -135,6 +129,56 @@ struct MachineWorkload: Hashable {
     }
 }
 
+/// A machine's CPU and memory over the last ten minutes, kept on this device as its hub's
+/// samples arrive: the hub sends only the latest, every 15 seconds. Samples are kept oldest
+/// first, each once, and only while within `span` of the newest, at most `capacity` of them.
+struct WorkloadHistory: Equatable {
+    struct Sample: Equatable {
+        let at: Date
+        /// CPU in use, 0 to 100.
+        let cpu: Double
+        /// Memory in use, 0 to 100.
+        let memory: Double
+    }
+
+    /// How far back the lines go: ten minutes.
+    static let span: TimeInterval = 600
+    /// Ten minutes of samples, one every 15 seconds.
+    static let capacity = 40
+    /// A wait between samples longer than this, three missed, breaks the line.
+    static let gap: TimeInterval = 60
+
+    private(set) var samples: [Sample] = []
+
+    /// Adds `stats` when it was sampled after the newest kept, and drops what falls out of the
+    /// last ten minutes; `false` when it adds nothing.
+    @discardableResult mutating func append(_ stats: HostStats) -> Bool {
+        guard let at = Timestamp.date(stats.sampledAt), samples.last.map({ at > $0.at }) ?? true else { return false }
+        samples.append(Sample(at: at, cpu: stats.cpuPercent, memory: MachineWorkload.memoryPercent(stats)))
+        samples.removeAll { at.timeIntervalSince($0.at) >= Self.span }
+        if samples.count > Self.capacity { samples.removeFirst(samples.count - Self.capacity) }
+        return true
+    }
+
+    /// Whether there is a line to draw: two samples at least.
+    var drawable: Bool { samples.count >= 2 }
+
+    var cpu: [(at: Date, value: Double)] { samples.map { ($0.at, $0.cpu) } }
+    var memory: [(at: Date, value: Double)] { samples.map { ($0.at, $0.memory) } }
+
+    /// `histories` with each sample the hubs among `machines` give of a machine they hear from
+    /// now (`MachineWorkload.of`) added.
+    static func recording(_ machines: [Machine], into histories: [HostId: WorkloadHistory]) -> [HostId: WorkloadHistory] {
+        var histories = histories
+        let hosts = Set(machines.filter(\.isHub).flatMap(\.hosts).map(\.hostId))
+        for hostId in hosts {
+            guard let stats = MachineWorkload.of(hostId, among: machines)?.current else { continue }
+            histories[hostId, default: WorkloadHistory()].append(stats)
+        }
+        return histories
+    }
+}
+
 /// A session running a turn on a machine now, as its page's Agents working lists it.
 struct WorkingSession: Hashable, Identifiable {
     var id: SessionKey { key }
@@ -153,47 +197,57 @@ struct WorkingSession: Hashable, Identifiable {
     }
 }
 
-/// A machine page's Workload: why it is overloaded, then its CPU and memory with a small gauge
-/// each, load average with its cores, swap, free disk on its worktree volume and uptime. For a
-/// machine its hub no longer hears from, when it was last seen and the figures it last sent,
-/// titled as last known.
+/// A machine page's Workload: why it is overloaded in a line of the warning colour, then CPU and
+/// memory over the last ten minutes as two lines, then load average with its cores, swap, free
+/// disk on its worktree volume and uptime as plain rows. For a machine its hub no longer hears
+/// from, when it was last seen and the figures it last sent, titled as last known, without the
+/// lines.
 // screen: machine-workload
 struct WorkloadSection: View {
     let workload: MachineWorkload
+    var history = WorkloadHistory()
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p8) {
             SectionHeader(workload.online ? "Workload" : "Last known workload")
+            if let stats = workload.stats, let warnings = MachineWorkload.warnings(stats.warnings) {
+                Text(warnings).font(Theme.body).foregroundStyle(Theme.attention)
+                    .padding(.horizontal, Space.p4)
+                    .accessibilityIdentifier("workload-warnings")
+            }
+            if workload.online, let stats = workload.stats {
+                Text("Last 10 minutes").font(Theme.meta).foregroundStyle(Theme.secondary)
+                    .padding(.horizontal, Space.p4)
+                    .padding(.top, Space.p4)
+                SettingsGroup {
+                    trend("CPU", MachineWorkload.percent(stats.cpuPercent), history.cpu,
+                          warns: stats.warnings.contains(.load))
+                    if stats.memoryTotalBytes > 0 {
+                        RowDivider()
+                        trend("Memory", "\(MachineWorkload.percent(MachineWorkload.memoryPercent(stats))) · \(MachineWorkload.memory(stats))",
+                              history.memory, warns: stats.warnings.contains(.swap))
+                    }
+                }
+            }
             SettingsGroup {
                 if !workload.online {
                     row("Last seen", workload.lastSeen.map { RelativeTime.text($0) } ?? "—")
-                    if workload.stats != nil { RowDivider() }
                 }
                 if let stats = workload.stats {
-                    if let warnings = MachineWorkload.warnings(stats.warnings) {
-                        Label {
-                            Text(warnings).font(Theme.label)
-                        } icon: {
-                            Image(systemName: "exclamationmark.triangle.fill")
+                    if !workload.online {
+                        RowDivider()
+                        row("CPU", MachineWorkload.percent(stats.cpuPercent))
+                        if stats.memoryTotalBytes > 0 {
+                            RowDivider()
+                            row("Memory", MachineWorkload.memory(stats))
                         }
-                        .foregroundStyle(Theme.attention)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, Theme.cellPadding)
-                        .frame(minHeight: Theme.rowHeight)
-                        .accessibilityIdentifier("workload-warnings")
                         RowDivider()
                     }
-                    row("CPU", MachineWorkload.percent(stats.cpuPercent), gauge: stats.cpuPercent)
-                    RowDivider()
                     row("Load average", MachineWorkload.load(stats), hint: MachineWorkload.cores(stats.cpuCores))
                     RowDivider()
-                    if stats.memoryTotalBytes > 0 {
-                        row("Memory", MachineWorkload.memory(stats), gauge: MachineWorkload.memoryPercent(stats))
-                        RowDivider()
-                    }
                     row("Swap", MachineWorkload.swap(stats))
                     RowDivider()
-                    row("Disk", MachineWorkload.disk(stats), hint: "Where its worktrees are")
+                    row("Disk free", MachineWorkload.disk(stats), hint: "Where its worktrees are")
                     RowDivider()
                     row("Uptime", MachineWorkload.uptime(stats.uptimeSecs))
                 }
@@ -206,19 +260,38 @@ struct WorkloadSection: View {
         }
     }
 
-    /// A figure, with a small gauge of `gauge` percent before it.
-    private func row(_ label: String, _ value: String, hint: String = "", gauge: Double? = nil) -> some View {
-        SettingRow(label: label, hint: hint) {
-            HStack(spacing: Space.p8) {
-                if let gauge {
-                    UsageBar(percent: gauge).frame(width: 64).accessibilityHidden(true)
-                }
-                // A figure reads whole: the label beside it gives way first.
-                Text(value).font(Theme.body.monospacedDigit()).foregroundStyle(Theme.secondary)
+    /// A share over the last ten minutes: its name and the value now over a full-width line,
+    /// both in the warning colour while the host warns of it. Only the value until two samples
+    /// have come in.
+    private func trend(_ label: String, _ value: String, _ points: [(at: Date, value: Double)],
+                       warns: Bool) -> some View {
+        VStack(alignment: .leading, spacing: Space.p8) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(label).font(Theme.label).foregroundStyle(Theme.text)
+                Spacer(minLength: Space.p12)
+                Text(value).font(Theme.body.monospacedDigit())
+                    .foregroundStyle(warns ? Theme.attention : Theme.secondary)
                     .lineLimit(1)
-                    .fixedSize()
                     .textSelection(.enabled)
             }
+            if points.count >= 2 {
+                Sparkline(points: points, tint: warns ? Theme.attention : Theme.secondary)
+                    .frame(height: 32)
+            }
+        }
+        .padding(.horizontal, Theme.cellPadding)
+        .padding(.vertical, Space.p12)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// A figure as a plain row: its name, and the value at the trailing edge.
+    private func row(_ label: String, _ value: String, hint: String = "") -> some View {
+        SettingRow(label: label, hint: hint) {
+            // A figure reads whole: the label beside it gives way first.
+            Text(value).font(Theme.body.monospacedDigit()).foregroundStyle(Theme.secondary)
+                .lineLimit(1)
+                .fixedSize()
+                .textSelection(.enabled)
         }
         .accessibilityElement(children: .combine)
     }

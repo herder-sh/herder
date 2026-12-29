@@ -153,6 +153,8 @@ enum Theme {
     static let meta = Font.system(size: 11)
     /// A badge, a table's column titles.
     static let caption = Font.system(size: 11)
+    /// The small figure under a sparkline ("CPU 34%"), a count's word under it ("agents").
+    static let figure = Font.system(size: 10)
     #else
     static let page = Font.title2.weight(.bold)
     static let heading = Font.headline
@@ -161,6 +163,7 @@ enum Theme {
     static let body = Font.body
     static let meta = Font.footnote
     static let caption = Font.caption
+    static let figure = Font.caption2
     #endif
 
     /// Monospace is only for versions, branches, ids, paths and code.
