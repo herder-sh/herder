@@ -41,7 +41,7 @@ use serde::{Deserialize, Serialize};
 const FILE: &str = "passkey.json";
 
 /// The origin the daemon expects assertions to be made for.
-const ORIGIN: &str = "https://app.herder.sh";
+const ORIGIN: &str = "https://herder.sh";
 
 /// User present and user verified, in the authenticator data's flags: the passphrase was
 /// typed for this signature. Not backup eligible: the key is in one file.

@@ -156,6 +156,13 @@ impl Permission {
     pub fn allows_on_load(self) -> bool {
         matches!(self, Self::Granted | Self::Unknown)
     }
+
+    /// Whether the browser may ask the person before the page's first connection settles:
+    /// when it says it will, and when it doesn't know the name, as Chrome 142–144, which
+    /// gated loopback under an older one.
+    pub fn may_ask(self) -> bool {
+        matches!(self, Self::Prompt | Self::Unknown)
+    }
 }
 
 /// Whether a page at `hostname` is on this computer itself (`trunk serve`), where reaching
@@ -241,8 +248,7 @@ mod browser {
             let agent = web_sys::window().and_then(|window| window.navigator().user_agent().ok());
             refused(&agent.unwrap_or_default()).to_owned()
         })?;
-        let asks = before == Permission::Prompt;
-        if asks {
+        if before == Permission::Prompt {
             asking();
         }
         let (closed, wait) = futures_channel::oneshot::channel::<()>();
@@ -255,7 +261,7 @@ mod browser {
         probe.set_onclose(Some(on_close.as_ref().unchecked_ref()));
         // Whatever holds the port may never close it: the page stops waiting, so the person
         // can try again.
-        let timeout = gloo_timers::future::sleep(probe_timeout(asks));
+        let timeout = gloo_timers::future::sleep(probe_timeout(before.may_ask()));
         let closed = matches!(select(wait, std::pin::pin!(timeout)).await, Either::Left(_));
         probe.set_onclose(None);
         drop(on_close);
@@ -316,6 +322,11 @@ mod tests {
     fn the_page_waits_for_its_first_connection_only_while_the_person_may_answer() {
         assert_eq!(probe_timeout(false), std::time::Duration::from_secs(10));
         assert_eq!(probe_timeout(true), std::time::Duration::from_secs(120));
+        // A browser that doesn't know the permission's name may still ask.
+        assert!(Permission::Prompt.may_ask());
+        assert!(Permission::Unknown.may_ask());
+        assert!(!Permission::Granted.may_ask());
+        assert!(!Permission::Denied.may_ask());
     }
 
     #[test]

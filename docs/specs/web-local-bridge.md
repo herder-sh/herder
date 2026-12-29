@@ -283,7 +283,8 @@ the inner connection, as it does to every connection. The bridge adds limits of 
     permission as unknown, so a saved bridge address may raise the browser's question as the
     page loads rather than from a click. The person still has to allow it.
 - **When the first connection doesn't settle.** The web app waits 2 minutes for the probe
-  to close while the browser asks, and 10 s otherwise. Then it closes the probe and says
+  to close while the browser may ask (the permission reads `prompt`, or its name is unknown),
+  and 10 s otherwise. Then it closes the probe and says
   "herder on this computer didn't answer. Another program may be using its port, 7450:
   restart herder there, then try again." That way a program squatting on 7450 can't leave
   the button waiting.
