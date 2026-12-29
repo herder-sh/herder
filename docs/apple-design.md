@@ -87,7 +87,7 @@ the project header's gear).
 | | Mac window / iPad regular | narrow regular (< 820 pt content) | iPhone / compact |
 |---|---|---|---|
 | frame | `DesktopShell` | `DesktopShell` | `FleetView.tabs` |
-| navigation | sidebar: rail (76 pt) or full (228 pt) | same | tab bar: Board · Chats · Projects · Hub |
+| navigation | sidebar: rail (76 pt) or full (228 pt) | same | tab bar: Sessions · Tasks · Chats · Projects · Hub |
 | section switch | sidebar rows; the pane title's menu (`Switcher`) | same | tabs |
 | list | 380 pt pane beside the session (`ListAndSession`) | full width until a session opens | full screen, `NavigationStack` |
 | session | fills the rest | replaces the list, with **Back** | pushed; tab bar hidden |
@@ -141,8 +141,9 @@ Rules:
   the pane's actions on the right as header controls (§8.4), then a search field where the pane
   lists sessions. As room runs short the actions drop to icons, then the title is cut.
 - **The tab bar** on compact width has the same sections as the sidebar: Board (badged with the
-  request count), Chats (with Bots as its second switch), Projects, Hub (badged amber with what
-  needs you). Skills, Providers and a hub's page show inside Hub. Each tab is its own `NavigationStack` (`boardPath`,
+  request count), Tasks, Chats (with Bots as its second switch), Projects, Hub (badged amber with
+  what needs you). Skills, Integrations, Providers and a hub's page show inside Hub. Never a sixth
+  tab: iOS then puts the fifth away too, under More. Each tab is its own `NavigationStack` (`boardPath`,
   `projectsPath`), so switching tabs keeps each tab's place.
 - **A project reopens its last session** (`ProjectMemory`). Each project remembers, per
   device and by its id, the session last open *inside it*: selected in its pane on the Mac and
@@ -221,7 +222,7 @@ on its row.
 
 Hub shows how your herder is put together, in the words herder.sh uses: your **devices**
 (the apps) reach your **machines**, and the **hub** keeps what should outlive any one machine.
-It is the sidebar's **Hub** row under Workspace and the iPhone's fourth tab, badged amber
+It is the sidebar's **Hub** row under Workspace and the iPhone's fifth tab, badged amber
 with how many things need you (`HubCount`). Every element is something you act on or need to
 understand your setup; what only diagnoses a machine is on that machine's page (§8.7).
 
@@ -867,8 +868,7 @@ and an iPhone (`welcome-<step>-<mac|iphone>.png`).
 ### 4.11 Integrations (`Integrations.swift`)
 
 For anyone who owns a machine (`Fleet.showsIntegrations`), demo or not: an **Integrations** row
-after Hub (Mac sidebar, rail and switcher), and a tab of its own on iPhone (`CompactTab.integrations`),
-with a link in Hub's Workspace too. Integrations is not only bots: connected services and web
+after Hub (Mac sidebar, rail and switcher), and on iPhone a link in Hub's Workspace. Integrations is not only bots: connected services and web
 artifacts. One calm page, two sections, no filters:
 
 - **Installed**: the fleet's Slack and Telegram bots (`InstalledBot`, from `FleetBots`), a row
