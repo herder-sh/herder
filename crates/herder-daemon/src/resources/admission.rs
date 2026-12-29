@@ -175,8 +175,8 @@ struct Shared {
     host: Box<dyn ReadHost>,
     /// Wakes [`Admission::run`] to publish a new turn limit at once.
     limit_changed: Notify,
-    /// Wakes every [`Hold::turns_changed`] when a turn ends.
-    turn_ended: Notify,
+    /// Wakes every [`Hold::idle`] when a turn starts or ends.
+    turns_changed: Notify,
     /// Whether a failed reading was logged already; later ones are not.
     read_failed: AtomicBool,
     state: Mutex<State>,
@@ -240,7 +240,7 @@ impl Drop for Permit {
                 state.running = state.running.saturating_sub(1);
             }
             shared.admit(&mut state);
-            shared.turn_ended.notify_waiters();
+            shared.turns_changed.notify_waiters();
         }
     }
 }
@@ -283,15 +283,19 @@ impl Hold {
     /// Waits until no turn runs, calling `running` with the number running first and each
     /// time it changes.
     pub async fn idle(&self, mut running: impl FnMut(u32)) {
+        let mut told = None;
         loop {
-            // Registered before the count is read, so a turn ending in between still wakes it.
-            let ended = self.shared.turn_ended.notified();
+            // Registered before the count is read, so a change in between still wakes it.
+            let changed = self.shared.turns_changed.notified();
             let turns = self.turns();
             if turns == 0 {
                 return;
             }
-            running(turns);
-            ended.await;
+            if told != Some(turns) {
+                told = Some(turns);
+                running(turns);
+            }
+            changed.await;
         }
     }
 
@@ -319,7 +323,7 @@ impl Admission {
             shared: Arc::new(Shared {
                 host,
                 limit_changed: Notify::new(),
-                turn_ended: Notify::new(),
+                turns_changed: Notify::new(),
                 read_failed: AtomicBool::new(false),
                 state: Mutex::new(State {
                     budget,
@@ -490,6 +494,7 @@ impl Shared {
         };
         let id = holder.permit;
         state.holders.insert(session.clone(), holder);
+        self.turns_changed.notify_waiters();
         Permit {
             shared: Some(Arc::clone(self)),
             session: session.clone(),
