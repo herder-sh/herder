@@ -178,14 +178,6 @@ struct PersonalAgentSection: View {
     let fleet: Fleet
     @State private var name = ""
     @State private var error: String?
-    #if os(iOS)
-    @AppStorage(AgentControl.sendsKey) private var sends = AgentControl.sendsByDefault
-    static let sendsHelp = """
-        The Talk to your agent control, in Control Centre, on the Lock Screen and on the Action button, \
-        records without Face ID or the passcode. On, what is said goes to your agent at once, so anyone \
-        who holds this iPhone can tell it what to do. Off, it waits in the agent’s chat until you send it.
-        """
-    #endif
 
     var body: some View {
         let agent = fleet.personalAgent
@@ -204,12 +196,7 @@ struct PersonalAgentSection: View {
                         .accessibilityIdentifier("personal-agent-name")
                 }
                 #if os(iOS)
-                SettingRow(label: "Send without opening herder", hint: "What you tell the control",
-                           help: Self.sendsHelp) {
-                    Toggle("Send without opening herder", isOn: $sends)
-                        .labelsHidden().toggleStyle(.settings)
-                        .accessibilityIdentifier("agent-control-sends")
-                }
+                AgentControlSends()
                 #endif
             }
             if let error {
@@ -237,6 +224,27 @@ struct PersonalAgentSection: View {
         }
     }
 }
+
+#if os(iOS)
+/// Whether what is said to the agent's control is sent without opening herder: this iPhone's own
+/// setting, which needs no hub to show or change.
+struct AgentControlSends: View {
+    @AppStorage(AgentControl.sendsKey) private var sends = AgentControl.sendsByDefault
+    static let help = """
+        The Talk to your agent control, in Control Centre, on the Lock Screen and on the Action button, \
+        records without Face ID or the passcode. On, what is said goes to your agent at once, so anyone \
+        who holds this iPhone can tell it what to do. Off, it waits in the agent’s chat until you send it.
+        """
+
+    var body: some View {
+        SettingRow(label: "Send without opening herder", hint: "What you tell the control", help: Self.help) {
+            Toggle("Send without opening herder", isOn: $sends)
+                .labelsHidden().toggleStyle(.settings)
+                .accessibilityIdentifier("agent-control-sends")
+        }
+    }
+}
+#endif
 
 extension IntegrationStatus {
     /// The Personal agent's, on the hub the person's agent lives on (`Fleet.agentHub`): "On",
