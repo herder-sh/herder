@@ -425,6 +425,11 @@ struct DictationTests {
         #expect(!dictation.canRetry)
     }
 
+    @Test func noiseWithoutSpeechIsNoWords() {
+        #expect(ComposerWhisper.spoken([" [BLANK_AUDIO]"]).isEmpty)
+        #expect(ComposerWhisper.spoken([" Merge it.", "[BLANK_AUDIO] ", " Then rest."]) == "Merge it. Then rest.")
+    }
+
     @Test func languageDetectionRanksOnlyTheSelectedLanguages() async throws {
         let logits = try MLMultiArray(shape: [7], dataType: .float32)
         for index in 0..<logits.count { logits[index] = NSNumber(value: index) }

@@ -26,6 +26,14 @@
 	<string>$(HERDER_SPARKLE_FEED)</string>
 	<key>SUPublicEDKey</key>
 	<string>$(HERDER_SPARKLE_KEY)</string>
+	<!-- Talking to your agent from its control: the Live Activity, and recording with herder in the
+	     background. Neither means anything on the Mac. -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict>
 		<key>UIColorName</key>

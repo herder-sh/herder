@@ -36,6 +36,8 @@ final class AgentVoice {
         case away
         case notSent
         case noHub, off
+        /// Said to the control, which keeps words in the chat (`AgentControl.sends`).
+        case kept
     }
 
     /// The question of the agent's that what is said answers.
@@ -115,6 +117,13 @@ final class AgentVoice {
         }
         try await fleet.deliver(command, about: key)
     }
+    /// Told once the agent's machine has a message.
+    @ObservationIgnored var arrived: (() -> Void)?
+    /// Started from outside herder, by whoever holds the iPhone, locked or not (`AgentControl`):
+    /// what is said never answers a question, and says where it was spoken.
+    @ObservationIgnored let outside: Bool
+    /// Whether words said from outside are sent, not only kept in the chat.
+    @ObservationIgnored var sendsOutside: @MainActor () -> Bool = { true }
     @ObservationIgnored private let undoTime: Duration
     @ObservationIgnored private let longest: Duration
     @ObservationIgnored private let clock = ContinuousClock()
@@ -141,6 +150,7 @@ final class AgentVoice {
     @ObservationIgnored private var underway: [Said] = []
     /// Those of them that are in the draft meanwhile, where they stay only if they do not go.
     @ObservationIgnored private var drafted: Set<UUID> = []
+    @ObservationIgnored private var delivering: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var leaving: Task<Void, Never>?
     @ObservationIgnored private var answering: Task<Void, Never>?
     #if os(iOS)
@@ -148,8 +158,9 @@ final class AgentVoice {
     #endif
 
     init(dictation: Dictation = Dictation(), undoTime: Duration = AgentVoice.undoTime,
-         longest: Duration = AgentVoice.longest) {
+         longest: Duration = AgentVoice.longest, outside: Bool = false) {
         self.dictation = dictation
+        self.outside = outside
         self.undoTime = undoTime
         self.longest = longest
     }
@@ -214,7 +225,8 @@ final class AgentVoice {
         if let said = takeWaiting() { deliver(said) }
         leaving?.cancel()
         guard let fleet else { return show(.problem(.noHub)) }
-        if fleet.lists.agent == nil {
+        // Just launched for the control, herder may not have reached the hub yet.
+        if fleet.lists.agent == nil, !(outside && fleet.agentHub == nil) {
             guard fleet.agentHub != nil else { return show(.problem(.noHub)) }
             if fleet.personalAgent?.enabled == false { return show(.problem(.off)) }
         }
@@ -227,8 +239,8 @@ final class AgentVoice {
             return
         default: return show(.problem(.microphoneRefused))
         }
-        question = Self.question(of: fleet)
-        page = inFront() ? pageBehind : nil
+        question = outside ? nil : Self.question(of: fleet)
+        page = !outside && inFront() ? pageBehind : nil
         tapped = false
         let id = UUID()
         recording = id
@@ -257,6 +269,13 @@ final class AgentVoice {
         guard state == .listening else { return }
         state = .finishing
         dictation.stop()
+    }
+
+    /// Ends the words and keeps them in the chat, unsent.
+    func finishKeeping() {
+        guard state == .listening else { return }
+        left = .talking
+        finish()
     }
 
     /// Escape: nothing is sent or kept.
@@ -304,6 +323,10 @@ final class AgentVoice {
 
     /// Sends `said` once it can no longer be taken back; `now` when nobody is there to.
     private func send(_ said: Said, now: Bool) {
+        if outside, !sendsOutside() {
+            keep(said.words)
+            return show(.problem(.kept))
+        }
         guard let fleet, fleet.lists.agent != nil else {
             keep(said.words)
             return show(.problem(.away))
@@ -337,20 +360,26 @@ final class AgentVoice {
 
     private func deliver(_ said: Said) {
         underway.append(said)
-        if unseen.contains(.offScreen) { draftUnderway() }
+        // The control works with herder off the screen.
+        if outside || unseen.contains(.offScreen) { draftUnderway() }
         let withKey = withKey
-        Task { [weak self] in
+        delivering[said.id] = Task { [weak self] in
             guard let self else { return }
             let sent = await arrives(said)
+            delivering[said.id] = nil
+            // `keepAll` gave them up as unsent meanwhile, which showed.
+            let kept = !underway.contains { $0.id == said.id }
             underway.removeAll { $0.id == said.id }
-            let kept = drafted.remove(said.id) != nil
-            if sent, kept {
+            let drafted = drafted.remove(said.id) != nil
+            if sent, !kept { arrived?() }
+            if sent, drafted {
                 drafts.remove(said.words, from: PromptDrafts.agentKey)
             } else if !sent {
-                if !kept { keep(said.words) }
+                if !drafted { keep(said.words) }
                 let away = fleet?.lists.agent == nil
                 // Listening anew by then: the chat has the words, and says so on its own.
-                if recording == nil, waiting == nil { show(.problem(away ? .away : .notSent)) }
+                // So does the Live Activity of words that were kept.
+                if recording == nil, waiting == nil, !(outside && kept) { show(.problem(away ? .away : .notSent)) }
             } else if withKey, state == .idle, asksLogin() {
                 show(.askLogin)
             }
@@ -374,13 +403,20 @@ final class AgentVoice {
                     // Answered meanwhile: on to the message.
                 }
             }
-            let text = AgentPage.adding(said.page, to: said.words)
+            let text = outside ? Self.spokenOutside(said.words) : AgentPage.adding(said.page, to: said.words)
             try await post(fleet, .sendPrompt(sessionId: agent.sessionId, text: text, images: [], files: []), agent)
-            follow(agent, after: before)
+            // From outside herder nothing shows of the chat.
+            if !outside { follow(agent, after: before) }
             return true
         } catch {
             return false
         }
+    }
+
+    /// `words` as sent to the agent when they were said to the control, so that it can be careful
+    /// with them: anybody who holds the iPhone can speak them.
+    static func spokenOutside(_ words: String) -> String {
+        words + "\n\n(Spoken to herder’s control on the iPhone, which works while it is locked)"
     }
 
     private func keep(_ words: String) {
@@ -400,11 +436,15 @@ final class AgentVoice {
     }
 
     /// herder quits, or iOS puts it to sleep: what is not with the agent's machine goes to the
-    /// draft. A recording still being written down is kept as far as it is, and whole, but not
-    /// sent, if herder lives on to finish it.
+    /// draft, and nothing goes out later that is not on its way already. A recording still being
+    /// written down is kept as far as it is, and whole, but not sent, if herder lives on to finish it.
     func keepAll() {
         if let said = takeWaiting() { keep(said.words) }
         draftUnderway()
+        for task in delivering.values { task.cancel() }
+        delivering = [:]
+        // The control has said how they ended, and is free for the next.
+        if outside { underway = [] }
         if recording != nil, early == nil {
             left = .talking
             early = dictation.partial
@@ -451,7 +491,7 @@ final class AgentVoice {
     }
 
     /// Whether words are still being written down or on their way.
-    private var pending: Bool { recording != nil || !underway.isEmpty }
+    var pending: Bool { recording != nil || !underway.isEmpty }
 
     #if os(iOS)
     /// Leaves the screen, then lets the client sleep: at once, or when the words that are on their
@@ -618,6 +658,7 @@ extension AgentVoice.Problem {
         case .away: ("\(name) isn’t running. Your words are kept in the chat.", nil)
         case .notSent: ("Not sent. Your words are kept in the chat.", nil)
         case .noHub: ("Your agent needs a hub.", nil)
+        case .kept: ("Kept in the chat. Nothing was sent.", "Open herder to send it to \(name).")
         case .off: ("Your agent is off. A hub’s owner turns it on in Integrations.", nil)
         }
     }

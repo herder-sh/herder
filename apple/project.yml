@@ -21,12 +21,14 @@ settings:
     ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     ENABLE_USER_SCRIPT_SANDBOXING: YES
-    INFOPLIST_KEY_NSMicrophoneUsageDescription: herder listens while you dictate a prompt.
+    INFOPLIST_KEY_NSMicrophoneUsageDescription: herder listens while you dictate a prompt or talk to your agent.
 packages:
   HerderKit:
     path: HerderKit
   WatchLink:
     path: WatchLink
+  AgentActivity:
+    path: AgentActivity
   # Updates the direct-download Mac app (herder-macOS-direct) only.
   Sparkle:
     url: https://github.com/sparkle-project/Sparkle
@@ -41,6 +43,7 @@ targets:
     dependencies:
       - package: HerderKit
       - target: herder-watchOS
+      - target: herder-iOS-Controls
     settings:
       base:
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -73,6 +76,35 @@ targets:
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
     scheme:
       testTargets: [herder-iOS-UITests]
+  # The iPhone's controls, for Control Centre, the Lock Screen and the Action button, embedded in
+  # the iOS app: one records for your agent without opening herder, one opens herder listening.
+  # And the Live Activity of the first. It links none of HerderKit, has no entitlements and shares
+  # nothing with the app: iOS performs both in the app, and hands it the Live Activity's words.
+  herder-iOS-Controls:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Controls
+        excludes: ["Info.plist"]
+      # iOS performs a control's action in the app only when both have it.
+      - path: App/TalkToAgentIntent.swift
+    dependencies:
+      - package: AgentActivity
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1,2"
+        PRODUCT_NAME: herder-controls
+        PRODUCT_MODULE_NAME: HerderControlsExtension
+        PRODUCT_BUNDLE_IDENTIFIER: $(HERDER_IOS_BUNDLE_ID:default=sh.herder.Herder).controls
+        INFOPLIST_FILE: Controls/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: herder
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) HERDER_CONTROLS
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: ""
+        SKIP_INSTALL: YES
   # The watch app, embedded in the iOS app. It links no Rust (Rust has no watchOS target): it
   # asks the iPhone app for everything over WatchConnectivity (HerderKit's WatchBridge), in the
   # messages WatchLink shares with it.
