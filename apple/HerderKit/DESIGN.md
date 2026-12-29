@@ -104,7 +104,8 @@ Numbers that line up use `monospacedDigit()`. Sentence case everywhere: titles, 
   30 / 36 / 48 on iOS. `HeaderControl.height` is md.
 - **Motion**: `Motion.quick` (hover, press), `.standard` (disclosure, sort), `.emphasis`
   (something arriving), `.move` (a card sliding to its new place on a board, a spring with no
-  overshoot; `Motion.move(reduceMotion:)` gives `.crossfade` under Reduce Motion). Nothing loops
+  overshoot; `Motion.move(reduceMotion:)` gives `.crossfade` under Reduce Motion, where the card
+  fades between its places and only its neighbours shift, with the same short ease). Nothing loops
   but the running glyph, nothing bounces, and nothing lands with a highlight.
 
 ## Components

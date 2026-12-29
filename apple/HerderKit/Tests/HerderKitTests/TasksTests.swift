@@ -305,7 +305,7 @@ struct TasksTests {
         #expect(moves.see(BoardPlaces(lanes(.active, extra: arrived)), scope: AnyHashable("web, all done")) == 0)
         // A card moving column: the board animates, and draws it above the cards it passes.
         #expect(moves.see(BoardPlaces(lanes(.checking, extra: arrived)), scope: AnyHashable("web, all done")) == 1)
-        #expect(moves.moved == ["h-hub/e-open"])
+        #expect(moves.origins == ["h-hub/e-open": "area/a-features/working"])
         #expect(moves.arrivals == ["area/a-features/checking"])
         #expect(moves.see(BoardPlaces(lanes(.checking, extra: arrived)), scope: AnyHashable("web, all done")) == 1)
     }

@@ -329,21 +329,28 @@ struct TasksView: View {
         }
     }
 
-    private func cardView(_ card: BoardCard, _ lookup: TaskLookup, lanes: BoardLanes) -> some View {
-        TaskCard(card: card,
-                 place: CardWords.place(project: lookup.projectName(card.projectId), area: lookup.areaName(card.areaId),
-                                        lanes: lanes, oneProject: project != nil),
-                 activity: lookup.activity(card), pr: lookup.pullRequest(card),
-                 selected: selected == card.id, projects: JobSheet.projects(fleet),
-                 starting: card.item.map { model.starting.contains($0.id) } ?? false,
-                 open: { open(card) }, act: { act(card, lookup) },
-                 start: { projectId in if let item = card.item { start(item, projectId: projectId) } })
-            .modifier(BoardCardMotion(id: card.id, space: cardSpace, reduceMotion: reduceMotion))
-            .zIndex(moves.moved.contains(card.id) ? 1 : 0)
+    /// `stage` is the one column shown, on iPhone; nil for every column.
+    private func cardView(_ card: BoardCard, _ lookup: TaskLookup, lanes: BoardLanes,
+                          stage: BoardColumn? = nil) -> some View {
+        // It slides from where it was only when that place is on screen.
+        let origin = moves.origins[card.id]
+        let slides = origin.map { place in stage.map { place.hasSuffix("/\($0.rawValue)") } ?? true } ?? false
+        return TaskCard(card: card,
+                        place: CardWords.place(project: lookup.projectName(card.projectId), area: lookup.areaName(card.areaId),
+                                               lanes: lanes, oneProject: project != nil),
+                        activity: lookup.activity(card), pr: lookup.pullRequest(card),
+                        selected: selected == card.id, projects: JobSheet.projects(fleet),
+                        starting: card.item.map { model.starting.contains($0.id) } ?? false,
+                        open: { open(card) }, act: { act(card, lookup) },
+                        start: { projectId in if let item = card.item { start(item, projectId: projectId) } })
+            .modifier(BoardCardMotion(id: card.id, space: cardSpace, moving: slides, reduceMotion: reduceMotion))
+            .zIndex(origin != nil ? 1 : 0)
     }
 
     /// Notes where `lanes` puts each card, and returns the count of moves that animates the
-    /// board: it goes up only when a card moved, not when what the board shows changed.
+    /// board: it goes up only when a card moved, not when what the board shows changed. Called
+    /// from `body` on purpose: `BoardMoves` isn't observed, so noting doesn't draw again, and
+    /// noting the same board twice counts no move.
     private func moveCount(_ lanes: [BoardLane], kind: BoardLanes) -> Int {
         moves.see(BoardPlaces(lanes), scope: BoardScope(project: project, area: area, query: query,
                                                         allDone: showsAllDone, lanes: kind))
@@ -527,8 +534,10 @@ struct TasksView: View {
         ForEach(shown) { lane in
             VStack(alignment: .leading, spacing: Space.p8) {
                 if !lane.title.isEmpty { SectionHeader(lane.title, count: lane.cards[stage]?.count) }
-                ForEach(lane.cards[stage] ?? []) { card in cardView(card, lookup, lanes: kind) }
+                ForEach(lane.cards[stage] ?? []) { card in cardView(card, lookup, lanes: kind, stage: stage) }
             }
+            // A card moving to another lane passes over the lanes between.
+            .zIndex(moves.arrivals.contains(BoardPlaces.place(lane: lane.id, column: stage)) ? 1 : 0)
         }
         if stage == .done {
             DoneLink(olderDone: board.olderDone.count, showsAllDone: $showsAllDone)
@@ -558,22 +567,24 @@ private struct BoardScope: Hashable {
 struct BoardCardMotion: ViewModifier {
     let id: String
     let space: Namespace.ID
+    /// Whether this card is the one moving now.
+    let moving: Bool
     let reduceMotion: Bool
 
     func body(content: Content) -> some View {
         if reduceMotion {
-            content.transition(Self.transition(reduceMotion: true))
+            content.transition(.opacity)
         } else {
-            content.matchedGeometryEffect(id: id, in: space).transition(Self.transition(reduceMotion: false))
+            content.matchedGeometryEffect(id: id, in: space).transition(Self.transition(moving: moving))
         }
     }
 
-    /// How a card comes and goes. Sliding, it arrives whole at its old place, over the copy
-    /// leaving it, so nothing shows through on the way; a card leaving for no place shown (a
-    /// stage the iPhone doesn't show, a folded lane) fades out. Under Reduce Motion, it fades
-    /// out of one place and into the other.
-    static func transition(reduceMotion: Bool) -> AnyTransition {
-        reduceMotion ? .opacity : .asymmetric(insertion: .identity, removal: .opacity)
+    /// How a card comes and goes while sliding. The card moving arrives whole at its old place,
+    /// over the copy leaving it, so nothing shows through on the way; every other card (one
+    /// leaving for a stage the iPhone doesn't show or a folded lane, a lane unfolding, another
+    /// stage swiped to) fades in and out.
+    static func transition(moving: Bool) -> AnyTransition {
+        moving ? .asymmetric(insertion: .identity, removal: .opacity) : .opacity
     }
 }
 

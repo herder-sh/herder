@@ -298,8 +298,9 @@ struct BoardPlaces: Equatable {
     private var last: (places: BoardPlaces, scope: AnyHashable)?
     /// How many moves the board has seen.
     private(set) var count = 0
-    /// The cards of the last move, and where they went: drawn above the cards they pass over.
-    private(set) var moved: Set<String> = []
+    /// The cards of the last move, by id, with the places they left; and the places they went
+    /// to, drawn above the cards they pass over.
+    private(set) var origins: [String: String] = [:]
     private(set) var arrivals: Set<String> = []
 
     /// Notes the board's `places` and returns `count`, one more when a card moved.
@@ -309,7 +310,7 @@ struct BoardPlaces: Equatable {
             let moves = places.moves(since: last.places)
             if !moves.isEmpty {
                 count += 1
-                moved = Set(moves.keys)
+                origins = last.places.places.filter { moves[$0.key] != nil }
                 arrivals = Set(moves.values)
             }
         }
