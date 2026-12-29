@@ -31,7 +31,10 @@ final class FreezeReproUITests: XCTestCase {
             for _ in 0..<2 { transcript.swipeDown(velocity: .fast) }
             // The turn ended and folded what was read: nothing more to repeat.
             if !pill.waitForExistence(timeout: 20), !app.buttons["Interrupt"].firstMatch.exists { break }
-            pill.tap()
+            // The turn can end, and fold, between the wait and the tap: tapped by its place then.
+            let at = pill.exists ? pill.frame : .zero
+            guard !at.isEmpty else { break }
+            app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: at.midX, dy: at.midY)).tap()
             XCTAssertTrue(pill.waitForNonExistence(timeout: 20), "the arrow stayed, cycle \(cycle)")
             sleep(1)
         }

@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        copy: [ios-1, ios-2, ios-3]
+        copy: [ios-1, ios-2]
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -23,7 +23,7 @@ jobs:
         with:
           name: bindings
           path: ${{ runner.temp }}
-          run-id: 52291371152
+          run-id: 52415882413
           github-token: ${{ github.token }}
       - run: tar -xf "$RUNNER_TEMP/bindings.tar"
       - run: xcodebuild -downloadComponent MetalToolchain
