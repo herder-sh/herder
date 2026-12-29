@@ -319,6 +319,20 @@ extension DictationTests {
             #expect(test.prompts == [AgentVoice.spokenOutside("Merge it.")])
         }
 
+        /// herder can be ended without being told while the words are on their way: they are in the
+        /// chat's draft until they have arrived.
+        @Test func wordsOnTheirWayAreInTheDraft() async throws {
+            let test = Control("Merge it.", fleet: try AgentSample.fleet())
+            test.stalled = [1]
+            try await test.control.press()
+            try await test.control.press()
+            #expect(await eventually(within: 20) { test.control.voice.pending && test.control.voice.state == .idle })
+            #expect(test.kept == "Merge it.")
+            test.stalled = []
+            #expect(await test.ends() == AgentControl.arrived(name: "Juniper"))
+            #expect(test.kept == nil)
+        }
+
         /// Pressed too late to take it back, it records nothing: the end of an empty recording would
         /// say that nothing was sent.
         @Test func aLatePressDoesNotHideTheMessage() async throws {
@@ -342,12 +356,12 @@ extension DictationTests {
             let test = Control("Merge it.", fleet: try AgentSample.fleet())
             test.stalled = [1, 2]
             if !arrives { test.refusal = HerderError.Local(detail: "gone") }
-            for _ in 1...2 {
+            for message in 1...2 {
                 try await test.control.press()
                 try await test.control.press()
                 #expect(await eventually(within: 20) { test.control.voice.pending && test.control.voice.state == .idle })
                 try await Task.sleep(for: .milliseconds(100))
-                if test.stalled == [1, 2], test.phone.ended == nil, test.kept == nil { test.phone.over?() }
+                if message == 1 { test.phone.over?() }
             }
             #expect(test.phone.ended == nil)
             test.stalled = [2]
