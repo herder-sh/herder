@@ -149,14 +149,24 @@ final class TranscriptScrollTests {
     /// The composer growing a line, or the queue over it, takes that much off the transcript's
     /// view. AppKit took it back to where it was, short of the end by as much, while SwiftUI
     /// had it at the end.
-    @Test(arguments: ["long", "sent", "coordinator"])
+    /// The person's agent's chat over a page is the session view too, narrow and without a header.
+    @Test(arguments: ["long", "sent", "coordinator", "agent's chat"])
     func theViewStaysAtTheEndAsTheComposerGrows(_ shape: String) async throws {
         if shape == "coordinator" { loadCoordinator() } else { load() }
+        let size = shape == "agent's chat" ? AgentPanel.size : CGSize(width: 900, height: 700)
+        if shape == "agent's chat" {
+            window.setContentSize(size)
+            show(inAgentPanel: true)
+        }
         let scroll = try await open()
+        if shape == "agent's chat" {
+            #expect(scroll.atEnd, "opened: \(scroll.position)\n\(transcriptLog())")
+            await reply(turn: "n1", words: 200)
+            #expect(scroll.atEnd, "a reply came: \(scroll.position)\n\(transcriptLog())")
+        }
         if shape == "sent" { for i in 0..<4 { await reply(turn: "s\(i)", words: 5 + i * 9) } }
         for line in Array(1...6) + [12, 0, 1] {
-            window.setContentSize(NSSize(width: 900, height: 700 - 16 * line))
-            await Self.wait { scroll.contentView.bounds.height < 700 }
+            window.setContentSize(NSSize(width: size.width, height: size.height - 16 * CGFloat(line)))
             await Self.settle(scroll)
             await Self.spin(0.3)
             #expect(drawn(scroll) && scroll.atEnd, "line \(line): \(scroll.position)\n\(transcriptLog())")
@@ -702,9 +712,10 @@ final class TranscriptScrollTests {
         fleet.applyForTesting(SessionUpdate(events: longSession(&script), streaming: []), to: script.key)
     }
 
-    private func show() {
+    private func show(inAgentPanel: Bool = false) {
         guard window.contentView?.subviews.isEmpty != false else { return }
         window.contentView = NSHostingView(rootView: NavigationStack { SessionView(fleet: fleet, key: script.key) }
+            .environment(\.inAgentPanel, inAgentPanel)
             .environment(\.observeTranscriptScroll) { [weak transcriptScroll] gesture, isAwayFromEnd in
                 transcriptScroll?.gesture = gesture
                 transcriptScroll?.isAwayFromEnd = isAwayFromEnd
