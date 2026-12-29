@@ -9042,13 +9042,10 @@ fn tasks_say_when_there_is_no_hub_or_it_is_offline() {
 
 /// The tasks' window on a project with a long name, its list showing.
 pub(crate) fn long_project_window() -> MainWindow {
-    let (window, _, _) = tasks_window();
-    until("the tasks", || {
-        settle(Duration::from_millis(10));
-        has(&window.tasks_texts(), "Fix the login redirect")
-    });
-    let mut fleet = jobs_fleet();
-    let project = herder_protocol::ProjectId::new(crate::jobs::fixtures::PROJECT);
+    let (window, _, _) = board_window();
+    board_shows(&window, "Saved trips sync across devices");
+    let mut fleet = board_fleet(herder_protocol::Role::Owner);
+    let project = herder_protocol::ProjectId::new(crate::task_board::fixtures::TRIP);
     for machine in &mut fleet {
         for known in &mut machine.projects {
             if known.project_id == project {
