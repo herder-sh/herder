@@ -214,31 +214,47 @@ impl HubRoute {
             .hub_address
             .parse()
             .with_context(|| format!("{} is not an IP address and port", enrollment.hub_address))?;
+        let tunnel = self.tunnel(&saved.private_key, enrollment).await?;
+        let stream = tunnel
+            .connect(remote)
+            .await
+            .context("connecting through the hub's WireGuard")?;
+        Ok(Some((stream, remote)))
+    }
+
+    /// The tunnel of `enrollment`, opened unless it is up.
+    async fn tunnel(
+        &self,
+        private_key: &str,
+        enrollment: WireGuardEnrollment,
+    ) -> Result<Arc<Tunnel>> {
         let held = self
             .lock()
             .up
             .as_ref()
             .filter(|up| up.opened_with == enrollment)
             .map(|up| Arc::clone(&up.tunnel));
-        let tunnel = match held {
-            Some(tunnel) => tunnel,
-            None => {
-                let config = tunnel_config(&saved.private_key, &enrollment)?;
-                let tunnel = Arc::new(Tunnel::open(config).await.with_context(|| {
-                    format!("opening the hub's WireGuard at {}", enrollment.endpoint)
-                })?);
-                self.lock().up = Some(Up {
-                    tunnel: Arc::clone(&tunnel),
-                    opened_with: enrollment,
-                });
-                tunnel
-            }
-        };
-        let stream = tunnel
-            .connect(remote)
-            .await
-            .context("connecting through the hub's WireGuard")?;
-        Ok(Some((stream, remote)))
+        if let Some(tunnel) = held {
+            return Ok(tunnel);
+        }
+        let config = tunnel_config(private_key, &enrollment)?;
+        let tunnel =
+            Arc::new(Tunnel::open(config).await.with_context(|| {
+                format!("opening the hub's WireGuard at {}", enrollment.endpoint)
+            })?);
+        let mut state = self.lock();
+        // Another connection may have opened it meanwhile: the first one stays, as replacing it
+        // would close it under that connection.
+        if let Some(up) = &state.up
+            && up.opened_with == enrollment
+        {
+            return Ok(Arc::clone(&up.tunnel));
+        }
+        state.up = Some(Up {
+            tunnel: Arc::clone(&tunnel),
+            opened_with: enrollment,
+        });
+        Ok(tunnel)
     }
 
     /// The hub's address answered: closes the tunnel unless a connection still runs in it.
@@ -363,6 +379,22 @@ mod tests {
                 .is_none()
         );
         assert!(!route.is_up());
+    }
+
+    /// Two connections at once, as the host's link and the web app's when the hub's address
+    /// fails, share one tunnel: a second would close the first under its connection.
+    #[tokio::test]
+    async fn connections_at_once_share_one_tunnel() {
+        let dir = tempfile::tempdir().unwrap();
+        let route = HubRoute::new(dir.path().to_owned(), None);
+        let key = Key::generate().unwrap().to_base64();
+        // A name to look up, so both are opening theirs before either has it.
+        let enrollment = enrollment("localhost:9");
+        let (one, other) = tokio::join!(
+            route.tunnel(&key, enrollment.clone()),
+            route.tunnel(&key, enrollment)
+        );
+        assert!(Arc::ptr_eq(&one.unwrap(), &other.unwrap()));
     }
 
     /// After the hub's address failed, connections go through the tunnel first until it

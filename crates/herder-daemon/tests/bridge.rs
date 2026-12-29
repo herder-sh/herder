@@ -11,6 +11,7 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -225,16 +226,23 @@ impl Page {
     }
 }
 
-/// A port nothing listens on now, for the bridge to take.
-async fn free_port() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    listener.local_addr().unwrap().port()
-}
-
-/// A UDP port nothing listens on now, for the hub's WireGuard.
-async fn free_udp_port() -> u16 {
-    let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    socket.local_addr().unwrap().port()
+/// A port on localhost nothing listens on now, TCP or UDP, for a listener that opens later. It
+/// is below those a system gives to outgoing connections and to port 0 (from 32768 on Linux,
+/// 49152 on macOS), where another process could take it before that listener opens.
+fn free_port() -> u16 {
+    static TAKEN: AtomicU64 = AtomicU64::new(0);
+    // Each test may run in a process of its own: they start apart.
+    let first = u64::from(std::process::id()) * 16;
+    (0..10_000)
+        .map(|_| {
+            let next = first + TAKEN.fetch_add(1, Ordering::Relaxed);
+            u16::try_from(20_000 + next % 10_000).unwrap()
+        })
+        .find(|port| {
+            std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok()
+                && std::net::UdpSocket::bind(("0.0.0.0", *port)).is_ok()
+        })
+        .expect("a free port")
 }
 
 async fn machine_when(client: &Client, ready: impl Fn(&Machine) -> bool) -> Machine {
@@ -296,7 +304,7 @@ impl Fleet {
     async fn start(wireguard: bool, through_door: bool) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let hub = Daemon::start(&tmp.path().join("hub"), None).await;
-        let bridge = free_port().await;
+        let bridge = free_port();
         let host = Daemon::start(&tmp.path().join("host"), Some(bridge)).await;
         let owner = Client::open(
             tmp.path().join("owner").to_str().unwrap().to_owned(),
@@ -316,7 +324,7 @@ impl Fleet {
         machine_when(&owner, |m| m.host_id == hub_id && m.role.is_some()).await;
         machine_when(&owner, |m| m.host_id == host_id && m.role.is_some()).await;
         if wireguard {
-            let port = free_udp_port().await;
+            let port = free_port();
             let set = CommandBody::SetRemoteAccess {
                 settings: Box::new(RemoteAccessSettings {
                     wireguard: Some(WireGuardSettings {
