@@ -349,7 +349,8 @@ const FOLDER: OFlag = OFlag::O_DIRECTORY
 /// in `left`. Each entry is reached from the open folder it is in, so a folder that something
 /// swaps for a link meanwhile leads nowhere else.
 fn delete_in(mut dir: Dir, path: &Path, left: &mut Option<(PathBuf, std::io::Error)>) {
-    let entries: Vec<_> = dir.iter().flatten().collect();
+    // Up to an error, which would come again and again; what is left keeps the folder.
+    let entries: Vec<_> = dir.iter().map_while(Result::ok).collect();
     for entry in entries {
         let name = entry.file_name();
         if matches!(name.to_bytes(), b"." | b"..") {
