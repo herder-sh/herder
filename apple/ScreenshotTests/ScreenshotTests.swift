@@ -545,11 +545,11 @@ final class ScreenshotTests: XCTestCase {
         return false
     }
 
-    /// Integrations: one row per integration, opened from its own sidebar row or tab, then
-    /// Slack's page with the demo's bots, `trash-can`'s page, then Add Bot's steps from Slack's
+    /// Integrations: one row per integration, opened from its own sidebar row, on the iPhone
+    /// from Hub, then Slack's page with the demo's bots, `trash-can`'s page, then Add Bot's steps from Slack's
     /// Add. The demo's bots wait for a hub, so none reaches Slack.
     private func integrations() {
-        guard section("Integrations") else { return }
+        guard openIntegrations() else { return }
         let slack = app.descendants(matching: .any)["integration-slack"].firstMatch
         guard wait(slack, "Slack in Integrations") else { return }
         settle()
@@ -598,6 +598,21 @@ final class ScreenshotTests: XCTestCase {
         settle()
         shoot(platform("add-bot"))
         dismiss()
+    }
+
+    private func openIntegrations() -> Bool {
+        #if os(iOS)
+        if !pad {
+            guard hubSection("Overview") else { return false }
+            let link = app.descendants(matching: .any)["integrations-link"].firstMatch
+            guard wait(link, "Integrations link") else { return false }
+            uncover(link)
+            reveal(link)
+            press(link)
+            return true
+        }
+        #endif
+        return section("Integrations")
     }
 
     /// The Skills page: the library, a switch per machine, one skill off on `studio`.
