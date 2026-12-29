@@ -84,7 +84,7 @@ final class TranscriptScrollUITests: XCTestCase {
         XCTAssertTrue(rounds.firstMatch.waitForExistence(timeout: 10))
 
         composer.tap()
-        composer.typeText("Stream rounds.")
+        composer.typeText("Stream more rounds.")
         // Dismiss the keyboard while the transcript is idle. Once rounds arrive every 200 ms,
         // XCTest can time out taking an accessibility snapshot to check whether it went away.
         for _ in 0..<3 where app.keyboards.firstMatch.exists {
@@ -94,7 +94,7 @@ final class TranscriptScrollUITests: XCTestCase {
         }
         XCTAssertFalse(app.keyboards.firstMatch.exists, "the keyboard did not go")
 
-        // A turn of 900 rounds, 200 ms apart, three minutes: at the end, following each as it comes.
+        // A turn of 1,800 rounds, 200 ms apart, six minutes: at the end, following each as it comes.
         app.buttons["Send"].tap()
         for _ in 0..<2 {
             sleep(1)
@@ -103,7 +103,7 @@ final class TranscriptScrollUITests: XCTestCase {
             XCTAssertFalse(pill.exists, "the transcript left its end as rounds came")
         }
 
-        // A little up, where the end took the owner back, then to the top: the rounds that
+        // A little up, where the end took the owner back, then further: the rounds that
         // come leave the reader where they were.
         let scrolls: [(String, () -> Void)] = [
             ("a little up", {
@@ -118,11 +118,14 @@ final class TranscriptScrollUITests: XCTestCase {
                     _ = pill.waitForExistence(timeout: 5)
                 }
             }),
-            ("at the top", { for _ in 0..<6 { transcript.swipeDown(velocity: .fast) } }),
+            // Two flings: six took a loaded simulator over a minute. A turn that ends before the
+            // arrow is tapped folds its rounds from under the reader, who is then at the end,
+            // without an arrow.
+            ("further up", { for _ in 0..<2 { transcript.swipeDown(velocity: .fast) } }),
         ]
         for (shape, scroll) in scrolls {
             scroll()
-            // Where the reader's own scroll comes to rest: a fling to the top was still settling
+            // Where the reader's own scroll comes to rest: a fling was still settling
             // a second after it, 21 points from where it came to rest.
             guard let (text, frame) = Self.settledTextInView(transcript) else {
                 XCTFail("\(shape): nothing to read after scrolling up")
