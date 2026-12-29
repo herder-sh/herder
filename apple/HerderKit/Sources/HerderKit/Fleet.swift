@@ -146,6 +146,9 @@ public final class Fleet {
     /// What the lists show now. Each list is replaced only when it differs, so a view that shows
     /// one redraws when that list changes, not on every token a session streams.
     let lists = ShownLists()
+    /// Each machine's CPU and memory over the last ten minutes, from the samples its hub sent
+    /// while this app ran. The hub keeps only the latest, so the lines start when the app does.
+    var workloadHistory: [HostId: WorkloadHistory] = [:]
     /// The machines' latest usage summaries, per period; see `refreshUsage`.
     var usageCache = UsageCache()
     /// Where each machine last said it backs up, so its page shows that at once; see
@@ -182,6 +185,7 @@ public final class Fleet {
         current = machines
         done = DoneSessions(file: doneFile)
         copies = Lists.copies(machines)
+        workloadHistory = WorkloadHistory.recording(machines, into: [:])
         refreshLists()
     }
 
@@ -218,6 +222,8 @@ public final class Fleet {
         if copies != self.copies { self.copies = copies }
         // `liveMachines` reads both.
         if ownChanged { ownChanges += 1 } else { headChanges += 1 }
+        let history = WorkloadHistory.recording(machines, into: workloadHistory)
+        if history != workloadHistory { workloadHistory = history }
         listsChanged()
     }
 

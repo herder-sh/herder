@@ -85,6 +85,7 @@ box. `Urgency.tone` maps a state.
 | `Theme.body` | 13 | body | Body text, values |
 | `Theme.meta` | 11 | footnote | Times, counts, hints, a row's second line |
 | `Theme.caption` | 11 | caption | Badges, column titles |
+| `Theme.figure` | 10 | caption 2 | The figure under a sparkline ("CPU 34%"), the word under a count |
 | `Theme.mono`, `monoSmall` | footnote / caption mono | same | Ids, versions, paths, code only |
 
 Numbers that line up use `monospacedDigit()`. Sentence case everywhere: titles, buttons, section headers. Never all caps.
@@ -161,9 +162,11 @@ tertiary text beside its title.
 width:, alignment:, truncation:, value:, cell:)`. `DataRow(title:subtitle:titleTruncation:
 open:leading:accessories:menu:)` for short lists of objects, in a `SettingsGroup` with
 `RowDivider`s. That full init takes every part at once (a leading mark, accessories and a ⋯
-menu); shorter inits leave out what a row doesn't use. `.detailLine(Text)` adds a line under
-the subtitle for a fact the row keeps current (a machine's workload); only a warning's glyph
-and words in it take a colour.
+menu); shorter inits leave out what a row doesn't use. `.subtitleWarning(String?)` puts why
+the object needs a look now ("High load") before the subtitle, as plain words in `attention`;
+never a glyph or a pill. `.figures()` keeps accessories that are figures (a machine's
+sparklines and agents) at the trailing edge, centred on a slightly taller row, in the touch
+layout too; give each figure a fixed width so a list's figures line up in columns.
 - Truncation: one line per cell; names cut at the end, ids, emails and paths in the middle;
   commands at the end (their start says what runs); numbers trailing with
   `monospacedDigit()`. Too narrow, the table scrolls sideways.
@@ -177,6 +180,16 @@ and words in it take a colour.
   Don't repeat in the subtitle what an accessory says ("Hub login" beside a hub `ScopeTag`).
 - Hover lights only rows that act (open or menu), in `Theme.hover`. Row actions go in the
   trailing menu; the row itself opens the object.
+
+### Sparkline (`Sparkline.swift`)
+`Sparkline(points:span:gap:tint:)`: a share over the last minutes as a bare line, as Activity
+Monitor draws CPU history. A 1.25 pt stroke with round caps and joins; no fill, gradient, axes,
+dots, box or background. Always a fixed 0–100 scale, so noise never reads as a spike; the
+newest point at the trailing edge, `span` seconds across, and a gap longer than `gap` breaks
+the line. `tint` is `Theme.secondary`, or `Theme.attention` while the share is a warning.
+- Do: the figure it draws, in text, beside or under it (`Theme.figure` with
+  `monospacedDigit()`); a line only once there are two points.
+- Don't: a gauge, ring or bar meter for the same figure; colour for a calm value.
 
 ### DisclosureRow (`DisclosureRow.swift`)
 `DisclosureRow(title:value:isExpanded:leading:content:)` (or without `leading`): a group's row

@@ -294,8 +294,11 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
     @ViewBuilder var menu: Items
     /// The tone of a dot before the subtitle, for a state it states (`subtitleDot(_:)`).
     private var subtitleTone: Tone?
-    /// A second line under the subtitle, for a fact the row keeps current (`detailLine(_:)`).
-    private var detail: Text?
+    /// Words before the subtitle in the warning colour, for why the object needs a look now
+    /// (`subtitleWarning(_:)`).
+    private var warning: String?
+    /// Whether the accessories are figures that take the row's height (`figures()`).
+    private var hasFigures = false
     @State private var hovered = false
     @Environment(\.touchLayout) private var touch
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -325,19 +328,22 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
         }
         .padding(.horizontal, Theme.cellPadding)
         .padding(.vertical, Space.p8)
-        .frame(minHeight: twoLines ? Theme.tallRowHeight : Theme.rowHeight)
+        .frame(minHeight: hasFigures ? max(Theme.tallRowHeight, Self.figuresHeight)
+            : twoLines ? Theme.tallRowHeight : Theme.rowHeight)
         .background(hovered && (open != nil || Items.self != EmptyView.self) ? Theme.hover : .clear)
         .onHover { hovered = $0 }
         .animation(Motion.quick, value: hovered)
     }
 
     private var hasAccessories: Bool { Accessories.self != EmptyView.self }
-    private var twoLines: Bool { !subtitle.isEmpty || detail != nil || (touch && hasAccessories) }
+    /// A row with figures is at least this tall: a small line with its figure under it.
+    private static var figuresHeight: CGFloat { 56 }
+    private var twoLines: Bool { !subtitle.isEmpty || (touch && hasAccessories) }
 
     private var main: some View {
         HStack(spacing: Space.p12) {
             leading
-            if touch {
+            if touch && !hasFigures {
                 // One anatomy for every row of a list: the title, then the subtitle with the
                 // accessories at its line's end; the subtitle wraps in its column rather than
                 // move them.
@@ -347,7 +353,6 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
                         // Their own line at the largest sizes: beside the subtitle, a usage
                         // meter and "70% weekly left" ran off an iPhone mini's screen.
                         if !subtitle.isEmpty { subtitleText }
-                        detailText
                         if hasAccessories {
                             HStack(spacing: Space.p6) { accessories }
                                 .fixedSize(horizontal: false, vertical: true)
@@ -358,7 +363,6 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
                             Spacer(minLength: Space.p8)
                             HStack(spacing: Space.p6) { accessories }.fixedSize()
                         }
-                        detailText
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -366,7 +370,6 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
                 VStack(alignment: .leading, spacing: Space.p2) {
                     titleText
                     if !subtitle.isEmpty { subtitleText }
-                    detailText
                 }
                 .layoutPriority(1)
                 Spacer(minLength: Space.p8)
@@ -393,26 +396,34 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] + 1.5 }
                     .accessibilityHidden(true)
             }
-            Text(subtitle).font(Theme.meta).foregroundStyle(Theme.secondary)
+            subtitleWords.font(Theme.meta)
                 .lineLimit(touch ? 2 : 1)
                 .fixedSize(horizontal: false, vertical: touch)
         }
     }
 
-    @ViewBuilder private var detailText: some View {
-        if let detail {
-            detail.font(Theme.meta).foregroundStyle(Theme.secondary)
-                .lineLimit(touch ? 2 : 1)
-                .fixedSize(horizontal: false, vertical: touch)
-        }
+    /// The subtitle, after the warning's words in their colour.
+    private var subtitleWords: Text {
+        let rest = Text(subtitle).foregroundStyle(Theme.secondary)
+        guard let warning else { return rest }
+        let lead = Text(warning).foregroundStyle(Theme.attention)
+        return subtitle.isEmpty ? lead : Text("\(lead)\(Text(" · ").foregroundStyle(Theme.secondary))\(rest)")
     }
 
-    /// The row with `text` on a line of its own under the subtitle, in the subtitle's type: a
-    /// fact the row keeps current, such as a machine's workload. Parts of `text` may carry
-    /// their own colour, as a warning's glyph and words do; none for `nil`.
-    func detailLine(_ text: Text?) -> Self {
+    /// The row with `words` before its subtitle in the warning colour, as plain text, then " · ":
+    /// why the object needs a look now ("High load · Local network"). None for `nil`.
+    func subtitleWarning(_ words: String?) -> Self {
         var row = self
-        row.detail = text
+        row.warning = words
+        return row
+    }
+
+    /// The row with figures for accessories (a machine's sparklines and counts): they keep the
+    /// trailing edge, centred on the row, in the touch layout too, and the row is a little
+    /// taller for them. Give each figure a fixed width, so a list's figures line up in columns.
+    func figures() -> Self {
+        var row = self
+        row.hasFigures = true
         return row
     }
 

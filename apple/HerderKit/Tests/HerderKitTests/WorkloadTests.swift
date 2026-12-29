@@ -27,19 +27,6 @@ struct WorkloadTextTests {
         #expect(MachineWorkload.warnings([.unknown, .disk, .unknown]) == "Overloaded · Disk almost full")
     }
 
-    @Test func theRowLineHasCpuMemoryAndAgents() {
-        #expect(MachineWorkload.line(workloadStats(cpu: 34.4), agents: 3) == "CPU 34% · 12.1 / 32 GB · 3 agents")
-        #expect(MachineWorkload.line(workloadStats(), agents: 1) == "CPU 34% · 12.1 / 32 GB · 1 agent")
-        #expect(MachineWorkload.line(workloadStats(cpu: 0), agents: 0) == "CPU 0% · 12.1 / 32 GB")
-    }
-
-    /// A machine whose daemon or hub predates stats shows no figures, never zeros, but still
-    /// its agents.
-    @Test func withoutStatsOnlyTheAgentsShow() {
-        #expect(MachineWorkload.line(nil, agents: 2) == "2 agents")
-        #expect(MachineWorkload.line(nil, agents: 0) == nil)
-    }
-
     @Test func figuresAreWrittenPlainly() {
         let busy = workloadStats(cores: 24, cpu: 97.6, load: (50.3, 48.1, 41.7), memory: (61.26, 64),
                                  swap: (14.2, 16), disk: (9, 1843))
@@ -118,7 +105,6 @@ struct WorkloadTextTests {
         ]
         let workload = try #require(MachineWorkload.of("box", among: machines))
         #expect(workload.online && workload.stats == nil && workload.current == nil)
-        #expect(MachineWorkload.line(workload.current, agents: 0) == nil)
     }
 
     /// Of two listings that both hear from it, the newer sample wins.
@@ -147,6 +133,63 @@ struct WorkloadTextTests {
         #expect(mbp.workload?.stats == nil && mbp.workload?.online == false)
         #expect(can.agents == (lists.working["h-can"]?.count ?? 0))
         #expect(mbp.agents == 3)
+    }
+}
+
+struct WorkloadHistoryTests {
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func sample(_ seconds: TimeInterval, cpu: Double = 30) -> HostStats {
+        workloadStats(cpu: cpu, sampledAt: start.addingTimeInterval(seconds))
+    }
+
+    @Test func aSampleIsKeptOnceAndOnlyWhenNewer() {
+        var history = WorkloadHistory()
+        #expect(history.append(sample(0, cpu: 10)))
+        #expect(!history.drawable)
+        // The hub resends the hosts with the same sample: it is kept once.
+        #expect(!history.append(sample(0, cpu: 10)))
+        #expect(history.append(sample(15, cpu: 20)))
+        // A listing from another hub with an older sample adds nothing.
+        #expect(!history.append(sample(5, cpu: 99)))
+        #expect(history.samples.map(\.cpu) == [10, 20])
+        #expect(history.drawable)
+        #expect(history.samples.map(\.at) == [start, start.addingTimeInterval(15)])
+        #expect(history.memory.allSatisfy { $0.value.rounded() == 38 })
+    }
+
+    @Test func itKeepsTheLastTenMinutesOldestFirst() {
+        var history = WorkloadHistory()
+        for index in 0..<60 { history.append(sample(Double(index) * 15, cpu: Double(index))) }
+        #expect(history.samples.count == WorkloadHistory.capacity)
+        #expect(history.samples.first?.cpu == 20 && history.samples.last?.cpu == 59)
+        #expect(history.samples.map(\.at) == history.samples.map(\.at).sorted())
+        // After a long gap only what is within ten minutes of the newest stays.
+        history.append(sample(59 * 15 + 500, cpu: 1))
+        let newest = history.samples.last?.at ?? start
+        #expect(history.samples.allSatisfy { newest.timeIntervalSince($0.at) < WorkloadHistory.span })
+        #expect(history.samples.count < WorkloadHistory.capacity && history.samples.last?.cpu == 1)
+    }
+
+    /// Only a machine a hub hears from now gets its samples recorded, as the row shows.
+    @MainActor @Test func theHubsSamplesAreRecordedPerMachine() {
+        func hub(_ hosts: [FleetHost]) -> [Machine] { [machine("h-hub", name: "hub", sessions: [], hosts: hosts)] }
+        var histories = WorkloadHistory.recording(hub([
+            FleetHost(hostId: "box", hostName: "box", online: true, lastSeen: "", stats: sample(0)),
+            FleetHost(hostId: "air", hostName: "air", online: false, lastSeen: "", stats: sample(0)),
+            FleetHost(hostId: "old", hostName: "old", online: true, lastSeen: ""),
+        ]), into: [:])
+        histories = WorkloadHistory.recording(hub([
+            FleetHost(hostId: "box", hostName: "box", online: true, lastSeen: "", stats: sample(15)),
+        ]), into: histories)
+        #expect(histories["box"]?.samples.count == 2)
+        #expect(histories["air"] == nil && histories["old"] == nil)
+    }
+
+    @Test func anOfflineRowSaysHowLongAgo() {
+        let now = Date.now
+        #expect(MachineWorkload.ago(now.addingTimeInterval(-12 * 60), now: now) == "12m ago")
+        #expect(MachineWorkload.ago(now.addingTimeInterval(-10), now: now) == "just now")
     }
 }
 
