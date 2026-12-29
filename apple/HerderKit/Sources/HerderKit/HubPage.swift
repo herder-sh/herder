@@ -102,8 +102,9 @@ struct HubPage: View {
                 }
             }
             #if os(iOS)
-            // The control sends straight to the agent's machine, with the hub out of reach too.
-            if tab == .overview, let machine, machine.personId != nil, machine.connection != .connected {
+            // The control sends straight to the agent's machine, with the hub out of reach too. Who
+            // the person is there is not known until the hub has connected once.
+            if tab == .overview, let machine, machine.connection != .connected {
                 SettingsList(title: "Personal agent") { AgentControlSends() }
             }
             #endif
