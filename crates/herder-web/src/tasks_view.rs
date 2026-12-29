@@ -23,9 +23,7 @@ use crate::fleet::{self, Place};
 use crate::hub;
 use crate::hub_page_view::ask;
 use crate::session_view::Opened;
-use crate::tasks::{
-    self, Action, Card, CardKey, Column, DONE_SHOWN, Filter, Glyph, LaneBy, PrState, Step,
-};
+use crate::tasks::{self, Action, Card, CardKey, Column, Filter, Glyph, LaneBy, PrState, Step};
 
 /// How often the board asks its hub again while it shows, and the sidebar's count otherwise.
 const POLL: Duration = Duration::from_secs(15);
@@ -450,7 +448,6 @@ pub fn TasksPage(tasks: TasksData, open_session: Callback<Opened>) -> impl IntoV
     });
     let selected = RwSignal::new(None::<CardKey>);
     let sheet = RwSignal::new(None::<AreasSheet>);
-    let more_done = RwSignal::new(false);
     let all_done = RwSignal::new(false);
     let notice = RwSignal::new(None::<String>);
     let narrow = RwSignal::new(narrow_now());
@@ -703,14 +700,37 @@ pub fn TasksPage(tasks: TasksData, open_session: Callback<Opened>) -> impl IntoV
         })
     };
 
+    // The open task's card, which changes only when that task does, so the panel is not
+    // drawn again for a change to another one.
+    let open_card = Memo::new(move |_| {
+        let key = selected.get()?;
+        cards.with(|cards| cards.iter().find(|c| c.key == key).cloned())
+    });
+    // What the person is writing on the open task, kept while its panel is drawn again and
+    // cleared when another task opens.
+    let draft = Draft {
+        reply: RwSignal::new(String::new()),
+        send_back: RwSignal::new(false),
+        sending: RwSignal::new(false),
+        failed: RwSignal::new(None),
+    };
+    Effect::new(move |was: Option<Option<CardKey>>| {
+        let now = selected.get();
+        if was.is_some_and(|was| was != now) {
+            draft.reply.set(String::new());
+            draft.send_back.set(false);
+            draft.failed.set(None);
+        }
+        now
+    });
     let panel_tasks = tasks.clone();
     let panel = move || {
-        let key = selected.get()?;
-        let card = cards.with(|cards| cards.iter().find(|c| c.key == key).cloned())?;
+        let card = open_card.get()?;
         Some(view! {
             <TaskPanel
                 tasks=panel_tasks.clone()
                 card=card
+                draft=draft
                 phone=narrow.get()
                 close=Callback::new(move |()| selected.set(None))
                 act=act
@@ -752,6 +772,7 @@ pub fn TasksPage(tasks: TasksData, open_session: Callback<Opened>) -> impl IntoV
                     area=area
                     stage=stage
                     needs_list=needs_list
+                    all_done=all_done
                     act=act
                 />
             }
@@ -769,7 +790,6 @@ pub fn TasksPage(tasks: TasksData, open_session: Callback<Opened>) -> impl IntoV
                 by=by
                 project_areas=lane_areas
                 selected=selected
-                more_done=more_done
                 all_done=all_done
                 act=act
             />
@@ -1070,6 +1090,31 @@ fn column_head(column: Column, count: usize) -> AnyView {
     .into_any()
 }
 
+/// Done shows today's tasks; "Show N more · All done" shows the N done before today too,
+/// and "Only today" hides them again. None when there are none to show.
+fn done_link(cards: &[Card], all_done: RwSignal<bool>) -> Option<AnyView> {
+    let all = all_done.get_untracked();
+    let earlier = cards
+        .iter()
+        .filter(|card| card.column == Column::Done && !card.today)
+        .count();
+    (all || earlier > 0).then(|| {
+        let words = if all {
+            "Only today".to_owned()
+        } else {
+            format!("Show {earlier} more · All done")
+        };
+        view! {
+            <div class="done-more">
+                <button class="link-button" data-action="all-done" on:click=move |_| all_done.update(|a| *a = !*a)>
+                    {words}
+                </button>
+            </div>
+        }
+        .into_any()
+    })
+}
+
 /// The board on a wide window: the five columns, with or without lanes.
 #[component]
 fn DesktopBoard(
@@ -1078,7 +1123,6 @@ fn DesktopBoard(
     by: LaneBy,
     project_areas: Memo<Vec<ProjectArea>>,
     selected: RwSignal<Option<CardKey>>,
-    more_done: RwSignal<bool>,
     all_done: RwSignal<bool>,
     act: Callback<(Card, CardAct)>,
 ) -> impl IntoView {
@@ -1147,48 +1191,35 @@ fn DesktopBoard(
                     }
                 })
                 .collect_view();
+            let foot = done_link(&cards, all_done).map(|link| {
+                view! {
+                    <div class="lane-heads lane-foot">
+                        <div></div><div></div><div></div><div></div>{link}
+                    </div>
+                }
+            });
             return view! {
                 <div class="board lanes">
                     <div class="lane-heads">{heads}</div>
                     {rows}
+                    {foot}
                 </div>
             }
             .into_any();
         }
         let columns = tasks::columns(&on);
-        let all_done_count = cards.iter().filter(|c| c.column == Column::Done).count();
         let sections = columns
             .into_iter()
             .zip(Column::ALL)
-            .map(|(cards, column)| {
-                let count = cards.len();
-                let limit = if column == Column::Done && !more_done.get() && !all {
-                    DONE_SHOWN
-                } else {
-                    usize::MAX
-                };
-                let hidden = count.saturating_sub(limit);
-                let list = cards
+            .map(|(cards_in, column)| {
+                let count = cards_in.len();
+                let list = cards_in
                     .into_iter()
-                    .take(limit)
                     .map(|card| card_view(card, None))
                     .collect_view();
-                let more = (column == Column::Done && (hidden > 0 || all_done_count > count || all))
-                    .then(|| {
-                        view! {
-                            <div class="done-more">
-                                {(hidden > 0).then(|| view! {
-                                    <button class="link-button" data-action="more-done" on:click=move |_| more_done.set(true)>
-                                        {format!("Show {hidden} more")}
-                                    </button>
-                                    <span class="tertiary">" · "</span>
-                                })}
-                                <button class="link-button" data-action="all-done" on:click=move |_| all_done.update(|a| *a = !*a)>
-                                    {if all { "Today only" } else { "All done" }}
-                                </button>
-                            </div>
-                        }
-                    });
+                let more = (column == Column::Done)
+                    .then(|| done_link(&cards, all_done))
+                    .flatten();
                 view! {
                     <section class="column" data-col=column.class() aria-label=column.title()>
                         {column_head(column, count)}
@@ -1407,6 +1438,7 @@ fn PhoneBoard(
     area: RwSignal<Option<AreaId>>,
     stage: RwSignal<Column>,
     needs_list: RwSignal<bool>,
+    all_done: RwSignal<bool>,
     act: Callback<(Card, CardAct)>,
 ) -> impl IntoView {
     let no_selection = Signal::stored(false);
@@ -1415,10 +1447,11 @@ fn PhoneBoard(
     };
     move || {
         let cards = shown.get();
+        let all = all_done.get();
         let columns = tasks::columns(
             &cards
                 .iter()
-                .filter(|c| tasks::on_board(c, false))
+                .filter(|c| tasks::on_board(c, all))
                 .cloned()
                 .collect::<Vec<_>>(),
         );
@@ -1461,6 +1494,9 @@ fn PhoneBoard(
             .cloned()
             .map(card_view)
             .collect_view();
+        let more = (at == Column::Done)
+            .then(|| done_link(&cards, all_done))
+            .flatten();
         let empty = columns[at.index()]
             .is_empty()
             .then(|| view! { <p class="tasks-line">{format!("Nothing in {}.", at.short())}</p> });
@@ -1473,11 +1509,20 @@ fn PhoneBoard(
                     {icon("right", "tertiary")}
                 </button>
                 <div class="segmented stages" role="radiogroup" aria-label="Stage">{segments}</div>
-                <div class="cards">{list}{empty}</div>
+                <div class="cards">{list}{empty}{more}</div>
             </div>
         }
         .into_any()
     }
+}
+
+/// What the person is writing on an open task: an answer, or why it goes back.
+#[derive(Clone, Copy)]
+struct Draft {
+    reply: RwSignal<String>,
+    send_back: RwSignal<bool>,
+    sending: RwSignal<bool>,
+    failed: RwSignal<Option<String>>,
 }
 
 /// A task opened: beside the board on a wide window, a page of its own on a phone.
@@ -1486,6 +1531,7 @@ fn PhoneBoard(
 fn TaskPanel(
     tasks: TasksData,
     card: Card,
+    draft: Draft,
     phone: bool,
     close: Callback<()>,
     act: Callback<(Card, CardAct)>,
@@ -1516,10 +1562,12 @@ fn TaskPanel(
             let _ = panel.focus();
         }
     });
-    let send_back = RwSignal::new(false);
-    let reply = RwSignal::new(String::new());
-    let sending = RwSignal::new(false);
-    let failed = RwSignal::new(None::<String>);
+    let Draft {
+        reply,
+        send_back,
+        sending,
+        failed,
+    } = draft;
     let checking = card.stage == Column::Checking && entry.is_some();
     let answering = matches!(card.ask.as_ref().map(|a| &a.action), Some(Action::Answer));
     let entry_id = entry.as_ref().map(|e| e.entry_id.clone());

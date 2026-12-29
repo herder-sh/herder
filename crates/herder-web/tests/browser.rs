@@ -2774,10 +2774,19 @@ async fn the_tasks_board_has_its_columns_lanes_and_area_filter() {
         cards_in(&root, ".column[data-col=checking]"),
         ["entry:t10", "entry:t09"]
     );
-    // Today's done: three, and the fourth behind Show more.
-    assert_eq!(cards_in(&root, ".column[data-col=done]").len(), 3);
-    click(&root, "button[data-action=more-done]").await;
-    find(&root, ".column[data-col=done] .task-card:nth-of-type(4)").await;
+    // Done shows today's four; the one done before today waits behind its link.
+    assert_eq!(cards_in(&root, ".column[data-col=done]").len(), 4);
+    assert_eq!(
+        text_of(&root, "button[data-action=all-done]"),
+        "Show 1 more · All done"
+    );
+    click(&root, "button[data-action=all-done]").await;
+    find(&root, ".column[data-col=done] .task-card:nth-of-type(5)").await;
+    find_text(&root, "button[data-action=all-done]", "Only today").await;
+    click(&root, "button[data-action=all-done]").await;
+    gone(&root, ".column[data-col=done] .task-card:nth-of-type(5)").await;
+    // The toolbar counts what each column shows: a task that needs you is not working too.
+    find_text(&root, ".tasks-counts", "3 working").await;
 
     // Each Needs-you card says why, with its one button; only failed checks are red.
     for (card, ask, button) in [

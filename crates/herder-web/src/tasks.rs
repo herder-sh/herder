@@ -15,9 +15,6 @@ use herder_protocol::{
 
 use crate::fleet::Place;
 
-/// How many of today's done tasks the Done column shows before "Show N more".
-pub const DONE_SHOWN: usize = 3;
-
 /// A column of the board.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Column {
@@ -795,12 +792,13 @@ pub fn area_counts(cards: &[Card], areas: &[ProjectArea]) -> Vec<(ProjectArea, u
         .collect()
 }
 
-/// "3 working · 2 checking · 6 done today", the toolbar's line.
+/// "3 working · 2 checking · 6 done today", the toolbar's line: what each column shows,
+/// so a task that needs the person counts there and not as working.
 pub fn counts(cards: &[Card]) -> Vec<(Column, String)> {
     let count = |column: Column| {
         cards
             .iter()
-            .filter(|card| card.stage == column && (column != Column::Done || card.today))
+            .filter(|card| card.column == column && (column != Column::Done || card.today))
             .count()
     };
     [
