@@ -1030,8 +1030,7 @@ private struct FollowsEnd: ViewModifier {
                 // The geometry can report the resize before it reports the upward offset.
                 let readerScrolled = wheeled || wheeledUpSinceMoved || handJustMoved
                 #else
-                // A tap on the status bar scrolls to the top without a drag.
-                let readerScrolled = handJustMoved || state.endOffset == old.endOffset
+                let readerScrolled = handJustMoved || state.scrollsToTop(from: old, ends: latest.ends)
                 #endif
                 var next = state.follow(from: old, follows: follows, readerScrolled: readerScrolled)
                 // A move up and away from the end, a moment after the transcript moved itself, is
@@ -1046,6 +1045,7 @@ private struct FollowsEnd: ViewModifier {
                 // The last row laid out is not the session's: at it, the reader is not at the end.
                 if !follows && !window.reachesEnd(in: blocks) { next.follows = false }
                 follows = next.follows
+                if follows, latest.ends.last != state.endOffset { latest.ends = latest.ends.suffix(4) + [state.endOffset] }
                 switch next.move {
                 case .none: break
                 case .toEnd where handJustMoved:
@@ -1145,6 +1145,8 @@ private struct FollowsEnd: ViewModifier {
     var blocks: [TranscriptBlock] = []
     /// The geometry more blocks were last laid out for.
     var extended: TranscriptScrollState?
+    /// The last few ends the view followed, the latest last.
+    var ends: [CGFloat] = []
     /// A check for the view standing still is due.
     var waiting = false
     /// The transcript is on screen.
