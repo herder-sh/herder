@@ -10,6 +10,8 @@ import SwiftUI
         fileprivate(set) var near: Bool
         /// It was laid out: no longer there, it is gone.
         @ObservationIgnored fileprivate var laid = false
+        /// The view is on its way to it, for so long at most: near, wherever the view still is.
+        @ObservationIgnored fileprivate var comingUntil: ContinuousClock.Instant?
         fileprivate init(near: Bool) { self.near = near }
     }
 
@@ -24,16 +26,19 @@ import SwiftUI
     }
 
     /// The view goes to one of `ids`: they come near ahead of it.
-    func come(_ ids: some Sequence<String>) {
+    func come(_ ids: some Sequence<String>, now: ContinuousClock.Instant = .now) {
         for id in ids {
-            if let row = rows[id], !row.near { row.near = true } else { _ = row(id, near: true) }
+            let row = row(id, near: true)
+            if !row.near { row.near = true }
+            // On a busy phone a jump took seconds to land.
+            row.comingUntil = now + .seconds(5)
         }
     }
 
     /// The rows are at `frames`, all there are, and the view at `visible`. A row comes near within
     /// a screen of the view and goes far past two: one at the edge does not come and go as the
     /// view moves. A phone's whole screen, however little of it the keyboard leaves.
-    func moved(_ frames: [String: CGRect], visible: CGRect) {
+    func moved(_ frames: [String: CGRect], visible: CGRect, now: ContinuousClock.Instant = .now) {
         let screen = max(visible.height, 800)
         rows = rows.filter { !$0.value.laid || frames[$0.key] != nil }
         for (id, frame) in frames {
@@ -41,6 +46,10 @@ import SwiftUI
             let away = max(frame.minY - visible.maxY, visible.minY - frame.maxY)
             let near = away <= screen * (row.near ? 2 : 1)
             row.laid = true
+            if let until = row.comingUntil {
+                if !near && now < until { continue }
+                row.comingUntil = nil
+            }
             if row.near != near { row.near = near }
         }
     }
