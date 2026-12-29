@@ -72,7 +72,8 @@ withdrawn, or ended with its turn. This phase settles two things:
 - **Answering:** `answer_ask { host_id, session_id, answer }` takes the same `answer` as a
   host's `session_answer` (`SessionAnswerBody`). The hub forwards it to the session's host for
   the client's person, as it forwards an agent's `session_answer`. It answers `applied`, or
-  refuses with `not_found`, `host_busy` or `not_allowed`. Answering a secret's request needs the
+  refuses with `not_found`, `unavailable` (the host's `host_busy`) or `forbidden` (its
+  `not_allowed`). Answering a secret's request needs the
   value, which the hub never sees. Its card opens the session's own secret sheet instead.
 - `herder-client-core` keeps each hub's list as a live value, `Machine.pending_asks`, empty
   while not connected. It sends `answer_ask` with `answer_ask`. The FFI mirrors both.

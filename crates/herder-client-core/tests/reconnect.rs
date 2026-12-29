@@ -31,10 +31,10 @@ use herder_daemon::worktree::Worktrees;
 use herder_daemon::ws::{Host, Server, Tls};
 use herder_daemon::{Fanout, session};
 use herder_protocol::{
-    AccountId, Bytes, CommandBody, CommandResult, Constraint, Container, ContainerState, ErrorCode,
+    AccountId, ApprovalDecision, ApprovalId, Bytes, CommandBody, CommandResult, Constraint, Container, ContainerState, ErrorCode,
     Event, EventBody, FailoverSettings, HostId, HostResources, Image, ItemBody, MAX_IMAGE_BYTES,
     NewPerson, PasskeyAssertion, PasskeyChallenge, PermissionMode, PersonPasskey, Provider, Role,
-    SessionId, SessionStatus, SessionUsage, SignIn, SignInRefusal, TerminalPurpose, TurnId,
+    SessionAnswerBody, SessionId, SessionStatus, SessionUsage, SignIn, SignInRefusal, TerminalPurpose, TurnId,
 };
 use herder_store::Store;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -1131,6 +1131,41 @@ async fn synced_waits_for_the_lists_and_the_replay() {
         update.events.last().map(|event| event.seq),
         Some(head.head_seq)
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_daemon_that_is_not_a_hub_lists_no_asks_and_refuses_an_answer() {
+    let tmp = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(
+        &tmp.path().join("daemon"),
+        0,
+        "mid_turn.jsonl",
+        Arc::default(),
+    )
+    .await;
+    let config = tmp.path().join("client");
+    let client = Client::open(config.display().to_string(), "herder-test/0".into()).unwrap();
+    let host = daemon
+        .sign_in(&client, "alice", daemon.addr)
+        .await
+        .unwrap()
+        .host_id;
+    tokio::time::timeout(TIMEOUT, client.synced(host.clone()))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(client.machines()[0].pending_asks.is_empty());
+    let answer = SessionAnswerBody::Approval {
+        approval_id: ApprovalId::new("a1"),
+        decision: ApprovalDecision::Allow,
+    };
+    let refused = client
+        .answer_ask(host.clone(), host, SessionId::new("s1"), answer)
+        .await;
+    let Err(herder_client_core::Error::Rejected { info }) = refused else {
+        panic!("expected a refusal, got {refused:?}");
+    };
+    assert_eq!(info.code, ErrorCode::Unsupported);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

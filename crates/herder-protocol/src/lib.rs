@@ -17,6 +17,7 @@ mod attachment;
 pub mod bot_agents;
 mod bots;
 mod bytes;
+mod asks;
 mod client;
 pub mod deflate;
 mod event;
@@ -44,6 +45,7 @@ mod usage;
 mod web_artifacts;
 
 pub use areas::{AreaLink, MAX_AREA_NAME_CHARS, MAX_PROJECT_AREAS, ProjectArea, ProjectAreaChange};
+pub use asks::{AskRequest, PendingAsk};
 pub use attachment::{
     Attachment, FILE_MEDIA_TYPE, IMAGE_MEDIA_TYPES, IMAGE_NOT_BACKED_UP, Image, MAX_FILE_BYTES,
     MAX_FILE_NAME_BYTES, MAX_IMAGE_BYTES, MAX_PROMPT_ATTACHMENT_BYTES, PromptFile,
