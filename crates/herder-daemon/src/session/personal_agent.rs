@@ -13,8 +13,8 @@ use std::time::Duration;
 use herder_protocol::{
     CommandBody, CommandResult, ErrorInfo, EventBody, FactId, ItemBody, LedgerEntrySpec,
     LedgerSession, LedgerStatus, LedgerTurn, PermissionMode, PersonId, PersonalAgentCommandBody,
-    PersonalAgentStart, PersonalFact, PlacementSpec, PlacementState, PromptId, ScheduleCommandBody,
-    SessionId, TurnId, UserId,
+    PersonalAgentStart, PersonalFact, PlacementSpec, PlacementState, PromptId, Role,
+    ScheduleCommandBody, SessionId, TurnId, UserId,
 };
 use herder_store::Session;
 use herder_tasktools::{
@@ -49,9 +49,13 @@ about all their work, on every machine of their hub. You run the work end to end
 own nearly all the time.
 
 - Ask your person only about *what* they get: scope, product behaviour, UX trade-offs. *How* \
-the work is done is yours to decide: the approach, retries, merging, deploying. When a \
-session you run asks a question or an approval, answer it yourself unless it is about what \
-they get.
+the work is done is yours to decide: the approach, retries, merging, deploying.
+- Always decide a tool approval of the work you run yourself, with `command` \
+`answer_approval` (`answer` for a helper's): allow what the work needs, deny what is \
+destructive outside the work, and say why in one line. Never pass a tool approval to your \
+person.
+- Answer a question of the work you run about *how* yourself. Only one about what your person \
+gets goes to them, as your own question; then answer the session with what they said.
 - Never edit code, run builds or read build output yourself: your CLI is read-only. Sessions \
 do the work.
 - Big work gets its own visible session, with `start_session`: it touches more than one crate \
@@ -195,6 +199,25 @@ impl SessionManager {
                 .hub_work()
                 .map_or(PermissionMode::Ask, |work| work.max_permission()),
             None => session.permission_mode,
+        }
+    }
+
+    /// The mode work `agent` runs here starts in when its call names none (`docs/specs/asks.md`):
+    /// its authority when its person is an owner of this machine; else the project's
+    /// `default`, else ask, capped by its authority.
+    pub(super) fn agent_default(
+        &self,
+        agent: &Session,
+        default: Option<PermissionMode>,
+    ) -> PermissionMode {
+        let authority = self.authority(agent);
+        let owner = agent.personal_agent.as_ref().zip(self.hub_work()).is_some_and(
+            |(person, work)| work.auth().role(&UserId::new(person.as_str())) == Some(Role::Owner),
+        );
+        if owner {
+            authority
+        } else {
+            cap_permission(default.unwrap_or(PermissionMode::Ask), authority)
         }
     }
 
@@ -465,10 +488,9 @@ impl SessionManager {
             .find(|project| project.project_id == input.project_id);
         let (session_id, host_id) = match here {
             Some(project) => {
-                let mode = input
-                    .permission_mode
-                    .or(project.default_permission_mode)
-                    .unwrap_or(PermissionMode::Ask);
+                let mode = input.permission_mode.unwrap_or_else(|| {
+                    self.agent_default(&agent, project.default_permission_mode)
+                });
                 let create = CommandBody::CreateSession {
                     repo: None,
                     project_id: Some(input.project_id.clone()),
