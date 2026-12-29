@@ -244,7 +244,7 @@ struct FleetView: View {
             if sizeClass == .compact {
                 tab = CompactTab(item)
                 if case .hub(let section) = item { hubSection = section }
-                if item == .integrations { hubPath = [.page(.integrations)] }
+                showInHub(item)
             } else if case .hub = item, item != .hub(hubSection) {
                 pages.back(to: 0)
                 item = .hub(hubSection)
@@ -446,6 +446,17 @@ struct FleetView: View {
         item = next
         closeDraftAway()
         reopenLastSession()
+    }
+
+    /// Has the iPhone's Hub tab show `next`, when that is where it is: one of its sections, or
+    /// Skills or Integrations as a page over them.
+    private func showInHub(_ next: SidebarItem) {
+        switch next {
+        case .hub: hubPath = []
+        case .skills: hubPath = [.page(.skills)]
+        case .integrations: hubPath = [.page(.integrations)]
+        default: break
+        }
     }
 
     private var selection: Binding<SidebarItem> {
@@ -668,11 +679,8 @@ struct FleetView: View {
             pages.back(to: 0)
             select(next)
             tab = CompactTab(next)
-            if case .hub(let section) = next {
-                hubSection = section
-                hubPath = []
-            }
-            if next == .integrations { hubPath = [.page(.integrations)] }
+            if case .hub(let section) = next { hubSection = section }
+            showInHub(next)
             if case .project(let id) = next { projectsStack.wrappedValue = [.project(id)] }
         case .session(let key):
             linkProblem = nil
