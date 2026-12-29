@@ -399,6 +399,7 @@ pub(crate) mod tests {
             person_id: None,
             approvals: Vec::new(),
             placements: Vec::new(),
+            pending_asks: Vec::new(),
             address_headers: Default::default(),
             pinned_address: None,
             disabled_addresses: Vec::new(),

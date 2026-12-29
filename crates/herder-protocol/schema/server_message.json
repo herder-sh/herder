@@ -221,6 +221,27 @@
       ]
     },
     {
+      "description": "The asks the client's person may answer: every open question or approval request that\nwaits for a person, of sessions on machines where the person is an owner or a member.\nSent by a hub only, after hello and whenever the list changes for that person; a hub of\n0.34.2 or older never sends it.",
+      "type": "object",
+      "properties": {
+        "asks": {
+          "description": "The asks, oldest first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PendingAsk"
+          }
+        },
+        "type": {
+          "type": "string",
+          "const": "pending_asks"
+        }
+      },
+      "required": [
+        "type",
+        "asks"
+      ]
+    },
+    {
       "description": "Every project with a clone on this daemon's host; sent after hello and whenever any of\nit changes. Clients merge the lists of all their daemons by `project_id`.",
       "type": "object",
       "properties": {
@@ -1039,6 +1060,91 @@
     "ArtifactVersionId": {
       "description": "Identifies an immutable version of a web artifact; opaque to receivers.",
       "type": "string"
+    },
+    "AskRequest": {
+      "description": "What a [`PendingAsk`] asks, as the session's journal has it.",
+      "oneOf": [
+        {
+          "description": "An approval request, as [`crate::EventBody::ApprovalRequested`] has it; answered with\n[`crate::SessionAnswerBody::Approval`].",
+          "type": "object",
+          "properties": {
+            "approval_id": {
+              "description": "The request, answered by this id.",
+              "$ref": "#/$defs/ApprovalId"
+            },
+            "secret": {
+              "description": "For an agent's `store_secret`, what to store. `answer_ask` may only deny it: the\nvalue goes through the session's own secret sheet.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SecretStoreRequest"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "secret_request": {
+              "description": "For an agent's `request_secret`, the secret it asks the person to supply.\n`answer_ask` may only decline it: the value goes through the session's own secret\nsheet.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SecretRequest"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "summary": {
+              "description": "One-line description of what the agent wants to do.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "approval"
+            }
+          },
+          "required": [
+            "type",
+            "approval_id",
+            "summary"
+          ]
+        },
+        {
+          "description": "A question, as [`crate::EventBody::QuestionAsked`] has it; answered with\n[`crate::SessionAnswerBody::Question`].",
+          "type": "object",
+          "properties": {
+            "choices": {
+              "description": "Answers to pick from; empty for a free-text answer.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "multi_select": {
+              "description": "Whether several choices may be picked, answered with `choices`.",
+              "type": "boolean"
+            },
+            "question_id": {
+              "description": "The question, answered by this id.",
+              "$ref": "#/$defs/QuestionId"
+            },
+            "text": {
+              "description": "The question, as Markdown.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "const": "question"
+            }
+          },
+          "required": [
+            "type",
+            "question_id",
+            "text",
+            "choices"
+          ]
+        }
+      ]
     },
     "Attachment": {
       "description": "An image or file a prompt carried, kept on the session's host.",
@@ -6188,6 +6294,80 @@
       "required": [
         "credential_id",
         "public_key"
+      ]
+    },
+    "PendingAsk": {
+      "description": "An open question or approval request of a session that waits for a person, with what a\ncard needs to show and answer it without opening the session.",
+      "type": "object",
+      "properties": {
+        "asked_at": {
+          "description": "When the session asked.",
+          "type": "string",
+          "format": "date-time"
+        },
+        "entry_id": {
+          "description": "The person's ledger task whose sessions include the session or its primary; absent\nwhen none does.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LedgerEntryId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "host_id": {
+          "description": "The machine the session runs on.",
+          "$ref": "#/$defs/HostId"
+        },
+        "parent": {
+          "description": "The session's primary; absent for a primary session.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "project_id": {
+          "description": "The project the session works on.",
+          "$ref": "#/$defs/ProjectId"
+        },
+        "reason": {
+          "description": "Why the request went to the person rather than the session's primary; absent when it\nfollowed the default route.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EscalationReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "request": {
+          "description": "What the session asks.",
+          "$ref": "#/$defs/AskRequest"
+        },
+        "session_id": {
+          "description": "The session that asks.",
+          "$ref": "#/$defs/SessionId"
+        },
+        "title": {
+          "description": "The session's title, else its task; absent when it has neither.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "host_id",
+        "session_id",
+        "project_id",
+        "request",
+        "asked_at"
       ]
     },
     "PermissionMode": {

@@ -13,8 +13,8 @@ use herder_client_core::{
 use herder_protocol::{
     Account, AccountId, AccountSkills, AgentMessage, Answer, Answerer, ApprovalDecision,
     ApprovalId, ApprovalOutcome, ApprovalRequest, AreaId, AreaLink, ArtifactId, ArtifactVersion,
-    ArtifactVersionId, AssertionResponse, Attachment, AttachmentId, BackupSettings, Bot,
-    BotDefaults, BotError, BotFact, BotId, BotKind, BotMemory, BotPlace, BotState, BotStatus,
+    ArtifactVersionId, AskRequest, AssertionResponse, Attachment, AttachmentId, BackupSettings,
+    Bot, BotDefaults, BotError, BotFact, BotId, BotKind, BotMemory, BotPlace, BotState, BotStatus,
     BotUser, BrowserSession, BrowserSessionId, Bytes, ChannelBinding, CiStatus, CloudflareSettings,
     CommandBody, CommandResult, ConnectionMethod, ConnectionScope, Constraint, Container,
     ContainerState, DaemonSettings, DeviceCard, DeviceId, DirectoryEntry, ErrorClass, ErrorCode,
@@ -28,24 +28,24 @@ use herder_protocol::{
     LeftoverDecision, LibrarySkill, LinkedHub, LogFormat, LogSettings, LoginRoute,
     McpServerSettings, McpTransport, Mergeable, Need, NewPerson, NoteAbout, NoteRequest,
     PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration,
-    PermissionMode, PersonCard, PersonId, PersonInfo, PersonPasskey, PersonalAgent, PersonalFact,
-    Placement, PlacementId, PlacementSpec, PlacementState, PrState, Pressure, Project, ProjectArea,
-    ProjectAreaChange, ProjectDiscovery, ProjectId, ProjectTaskSettings, PromptFile, PromptId,
-    Provider, ProviderBinary, ProviderLogin, ProviderLoginState, ProviderModel, ProviderReload,
-    ProviderStatus, PublishedArtifact, PullRequest, PushEnvironment, PushRegistration, QuestionId,
-    QueuedPrompt, RefusedPasskey, RegistrationResponse, Relay, RelayGrant, RemoteAccess,
-    RemoteAccessSettings, ResourceSettings, ReviewStatus, Role, Route, RouteState, RouteStatus,
-    RunFor, RunId, RunRef, RunState, Schedule, ScheduleId, ScheduleRun, ScheduleSpec,
-    ScheduleSummary, ScheduleTime, ScheduledJobs, SecretAccess, SecretInfo, SecretRef,
-    SecretRequest, SecretSet, SecretStoreRequest, SecretValue, SessionHead, SessionId,
-    SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn, SignInPass, SignInRefusal,
-    SkillFile, SkillReload, SkillSource, SkillsStatus, TaskRef, TaskSection, TaskSource, TaskState,
-    TelemetrySettings, Terminal, TerminalId, TerminalPurpose, ThreadLink, Timestamp, TitleSettings,
-    TitleSource, Tracker, TrackerAuth, TrackerConnection, TrackerIntegration, TrackerList,
-    TrackerProject, TrackerTask, TurnError, TurnId, TurnUsage, UpdateStage, UpdateWhen,
-    UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId, UserInfo, WaitReason,
-    WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck, WebArtifactsProbe,
-    WireGuardEnrollment, WireGuardOffer, WireGuardPass, WireGuardSettings,
+    PendingAsk, PermissionMode, PersonCard, PersonId, PersonInfo, PersonPasskey, PersonalAgent,
+    PersonalFact, Placement, PlacementId, PlacementSpec, PlacementState, PrState, Pressure,
+    Project, ProjectArea, ProjectAreaChange, ProjectDiscovery, ProjectId, ProjectTaskSettings,
+    PromptFile, PromptId, Provider, ProviderBinary, ProviderLogin, ProviderLoginState,
+    ProviderModel, ProviderReload, ProviderStatus, PublishedArtifact, PullRequest, PushEnvironment,
+    PushRegistration, QuestionId, QueuedPrompt, RefusedPasskey, RegistrationResponse, Relay,
+    RelayGrant, RemoteAccess, RemoteAccessSettings, ResourceSettings, ReviewStatus, Role, Route,
+    RouteState, RouteStatus, RunFor, RunId, RunRef, RunState, Schedule, ScheduleId, ScheduleRun,
+    ScheduleSpec, ScheduleSummary, ScheduleTime, ScheduledJobs, SecretAccess, SecretInfo,
+    SecretRef, SecretRequest, SecretSet, SecretStoreRequest, SecretValue, SessionAnswerBody,
+    SessionHead, SessionId, SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn,
+    SignInPass, SignInRefusal, SkillFile, SkillReload, SkillSource, SkillsStatus, TaskRef,
+    TaskSection, TaskSource, TaskState, TelemetrySettings, Terminal, TerminalId, TerminalPurpose,
+    ThreadLink, Timestamp, TitleSettings, TitleSource, Tracker, TrackerAuth, TrackerConnection,
+    TrackerIntegration, TrackerList, TrackerProject, TrackerTask, TurnError, TurnId, TurnUsage,
+    UpdateStage, UpdateWhen, UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId, UserInfo,
+    WaitReason, WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck,
+    WebArtifactsProbe, WireGuardEnrollment, WireGuardOffer, WireGuardPass, WireGuardSettings,
 };
 use serde_json::Value as Json;
 
@@ -173,6 +173,8 @@ pub struct Machine {
     pub approvals: Vec<ApprovalRequest>,
     #[uniffi(default)]
     pub placements: Vec<Placement>,
+    #[uniffi(default)]
+    pub pending_asks: Vec<PendingAsk>,
     #[uniffi(default)]
     pub address_headers: HashMap<String, Vec<String>>,
     #[uniffi(default = None)]
@@ -1124,6 +1126,11 @@ pub enum CommandBody {
     ListPlacements,
     CancelPlacement {
         placement_id: PlacementId,
+    },
+    AnswerAsk {
+        host_id: HostId,
+        session_id: SessionId,
+        answer: SessionAnswerBody,
     },
     ListProviderLogins,
     StartProviderLogin {
@@ -2646,6 +2653,47 @@ pub enum PlacementState {
     Placed {
         host_id: HostId,
         session_id: SessionId,
+    },
+}
+
+#[uniffi::remote(Record)]
+pub struct PendingAsk {
+    pub host_id: HostId,
+    pub session_id: SessionId,
+    pub parent: Option<SessionId>,
+    pub project_id: ProjectId,
+    pub title: Option<String>,
+    pub entry_id: Option<LedgerEntryId>,
+    pub request: AskRequest,
+    pub reason: Option<EscalationReason>,
+    pub asked_at: Timestamp,
+}
+
+#[uniffi::remote(Enum)]
+pub enum AskRequest {
+    Approval {
+        approval_id: ApprovalId,
+        summary: String,
+        secret: Option<SecretStoreRequest>,
+        secret_request: Option<SecretRequest>,
+    },
+    Question {
+        question_id: QuestionId,
+        text: String,
+        choices: Vec<String>,
+        multi_select: bool,
+    },
+}
+
+#[uniffi::remote(Enum)]
+pub enum SessionAnswerBody {
+    Question {
+        question_id: QuestionId,
+        answer: Answer,
+    },
+    Approval {
+        approval_id: ApprovalId,
+        decision: ApprovalDecision,
     },
 }
 
