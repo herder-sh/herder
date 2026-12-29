@@ -138,6 +138,8 @@ final class TranscriptScrollTests {
                           backing: .buffered, defer: false)
     let started = Date()
     private let transcriptScroll = TranscriptScrollProbe()
+    /// The session is shown as in the agent's chat over a page.
+    private var inAgentPanel = false
 
     init() throws {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
@@ -149,14 +151,15 @@ final class TranscriptScrollTests {
     /// The composer growing a line, or the queue over it, takes that much off the transcript's
     /// view. AppKit took it back to where it was, short of the end by as much, while SwiftUI
     /// had it at the end.
-    /// The person's agent's chat over a page is the session view too, narrow and without a header.
+    ///
+    /// The last shape is the agent's chat over a page: the session view, narrow and with no header.
     @Test(arguments: ["long", "sent", "coordinator", "agent's chat"])
     func theViewStaysAtTheEndAsTheComposerGrows(_ shape: String) async throws {
         if shape == "coordinator" { loadCoordinator() } else { load() }
         let size = shape == "agent's chat" ? AgentPanel.size : CGSize(width: 900, height: 700)
         if shape == "agent's chat" {
             window.setContentSize(size)
-            show(inAgentPanel: true)
+            inAgentPanel = true
         }
         let scroll = try await open()
         if shape == "agent's chat" {
@@ -165,10 +168,12 @@ final class TranscriptScrollTests {
             #expect(scroll.atEnd, "a reply came: \(scroll.position)\n\(transcriptLog())")
         }
         if shape == "sent" { for i in 0..<4 { await reply(turn: "s\(i)", words: 5 + i * 9) } }
+        let tall = scroll.contentView.bounds.height
         for line in Array(1...6) + [12, 0, 1] {
             window.setContentSize(NSSize(width: size.width, height: size.height - 16 * CGFloat(line)))
             await Self.settle(scroll)
             await Self.spin(0.3)
+            #expect(abs(tall - scroll.contentView.bounds.height - 16 * CGFloat(line)) <= 1, "line \(line) took no room")
             #expect(drawn(scroll) && scroll.atEnd, "line \(line): \(scroll.position)\n\(transcriptLog())")
         }
     }
@@ -712,7 +717,7 @@ final class TranscriptScrollTests {
         fleet.applyForTesting(SessionUpdate(events: longSession(&script), streaming: []), to: script.key)
     }
 
-    private func show(inAgentPanel: Bool = false) {
+    private func show() {
         guard window.contentView?.subviews.isEmpty != false else { return }
         window.contentView = NSHostingView(rootView: NavigationStack { SessionView(fleet: fleet, key: script.key) }
             .environment(\.inAgentPanel, inAgentPanel)
