@@ -84,6 +84,8 @@ struct TranscriptPlaceTests {
         #expect(row.offsetToKeep(top: 2000, height: 7000, offset: 2120) == nil)
         #expect(row.settled)
         #expect(row.offsetToKeep(top: 2000, height: 7000, offset: 60) == 2060)
+        // A card above grew by 200 since: the place in view is what keeps that, not this too.
+        #expect(row.offsetToKeep(top: 2200, height: 7200, offset: 60) == nil)
     }
 
     @Test func aViewThatMovedWithTheRowsIsLeft() {

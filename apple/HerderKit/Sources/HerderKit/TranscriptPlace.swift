@@ -1,3 +1,6 @@
+#if os(macOS)
+import AppKit
+#endif
 import Foundation
 
 /// Where the reader of a transcript is, by the rows they read: what keeps their place while
@@ -62,6 +65,11 @@ import Foundation
     /// The first row laid out as a page is on its way in above it; `nil` when none is.
     var pushed: PushedRow?
 
+    #if os(macOS)
+    /// A view in the transcript's content, to find its scroll view by.
+    weak var probe: NSView?
+    #endif
+
     /// Forgets the reader's place, for a jump of the app's own: the place is where it lands.
     func letGo() {
         held = nil
@@ -116,7 +124,9 @@ struct PushedRow {
     /// The page is laid out.
     private(set) var landed = false
     /// And the view is with it: from then on `rowsMovedUnder` keeps the place.
-    private(set) var settled = false
+    var settled: Bool { settledTop != nil }
+    /// The row's top as it did. Moved since, a row above it grew.
+    private var settledTop: CGFloat?
 
     init(id: String, top: CGFloat, height: CGFloat, offset: CGFloat) {
         self.id = id
@@ -135,12 +145,13 @@ struct PushedRow {
             if height == self.height { read = offset }
             return nil
         }
+        if let settledTop, abs(now - settledTop) >= 1 { return nil }
         landed = true
         let moved = offset - read
         if moved < page / 2 { return offset + page }
         if moved > page * 1.5 { return offset - page }
         read = offset - page
-        settled = true
+        settledTop = now
         return nil
     }
 }

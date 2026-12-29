@@ -163,6 +163,9 @@ private struct SessionPane: View {
                     }
                     // The bottom margin is the stack's spacing above this row.
                     Color.clear.frame(height: 1).id(TranscriptEnd.id)
+                        #if os(macOS)
+                        .background(ScrollProbe(place: place))
+                        #endif
                 }
                 .scrollTargetLayout()
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -928,11 +931,12 @@ private struct FollowsEnd: ViewModifier {
             #if os(macOS)
             // Until a page coming in has settled, `keepPushedRow` does this.
             let settled = place.pushed?.settled ?? !growsAbove
-            let moved = follows || !settled ? nil : place.rowsMovedUnder(state.visible)
-            #endif
+            let now = whereItIs(state)
+            let moved = follows || !settled ? nil : place.rowsMovedUnder(now.visible)
+            place.hold(now.visible)
+            if let moved { return move(toOffset: now.offsetY + moved) }
+            #else
             place.hold(state.visible)
-            #if os(macOS)
-            if let moved { return scroll(toOffset: state.offsetY + moved) }
             #endif
             if !follows {
                 extendWindow(state, readerMoves: true)
@@ -1043,16 +1047,40 @@ private struct FollowsEnd: ViewModifier {
     /// `checkPlace` keeps the place; on the iPhone the scroll view does, and setting it would end
     /// a flick.
     @discardableResult private func keepPushedRow() -> Bool {
-        guard let state = latest.state, let top = place.pushed.flatMap({ place.frames[$0.id]?.minY }),
+        guard let state = latest.state.map(whereItIs), let top = place.pushed.flatMap({ place.frames[$0.id]?.minY }),
               let offset = place.pushed?.offsetToKeep(top: top, height: state.contentHeight, offset: state.offsetY) else { return false }
         #if os(macOS)
         guard !follows, scrolling || moving.now || handJustMoved || wheeled else { return false }
-        scroll(toOffset: offset)
+        move(toOffset: offset)
         return true
         #else
         return false
         #endif
     }
+
+    /// `state` with the view where the Mac's scroll view has it now: a tick of the wheel moves
+    /// that before the geometry tells.
+    private func whereItIs(_ state: TranscriptScrollState) -> TranscriptScrollState {
+        var state = state
+        #if os(macOS)
+        if let clip = place.probe?.enclosingScrollView?.contentView {
+            state.visible.origin.y += clip.bounds.minY - state.offsetY
+            state.offsetY = clip.bounds.minY
+        }
+        #endif
+        return state
+    }
+
+    #if os(macOS)
+    /// Moves the view to `y` at once, under the reader's hand. A `ScrollPosition` applies at the
+    /// next layout, and took back the tick of the wheel that came before it: a flick stopped up
+    /// to 60 points short.
+    private func move(toOffset y: CGFloat) {
+        guard let view = place.probe?.enclosingScrollView else { return scroll(toOffset: y) }
+        view.contentView.scroll(to: NSPoint(x: view.contentView.bounds.minX, y: y))
+        view.reflectScrolledClipView(view.contentView)
+    }
+    #endif
 
     private func scrollPhaseChanged(_ phase: ScrollPhase, state: TranscriptScrollState?) {
         // Not `tracking`, a finger resting on it before any scroll: a long press to
@@ -1246,6 +1274,21 @@ private struct FollowsEnd: ViewModifier {
     /// The transcript is on screen.
     var shown = false
 }
+
+#if os(macOS)
+/// Gives the transcript's `place` a view in its content.
+private struct ScrollProbe: NSViewRepresentable {
+    let place: TranscriptPlace
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        place.probe = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) { place.probe = view }
+}
+#endif
 
 /// The transcript's last row: its bottom margin, under the last block by the stack's spacing.
 /// Following the end scrolls to it.
