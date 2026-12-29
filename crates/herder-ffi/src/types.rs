@@ -20,31 +20,32 @@ use herder_protocol::{
     ContainerState, DaemonSettings, DeviceCard, DeviceId, DirectoryEntry, ErrorClass, ErrorCode,
     ErrorInfo, EscalationReason, Event, EventBody, FactId, FailoverSettings, FailoverTotal,
     FleetHost, FollowUp, FollowUpReason, FollowUpSettings, HistoryPart, HostId, HostNeed,
-    HostReplication, HostResources, HostUsage, HubFailoverTotal, HubStatus, HubUsageTotal,
-    HubVolume, HubWorkSettings, Image, Item, ItemBody, ItemId, LedgerAnswer, LedgerCheckResult,
-    LedgerCriterion, LedgerCriterionState, LedgerEntry, LedgerEntryId, LedgerEntrySpec,
-    LedgerEvidence, LedgerKind, LedgerRef, LedgerRefRole, LedgerRefTarget, LedgerSession,
-    LedgerStatus, LedgerTurn, LedgerWait, LedgerWriteBack, LedgerWriteBackState, LeftoverDecision,
-    LibrarySkill, LinkedHub, LogFormat, LogSettings, LoginRoute, McpServerSettings, McpTransport,
-    Mergeable, Need, NewPerson, NoteAbout, NoteRequest, PasskeyAssertion, PasskeyChallenge,
-    PasskeyCreation, PasskeyKey, PasskeyRegistration, PermissionMode, PersonCard, PersonId,
-    PersonInfo, PersonPasskey, PersonalAgent, PersonalFact, Placement, PlacementId, PlacementSpec,
-    PlacementState, PrState, Pressure, Project, ProjectArea, ProjectAreaChange, ProjectDiscovery,
-    ProjectId, ProjectTaskSettings, PromptFile, PromptId, Provider, ProviderBinary, ProviderLogin,
-    ProviderLoginState, ProviderModel, ProviderReload, ProviderStatus, PublishedArtifact,
-    PullRequest, PushEnvironment, PushRegistration, QuestionId, QueuedPrompt, RefusedPasskey,
-    RegistrationResponse, Relay, RelayGrant, RemoteAccess, RemoteAccessSettings, ResourceSettings,
-    ReviewStatus, Role, Route, RouteState, RouteStatus, RunFor, RunId, RunRef, RunState, Schedule,
-    ScheduleId, ScheduleRun, ScheduleSpec, ScheduleSummary, ScheduleTime, ScheduledJobs,
-    SecretAccess, SecretInfo, SecretRef, SecretRequest, SecretSet, SecretStoreRequest, SecretValue,
-    SessionHead, SessionId, SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn,
-    SignInPass, SignInRefusal, SkillFile, SkillReload, SkillSource, SkillsStatus, TaskRef,
-    TaskSection, TaskSource, TaskState, TelemetrySettings, Terminal, TerminalId, TerminalPurpose,
-    ThreadLink, Timestamp, TitleSettings, TitleSource, Tracker, TrackerAuth, TrackerConnection,
-    TrackerIntegration, TrackerList, TrackerProject, TrackerTask, TurnError, TurnId, TurnUsage,
-    UpdateStage, UpdateWhen, UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId, UserInfo,
-    WaitReason, WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck,
-    WebArtifactsProbe, WireGuardEnrollment, WireGuardOffer, WireGuardPass, WireGuardSettings,
+    HostReplication, HostResources, HostStats, HostUsage, HostWarning, HubFailoverTotal, HubStatus,
+    HubUsageTotal, HubVolume, HubWorkSettings, Image, Item, ItemBody, ItemId, LedgerAnswer,
+    LedgerCheckResult, LedgerCriterion, LedgerCriterionState, LedgerEntry, LedgerEntryId,
+    LedgerEntrySpec, LedgerEvidence, LedgerKind, LedgerRef, LedgerRefRole, LedgerRefTarget,
+    LedgerSession, LedgerStatus, LedgerTurn, LedgerWait, LedgerWriteBack, LedgerWriteBackState,
+    LeftoverDecision, LibrarySkill, LinkedHub, LogFormat, LogSettings, LoginRoute,
+    McpServerSettings, McpTransport, Mergeable, Need, NewPerson, NoteAbout, NoteRequest,
+    PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PasskeyKey, PasskeyRegistration,
+    PermissionMode, PersonCard, PersonId, PersonInfo, PersonPasskey, PersonalAgent, PersonalFact,
+    Placement, PlacementId, PlacementSpec, PlacementState, PrState, Pressure, Project, ProjectArea,
+    ProjectAreaChange, ProjectDiscovery, ProjectId, ProjectTaskSettings, PromptFile, PromptId,
+    Provider, ProviderBinary, ProviderLogin, ProviderLoginState, ProviderModel, ProviderReload,
+    ProviderStatus, PublishedArtifact, PullRequest, PushEnvironment, PushRegistration, QuestionId,
+    QueuedPrompt, RefusedPasskey, RegistrationResponse, Relay, RelayGrant, RemoteAccess,
+    RemoteAccessSettings, ResourceSettings, ReviewStatus, Role, Route, RouteState, RouteStatus,
+    RunFor, RunId, RunRef, RunState, Schedule, ScheduleId, ScheduleRun, ScheduleSpec,
+    ScheduleSummary, ScheduleTime, ScheduledJobs, SecretAccess, SecretInfo, SecretRef,
+    SecretRequest, SecretSet, SecretStoreRequest, SecretValue, SessionHead, SessionId,
+    SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn, SignInPass, SignInRefusal,
+    SkillFile, SkillReload, SkillSource, SkillsStatus, TaskRef, TaskSection, TaskSource, TaskState,
+    TelemetrySettings, Terminal, TerminalId, TerminalPurpose, ThreadLink, Timestamp, TitleSettings,
+    TitleSource, Tracker, TrackerAuth, TrackerConnection, TrackerIntegration, TrackerList,
+    TrackerProject, TrackerTask, TurnError, TurnId, TurnUsage, UpdateStage, UpdateWhen,
+    UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId, UserInfo, WaitReason,
+    WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck, WebArtifactsProbe,
+    WireGuardEnrollment, WireGuardOffer, WireGuardPass, WireGuardSettings,
 };
 use serde_json::Value as Json;
 
@@ -2349,6 +2350,36 @@ pub struct FleetHost {
     pub fingerprint: Option<String>,
     #[uniffi(default)]
     pub addresses: Vec<String>,
+    // Defaults to nil: absent from older hubs and hosts.
+    #[uniffi(default)]
+    pub stats: Option<HostStats>,
+}
+
+#[uniffi::remote(Record)]
+pub struct HostStats {
+    pub sampled_at: Timestamp,
+    pub cpu_cores: u32,
+    pub cpu_percent: f64,
+    pub load_1m: f64,
+    pub load_5m: f64,
+    pub load_15m: f64,
+    pub memory_total_bytes: u64,
+    pub memory_used_bytes: u64,
+    pub swap_total_bytes: u64,
+    pub swap_used_bytes: u64,
+    pub disk_total_bytes: u64,
+    pub disk_free_bytes: u64,
+    pub uptime_secs: u64,
+    #[uniffi(default)]
+    pub warnings: Vec<HostWarning>,
+}
+
+#[uniffi::remote(Enum)]
+pub enum HostWarning {
+    Load,
+    Swap,
+    Disk,
+    Unknown,
 }
 
 #[uniffi::remote(Record)]

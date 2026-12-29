@@ -967,6 +967,7 @@ mod tests {
             last_seen: herder_protocol::Timestamp::UNIX_EPOCH,
             usage: None,
             relay: false,
+            stats: None,
         }];
         machines.push(hub);
         app.update(Msg::Machines(machines));

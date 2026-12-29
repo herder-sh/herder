@@ -321,6 +321,20 @@
       ]
     },
     {
+      "description": "The host's workload, sampled every [`crate::HostStats::INTERVAL_SECS`] seconds and sent\nafter the hub's hello and then after each sample. Replaces what the hub had; the hub\nkeeps the latest after the host goes offline, until the hub restarts. A hub older than\nthis message skips it.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "host_stats"
+        }
+      },
+      "$ref": "#/$defs/HostStats",
+      "required": [
+        "type"
+      ]
+    },
+    {
       "description": "Take a run the hub offered with [`HubMessage::OfferRun`]. The hub answers\n[`HubMessage::RunLease`] when the run is the host's, and the host then starts its\nsession; or [`HubMessage::RunWithdrawn`] when another host has it or it ended.",
       "type": "object",
       "properties": {
@@ -2076,6 +2090,127 @@
         "request_id",
         "purpose",
         "secrets"
+      ]
+    },
+    "HostStats": {
+      "description": "A host's workload as the host last sampled it, for the hub's machine list.\n\nEvery figure is finite: JSON has no NaN or infinity, and one would make the whole message\nunreadable. A host clamps what it measures before sending.\n\nA host samples it every [`HostStats::INTERVAL_SECS`] seconds and sends it to its hub with\n[`crate::HostMessage::HostStats`]; the hub passes the latest on in\n[`crate::FleetHost::stats`]. A client shows a machine without stats, such as one whose\ndaemon predates them, with no figures rather than zeros.",
+      "type": "object",
+      "properties": {
+        "cpu_cores": {
+          "description": "Logical CPU cores.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "cpu_percent": {
+          "description": "Share of all cores busy since the previous sample, from 0 to 100. A host sends its\nfirst stats only once it has measured CPU over an interval, so this is never a\nplaceholder.",
+          "type": "number",
+          "format": "double"
+        },
+        "disk_free_bytes": {
+          "description": "Space free on that volume, to the daemon's user.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "disk_total_bytes": {
+          "description": "Size of the volume the host keeps its worktrees on.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "load_15m": {
+          "description": "Fifteen-minute load average.",
+          "type": "number",
+          "format": "double"
+        },
+        "load_1m": {
+          "description": "One-minute load average.",
+          "type": "number",
+          "format": "double"
+        },
+        "load_5m": {
+          "description": "Five-minute load average.",
+          "type": "number",
+          "format": "double"
+        },
+        "memory_total_bytes": {
+          "description": "Physical memory.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "memory_used_bytes": {
+          "description": "Physical memory in use: the total less what is available to new work.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "sampled_at": {
+          "description": "When the host sampled it.",
+          "type": "string",
+          "format": "date-time"
+        },
+        "swap_total_bytes": {
+          "description": "Swap space; 0 on a host with none, or none in use yet where swap grows on demand.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "swap_used_bytes": {
+          "description": "Swap in use.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "uptime_secs": {
+          "description": "Seconds since the host booted.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "warnings": {
+          "description": "What overloads the host now, as the host judges it; empty while nothing does.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HostWarning"
+          }
+        }
+      },
+      "required": [
+        "sampled_at",
+        "cpu_cores",
+        "cpu_percent",
+        "load_1m",
+        "load_5m",
+        "load_15m",
+        "memory_total_bytes",
+        "memory_used_bytes",
+        "swap_total_bytes",
+        "swap_used_bytes",
+        "disk_total_bytes",
+        "disk_free_bytes",
+        "uptime_secs"
+      ]
+    },
+    "HostWarning": {
+      "description": "What overloads a host, in [`HostStats::warnings`].",
+      "oneOf": [
+        {
+          "description": "The five-minute load average is at least one and a half times the cores.",
+          "type": "string",
+          "const": "load"
+        },
+        {
+          "description": "Memory is short: swap in use reaches a quarter of physical memory, or less than 5% of\nmemory is available while swap is in use.",
+          "type": "string",
+          "const": "swap"
+        },
+        {
+          "description": "The worktree volume is almost full: less than 5% or 10 GiB of it free.",
+          "type": "string",
+          "const": "disk"
+        }
       ]
     },
     "HubSessionsRequest": {

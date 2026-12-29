@@ -208,6 +208,11 @@ pub enum HostMessage {
     /// What the host is and has, for the hub to place work by; sent after the hub's hello
     /// and whenever any of it changes. Replaces what the hub had.
     HostFacts(crate::HostFacts),
+    /// The host's workload, sampled every [`crate::HostStats::INTERVAL_SECS`] seconds and sent
+    /// after the hub's hello and then after each sample. Replaces what the hub had; the hub
+    /// keeps the latest after the host goes offline, until the hub restarts. A hub older than
+    /// this message skips it.
+    HostStats(crate::HostStats),
     /// Take a run the hub offered with [`HubMessage::OfferRun`]. The hub answers
     /// [`HubMessage::RunLease`] when the run is the host's, and the host then starts its
     /// session; or [`HubMessage::RunWithdrawn`] when another host has it or it ended.

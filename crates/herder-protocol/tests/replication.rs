@@ -307,6 +307,7 @@ impl Hub {
             | HostMessage::ListSecrets { .. }
             | HostMessage::FetchSecrets(_)
             | HostMessage::FetchHostSecrets(_)
+            | HostMessage::HostStats(_)
             | HostMessage::PublishArtifact { .. }
             | HostMessage::ArtifactEditors { .. }
             | HostMessage::ArtifactEditStatus { .. }

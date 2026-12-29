@@ -381,6 +381,7 @@ pub fn hub() -> App {
             last_seen: Timestamp::now(),
             usage: None,
             relay: false,
+            stats: None,
         },
         FleetHost {
             addresses: Vec::new(),
@@ -391,6 +392,7 @@ pub fn hub() -> App {
             last_seen: seen,
             usage: None,
             relay: false,
+            stats: None,
         },
     ];
     hub.sessions = [("s1", "devbox"), ("s2", "laptop"), ("s3", "devbox")]
@@ -1478,6 +1480,7 @@ pub fn hub_storage(used: f64) -> App {
             attachments_cap: cap,
         }),
         relay: false,
+        stats: None,
     };
     const MIB: u64 = 1 << 20;
     if let Some(hub) = machines.iter_mut().find(|m| m.host_id.as_str() == "v") {
@@ -1727,6 +1730,7 @@ pub fn secrets() -> App {
                 last_seen: now,
                 usage: None,
                 relay: false,
+                stats: None,
             })
             .into();
     }
@@ -1819,6 +1823,7 @@ pub fn hub_usage() -> App {
                 last_seen: now,
                 usage: None,
                 relay: false,
+                stats: None,
             })
             .into();
     }
@@ -2189,6 +2194,7 @@ pub fn personal_agent() -> App {
         last_seen: Timestamp::UNIX_EPOCH,
         usage: None,
         relay: false,
+        stats: None,
     }];
     let on_devbox = |head: SessionHead| SessionHead {
         host_id: Some(HostId::new("devbox")),

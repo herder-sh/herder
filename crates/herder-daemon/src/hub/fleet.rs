@@ -389,6 +389,7 @@ impl Fleet {
                     addresses: card.map(|(_, addresses)| addresses).unwrap_or_default(),
                     host_id: host.host_id,
                     host_name: host.host_name,
+                    stats: None,
                 }
             })
             .collect();
