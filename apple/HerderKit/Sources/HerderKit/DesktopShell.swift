@@ -240,8 +240,9 @@ struct DesktopShell: View {
                 }
             }
         case .tasks:
-            Pane(fleet: fleet, title: "Tasks", status: TasksView.status(fleet), switcher: switcher) {
-                TasksView(fleet: fleet)
+            Pane(fleet: fleet, title: "Tasks", status: TasksView.status(fleet), switcher: switcher,
+                 note: TasksView.offlineNote(fleet)) {
+                TasksView(fleet: fleet, noteInHeader: true)
             } actions: {
                 EmptyView()
             }
@@ -394,13 +395,15 @@ struct Pane<Content: View, Actions: View>: View {
     var icon: ProjectIcon?
     /// Makes the title a menu of the app's sections and projects.
     var switcher: Switcher?
+    /// A quiet aside after the status (`PageHeader.note`).
+    var note: HeaderNote?
     @ViewBuilder var content: Content
     @ViewBuilder var actions: Actions
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PageHeader(title: title, status: status, shortStatus: shortStatus, state: state, icon: icon,
-                       switcher: switcher) {
+                       switcher: switcher, note: note) {
                 ActivityChip(fleet: fleet)
                 actions
             }

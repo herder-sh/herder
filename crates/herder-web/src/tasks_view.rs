@@ -650,9 +650,9 @@ pub fn TasksPage(tasks: TasksData, open_session: Callback<Opened>) -> impl IntoV
             .into_any());
         }
         if !online.get() {
-            return Some(if loaded {
-                view! { <p class="tasks-line" data-state="offline">"The hub is offline. Showing the tasks as last read."</p> }.into_any()
-            } else {
+            // With its tasks read, the board shows them and the toolbar's quiet note says
+            // why they don't change (`OfflineNote`).
+            return (!loaded).then(|| {
                 view! {
                     <div class="tasks-empty" data-state="offline">
                         <h2>"The hub is offline"</h2>
@@ -958,7 +958,7 @@ fn Toolbar(
     view! {
         <div class="tasks-toolbar">
             <div class="tasks-title">
-                <div class="tasks-counts">{counts}</div>
+                <div class="tasks-counts">{counts}<OfflineNote tasks=tasks.clone()/></div>
             </div>
             <div class="tasks-tools">
                 <label class="project-switch">
@@ -1004,6 +1004,50 @@ fn Toolbar(
                 </Show>
             </div>
         </div>
+    }
+}
+
+/// After the counts, while the hub is offline and its tasks were read: "· studio offline", in
+/// the counts' grey. Its explanation is the tooltip, and shows beside it on a tap.
+#[component]
+fn OfflineNote(tasks: TasksData) -> impl IntoView {
+    const WHY: &str = "These are its tasks as it last listed them.";
+    let machines = tasks.ctx.machines;
+    let (hub, online, entries) = (tasks.hub, tasks.online, tasks.entries);
+    let explaining = RwSignal::new(false);
+    let name = move || {
+        if online.get() || entries.with(|e| e.is_none()) {
+            return None;
+        }
+        let id = hub.get()?;
+        Some(machines.with(|machines| {
+            machines
+                .iter()
+                .find(|machine| machine.host_id == id)
+                .map_or_else(|| "Hub".to_owned(), |machine| machine.name.clone())
+        }))
+    };
+    move || {
+        name().map(|name| {
+            view! {
+                <span class="offline-note" data-state="offline">
+                    <span aria-hidden="true">"·"</span>
+                    <button
+                        type="button"
+                        data-action="offline-note"
+                        title=WHY
+                        aria-expanded=move || explaining.get().to_string()
+                        aria-controls="tasks-offline-why"
+                        on:click=move |_| explaining.update(|open| *open = !*open)
+                    >
+                        {format!("{name} offline")}
+                    </button>
+                    <Show when=move || explaining.get()>
+                        <span class="offline-why" id="tasks-offline-why" aria-live="polite">{WHY}</span>
+                    </Show>
+                </span>
+            }
+        })
     }
 }
 

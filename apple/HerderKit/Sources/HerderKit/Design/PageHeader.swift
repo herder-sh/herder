@@ -16,6 +16,8 @@ struct PageHeader<Actions: View>: View {
     var icon: ProjectIcon?
     /// Makes the title a menu of the app's sections and projects.
     var switcher: Switcher?
+    /// A quiet aside after the status ("· devbox offline"), its detail on hover or tap.
+    var note: HeaderNote?
     @ViewBuilder var actions: Actions
     /// The width given the header between its margins, 0 before its first layout.
     @State private var width: CGFloat = 0
@@ -109,6 +111,10 @@ struct PageHeader<Actions: View>: View {
                     if !short { Text(status.isEmpty ? state.label : "\(state.label) ·") }
                 }
                 if !status.isEmpty { Text(status) }
+                if let note {
+                    Text("·").accessibilityHidden(true)
+                    HeaderNoteView(note: note)
+                }
             }
             .font(Theme.body).foregroundStyle(Theme.secondary)
         }
@@ -140,6 +146,36 @@ struct PageHeader<Actions: View>: View {
         } else {
             Text(title).font(Theme.page).foregroundStyle(Theme.text).lineLimit(touch ? 2 : 1).titleLine()
         }
+    }
+}
+
+/// A quiet aside in a page's header: a few words, and the sentence that explains them.
+struct HeaderNote: Equatable {
+    let text: String
+    let detail: String
+}
+
+/// A `HeaderNote` in secondary text: its detail is the tooltip, and a tap shows it in a popover.
+struct HeaderNoteView: View {
+    let note: HeaderNote
+    @State private var explaining = false
+
+    var body: some View {
+        Button { explaining.toggle() } label: { Text(note.text) }
+            .buttonStyle(.plain)
+            .font(Theme.body)
+            .foregroundStyle(Theme.secondary)
+            .help(note.detail)
+            .accessibilityHint(note.detail)
+            .popover(isPresented: $explaining) {
+                Text(note.detail)
+                    .font(Theme.body)
+                    .foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 280, alignment: .leading)
+                    .padding(Space.p16)
+                    .presentationCompactAdaptation(.popover)
+            }
     }
 }
 

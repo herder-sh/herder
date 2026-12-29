@@ -58,6 +58,14 @@ import Testing
         try await shoot(page, size: CGSize(width: 393, height: 852), named: "tasks-iphone-page-\(appearance).png", appearance)
     }
 
+    @Test(arguments: appearances) func drawsAnOfflineHubAsANote(appearance: String) async throws {
+        let (fleet, model) = try await sample(offlineHub: true)
+        try await shoot(mac(fleet, TasksView(fleet: fleet, model: model)),
+                        size: CGSize(width: 1440, height: 900), named: "tasks-mac-offline-\(appearance).png", appearance)
+        let board = TasksView(fleet: fleet, model: model, phone: true, stage: .working).environment(\.touchLayout, true)
+        try await shoot(board, size: CGSize(width: 393, height: 852), named: "tasks-iphone-offline-\(appearance).png", appearance)
+    }
+
     private func mac(_ fleet: Fleet, _ view: TasksView) -> some View {
         MacPane(fleet: fleet, view: view)
     }
@@ -65,17 +73,20 @@ import Testing
     /// The Mac's pane, its status read in its body as `DesktopShell` reads it.
     private struct MacPane: View {
         let fleet: Fleet
-        let view: TasksView
+        var view: TasksView
 
         var body: some View {
-            Pane(fleet: fleet, title: "Tasks", status: TasksView.status(fleet, model: view.model)) { view } actions: { EmptyView() }
+            var board = view
+            board.noteInHeader = true
+            return Pane(fleet: fleet, title: "Tasks", status: TasksView.status(fleet, model: view.model),
+                        note: TasksView.offlineNote(fleet, model: view.model)) { board } actions: { EmptyView() }
                 .background(.ground)
         }
     }
 
     /// A hub the person owns with acme/web and acme/api, its tasks and items, and the sessions
-    /// the tasks name.
-    private func sample() async throws -> (Fleet, FleetTasks) {
+    /// the tasks name; with `offlineHub`, also a second hub, draugelis, herder doesn't reach.
+    private func sample(offlineHub: Bool = false) async throws -> (Fleet, FleetTasks) {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
             throw CancellationError()
         }
@@ -87,7 +98,13 @@ import Testing
         hub.hosts = [FleetHost(hostId: "h-hub", hostName: "studio", online: true, lastSeen: "")]
         hub.sessions[0].projectId = TaskFixtures.web
         hub.sessions[1].projectId = TaskFixtures.api
-        fleet.setMachinesForTesting([hub])
+        var machines = [hub]
+        if offlineHub {
+            machines.append(machine("h-draugelis", name: "draugelis", sessions: [],
+                                    hosts: [FleetHost(hostId: "h-draugelis", hostName: "draugelis", online: false, lastSeen: "")],
+                                    connection: .disconnected(error: "gone")))
+        }
+        fleet.setMachinesForTesting(machines)
         for (id, title) in [("s-dark", "Add a dark mode toggle"), ("s-api", "Summarise support tickets")] {
             var script = Script(id, host: "h-hub")
             let events = [script.event(created()), script.event(.titleChanged(title: title, source: .auto)),
