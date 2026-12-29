@@ -151,15 +151,6 @@ struct State {
     agent_kept: Kept,
     /// The agent's unsent prompt between two of its sessions, whose words the chat keeps.
     agent_left: PromptDraft,
-    /// The page whose label was taken off the chat, by its id, until another shows.
-    about_off: Option<String>,
-}
-
-/// A page the agent can be told is on screen: what tells it from another, and its name.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct OnScreen {
-    id: String,
-    name: String,
 }
 
 /// Tells the client which sessions of a machine the window shows: after a reconnect they
@@ -1341,6 +1332,13 @@ impl MainWindow {
         }
         let window = self.clone();
         self.agent_chat.connect_words(move || window.keep_words());
+        let place = self.state.borrow().agent_kept.place;
+        let window = self.clone();
+        self.agent_chat.set_place(place, move |place| {
+            let kept = &mut window.state.borrow_mut().agent_kept;
+            kept.place = place;
+            kept.save();
+        });
         // Its unsent prompt goes with the person between its chat and its session in full.
         let views = [self.agent_chat.view(), &self.session_view];
         for (view, other, in_chat) in [(views[0], views[1], true), (views[1], views[0], false)] {
@@ -1362,12 +1360,6 @@ impl MainWindow {
             }
             window.open(&key);
         }));
-        let window = self.clone();
-        view.connect_about_off(move || {
-            let page = window.on_screen();
-            window.state.borrow_mut().about_off = page.map(|page| page.id);
-            window.show_agent();
-        });
         // Escape closes it, unless something open over the window takes it first.
         let keys = gtk::EventControllerKey::new();
         let window = self.clone();
@@ -1471,6 +1463,9 @@ impl MainWindow {
                     .add_draft(key, chat.view().take_draft(key));
             }
         }
+        if !open {
+            chat.view().set_about(None);
+        }
         self.tell_shown();
         self.show_agent();
         if open {
@@ -1480,20 +1475,11 @@ impl MainWindow {
         }
     }
 
-    /// The page on screen behind the agent's chat, as the agent is told of it: a session, a
-    /// project or a page of herder's; none on the Board, on Chats and over the agent's own
-    /// session.
-    fn on_screen(&self) -> Option<OnScreen> {
-        let page = |id: &str, name: String| {
-            Some(OnScreen {
-                id: id.to_owned(),
-                name,
-            })
-        };
-        let of_nav = |nav: &adw::NavigationView| {
-            let title = nav.visible_page()?.title().to_string();
-            page(&title, title.clone())
-        };
+    /// The name of the page on screen behind the agent's chat, which a message can be told
+    /// with: a session, a project or a page of herder's; none on the Board, on Chats and over
+    /// the agent's own session.
+    fn on_screen(&self) -> Option<String> {
+        let of_nav = |nav: &adw::NavigationView| Some(nav.visible_page()?.title().to_string());
         let state = self.state.borrow();
         let lists = Lists {
             machines: &state.machines,
@@ -1502,8 +1488,8 @@ impl MainWindow {
         match &state.section {
             Section::Hub => return of_nav(self.hub.widget()),
             Section::Integrations => return of_nav(self.integrations.widget()),
-            Section::Skills => return page("Skills", "Skills".into()),
-            Section::Tasks => return page("Tasks", "Tasks".into()),
+            Section::Skills => return Some("Skills".into()),
+            Section::Tasks => return Some("Tasks".into()),
             _ => {}
         }
         if !self.split.is_collapsed() || self.split.shows_content() {
@@ -1513,21 +1499,19 @@ impl MainWindow {
                 if state.agent_key.as_ref() == Some(&key) {
                     return None;
                 }
-                return page(key.session_id.as_str(), lists.title_of(&key)?);
+                return lists.title_of(&key);
             }
             if content.as_ref() == Some(self.draft.page()) {
-                return page("New session", "New session".into());
+                return Some("New session".into());
             }
         }
         match &state.section {
             Section::Project(id) => {
                 let project = lists.projects().into_iter().find(|p| p.project_id == *id)?;
-                page(id.as_str(), project.name)
+                Some(project.name)
             }
-            Section::Bots(None) => page("Bots", "Bots".into()),
-            Section::Bots(Some((host_id, bot_id))) => {
-                page(bot_id.as_str(), self.bot_name(host_id, bot_id))
-            }
+            Section::Bots(None) => Some("Bots".into()),
+            Section::Bots(Some((host_id, bot_id))) => Some(self.bot_name(host_id, bot_id)),
             _ => None,
         }
     }
@@ -1543,16 +1527,10 @@ impl MainWindow {
 
     /// Redraws the agent's line and its chat from the state.
     fn show_agent(&self) {
-        // The page behind the chat, whose label stays off only until another shows.
-        let page = self.on_screen();
         let sees = self.agent_chat.is_open() || self.agent_in_full();
         let (name, line, key, before) = {
             let mut state = self.state.borrow_mut();
             let state = &mut *state;
-            let shown = page.as_ref().map(|page| &page.id);
-            if state.about_off.as_ref() != shown {
-                state.about_off = None;
-            }
             let lists = Lists {
                 machines: &state.machines,
                 sessions: &state.sessions,
@@ -1616,10 +1594,7 @@ impl MainWindow {
             Some(_) => self.agent_chat.show_session(),
             None => self.agent_chat.show_none(&name, &line),
         }
-        let off = self.state.borrow().about_off.is_some();
-        self.agent_chat
-            .view()
-            .set_about(page.filter(|_| !off).map(|page| page.name));
+        self.agent_chat.view().set_behind(self.on_screen());
         self.tell_shown();
     }
 
@@ -2805,6 +2780,11 @@ impl MainWindow {
     /// The agent's unsent words as this device keeps them.
     pub fn kept_words(&self) -> String {
         self.state.borrow().agent_kept.words.clone()
+    }
+
+    /// Where this device keeps the agent's chat.
+    pub fn kept_place(&self) -> crate::agent_line::Place {
+        self.state.borrow().agent_kept.place
     }
 
     pub fn agent_line(&self) -> &AgentLine {

@@ -648,7 +648,7 @@ and browsers keep Ctrl's, it is J, outside a text field; Escape closes the chat 
   buttons, and composer.
 - Images and files dropped anywhere on the chat go to its composer, and on the Mac and the web so does an image pasted
   while no text has the keyboard (P39.29, P39.30). Its images show as thumbnails, each with a
-  remove button. The web takes images only.
+  remove button. Linux and the web take images only.
 - The composer says `Message Collie`, and what any session's says while a question waits or a
   turn runs.
 - **Its draft** is one, whichever session the agent runs in and also while none runs, so what is
