@@ -398,7 +398,7 @@ extension DictationTests {
             talk.voice.keepAll()
             #expect(talk.kept == "Half a thought. Ship it.")
             talk.stalls = false
-            #expect(await eventually(within: 20) { talk.kept == "Half a thought." })
+            #expect(await eventually { talk.kept == "Half a thought." })
             #expect(talk.prompts == ["Ship it."])
 
             let fails = Talk("Ship it.", fleet: try AgentSample.fleet())
@@ -417,7 +417,7 @@ extension DictationTests {
         @Test func whatHappenedWaitsWhileNobodySeesIt() async throws {
             let talk = Talk("Half a sentence", fleet: try AgentSample.fleet())
             talk.voice.toggle()
-            #expect(await eventually(within: 20) { talk.opened == 1 })
+            #expect(await eventually { talk.opened == 1 })
             _ = talk.voice.leaves()
             #expect(await talk.came(to: .problem(.notSent)))
             try await Task.sleep(for: AgentVoice.answerTime + .seconds(1))
@@ -437,7 +437,7 @@ extension DictationTests {
             let talk = Talk("Merge it", fleet: try AgentSample.fleet())
             talk.louder()
             talk.voice.toggle()
-            #expect(await eventually(within: 20) { !talk.voice.dictation.partial.isEmpty })
+            #expect(await eventually { !talk.voice.dictation.partial.isEmpty })
             talk.slows(true)
             talk.voice.toggle()
             _ = talk.voice.leaves()
@@ -506,7 +506,7 @@ extension DictationTests {
         @Test func leavingKeepsWhatIsSaidAndSendsWhatWasSent() async throws {
             let talking = Talk("Half a sentence", fleet: try AgentSample.fleet())
             talking.voice.toggle()
-            #expect(await eventually(within: 20) { talking.opened == 1 })
+            #expect(await eventually { talking.opened == 1 })
             let writing = talking.voice.leaves()
             #expect(writing)
             #expect(await talking.rests(.problem(.notSent)))
@@ -516,28 +516,28 @@ extension DictationTests {
             #expect(!over)
 
             // Send, then gone while the last words are still written down.
-            let quick = Talk("On my way out.", fleet: try AgentSample.fleet(), undo: .seconds(60))
+            let quick = Talk("On my way out.", fleet: try AgentSample.fleet(), undo: .seconds(600))
             quick.voice.toggle()
-            #expect(await eventually(within: 20) { quick.opened == 1 })
+            #expect(await eventually { quick.opened == 1 })
             quick.voice.toggle()
             #expect(quick.voice.state == .finishing)
             _ = quick.voice.leaves()
-            #expect(await eventually(within: 20) { quick.prompts == ["On my way out."] })
-            #expect(await eventually(within: 20) { quick.kept == nil })
+            #expect(await eventually { quick.prompts == ["On my way out."] })
+            #expect(await eventually { quick.kept == nil })
 
-            let sent = Talk("Ship it.", fleet: try AgentSample.fleet(), undo: .seconds(60))
+            let sent = Talk("Ship it.", fleet: try AgentSample.fleet(), undo: .seconds(600))
             await sent.hold()
             #expect(await sent.rests(.sent(answered: false)))
             let goes = sent.voice.leaves()
             #expect(goes)
-            #expect(await eventually(within: 20) { sent.prompts == ["Ship it."] })
-            #expect(await eventually(within: 20) { sent.kept == nil })
+            #expect(await eventually { sent.prompts == ["Ship it."] })
+            #expect(await eventually { sent.kept == nil })
         }
 
         /// The person can end herder once it is off the screen, before what was sent has arrived: it
         /// is in the draft until it has, and not while they are back to send it again.
         @Test func whatIsOnItsWayIsInTheDraftWhileHerderIsAway() async throws {
-            let talk = Talk("Ship it.", fleet: try AgentSample.fleet(), undo: .seconds(60))
+            let talk = Talk("Ship it.", fleet: try AgentSample.fleet(), undo: .seconds(600))
             talk.drafts.save(.init(text: "Half a thought.", images: []), for: PromptDrafts.agentKey)
             talk.stalls = true
             await talk.hold()
@@ -558,7 +558,7 @@ extension DictationTests {
             _ = talk.voice.leaves()
             #expect(talk.kept == "Half a thought. Ship it.")
             talk.stalls = false
-            #expect(await eventually(within: 20) { talk.kept == "Half a thought." })
+            #expect(await eventually { talk.kept == "Half a thought." })
             #expect(talk.prompts == ["Ship it."])
         }
 
@@ -569,7 +569,7 @@ extension DictationTests {
             talk.drafts.save(.init(text: "Half a thought.", images: []), for: PromptDrafts.agentKey)
             talk.louder()
             talk.voice.toggle()
-            #expect(await eventually(within: 20) { talk.voice.dictation.partial == "Merge it" })
+            #expect(await eventually { talk.voice.dictation.partial == "Merge it" })
             talk.hears("Merge it once it is green.")
             talk.slows(true)
             talk.voice.toggle()
@@ -602,11 +602,11 @@ extension DictationTests {
             #expect(commands.take() == nil)
             let talk = Talk("Hello.", fleet: fleet)
             talk.voice.start()
-            #expect(await eventually(within: 20) { talk.opened == 1 })
+            #expect(await eventually { talk.opened == 1 })
             talk.voice.start()
             #expect(talk.voice.state == .listening)
             talk.voice.finish()
-            #expect(await eventually(within: 20) { talk.prompts == ["Hello."] })
+            #expect(await eventually { talk.prompts == ["Hello."] })
         }
 
         /// The words name herder's page only while herder is in front, and until it is taken off.
