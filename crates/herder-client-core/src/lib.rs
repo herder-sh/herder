@@ -258,7 +258,7 @@ pub use wireguard::{WireGuardKind, WireGuardTunnel};
 /// The version of this crate's public API, `API.md`. It goes up by one with every change
 /// that can break a client: anything removed, renamed or changed in what is listed there.
 /// Additions keep it.
-pub const CLIENT_API_VERSION: u32 = 36;
+pub const CLIENT_API_VERSION: u32 = 37;
 
 /// An account to add with [`Client::add_account`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -404,6 +404,12 @@ pub struct Machine {
     /// for a daemon, and while not connected.
     #[serde(default)]
     pub placements: Vec<herder_protocol::Placement>,
+    /// On a hub, the asks this person may answer: every open question or approval request of
+    /// a session on a machine where they are an owner or a member, oldest first, as last
+    /// sent; answer one with [`Client::answer_ask`]. Empty for a daemon, and while not
+    /// connected.
+    #[serde(default)]
+    pub pending_asks: Vec<herder_protocol::PendingAsk>,
     /// For each tunnel address that sends headers on its upgrade, their names, lowercase:
     /// what a proxy in front of it wants, set with [`Client::set_address_headers`]. Their
     /// values stay in the profile.
@@ -1720,6 +1726,25 @@ impl Client {
         let body = CommandBody::ApproveAction {
             request_id,
             assertion: Box::new(assertion),
+        };
+        once(&machine, body).await.map(drop)
+    }
+
+    /// Answers one of a hub's [`Machine::pending_asks`]: `hub` is the hub that listed it, and
+    /// `host_id` and `session_id` are the ask's. The hub forwards `answer` to the session's
+    /// host for this person; the ask leaves the list once the hub sees it answered.
+    pub async fn answer_ask(
+        &self,
+        hub: HostId,
+        host_id: HostId,
+        session_id: SessionId,
+        answer: herder_protocol::SessionAnswerBody,
+    ) -> Result<(), Error> {
+        let machine = self.machine(&hub)?;
+        let body = CommandBody::AnswerAsk {
+            host_id,
+            session_id,
+            answer,
         };
         once(&machine, body).await.map(drop)
     }
