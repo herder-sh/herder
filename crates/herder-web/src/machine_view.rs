@@ -177,29 +177,26 @@ fn Workload(ctx: Ctx, host_id: HostId) -> impl IntoView {
             let connected = machines
                 .iter()
                 .any(|m| m.host_id == host_id && m.connection == ConnectionState::Connected);
-            let heard = workload::heard(machines, &host_id);
-            let online = heard.as_ref().map_or(connected, |heard| heard.online);
-            (online, heard)
+            (connected, workload::heard(machines, &host_id))
         })
     });
     move || {
-        let (online, heard) = heard.get();
+        let (connected, heard) = heard.get();
         let heard = heard?;
+        // This browser's own connection is news its hub may not have yet.
+        let online = connected || heard.online;
         if online && heard.stats.is_none() {
             return None;
         }
         let now = Timestamp::now();
         let seen = (!online).then(|| {
-            let known = heard.stats.as_ref().map(|stats| {
-                view! { <span class="caption secondary-text">{workload::last_known(stats, now)}</span> }
-            });
-            view! {
-                <p class="workload-seen">
-                    <span>{workload::last_seen(heard.last_seen, now)}</span>
-                    {known}
-                </p>
-            }
+            view! { <span>{workload::last_seen(heard.last_seen, now)}</span> }
         });
+        let known = heard.stats.as_ref().filter(|_| !heard.online).map(|stats| {
+            view! { <span class="caption secondary-text">{workload::last_known(stats, now)}</span> }
+        });
+        let seen = (seen.is_some() || known.is_some())
+            .then(|| view! { <p class="workload-seen">{seen}{known}</p> });
         let figures = heard.stats.map(|stats| {
             let warning = workload::warnings(&stats).map(|warning| {
                 view! {
