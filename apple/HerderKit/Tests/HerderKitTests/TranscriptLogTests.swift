@@ -117,6 +117,19 @@ struct TranscriptLogTests {
         #expect(!state(offset: 20250, content: 20769, height: 171).scrollsToTop(from: atEnd, ends: [20302]))
     }
 
+    /// Kept for good, an end from minutes ago took a tap on the status bar for a late jump.
+    @Test func onlyTheEndsOfTheLastSecondsAreKept() {
+        let start = ContinuousClock.now
+        var ends = TranscriptEnds()
+        ends.add(20006, at: start)
+        // The view rested there for a minute, until a block came.
+        ends.add(20302, at: start + .seconds(60))
+        #expect(ends.recent(at: start + .seconds(62)) == [20006, 20302])
+        ends.add(20598, at: start + .seconds(64))
+        #expect(ends.recent(at: start + .seconds(66)) == [20302, 20598])
+        #expect(ends.recent(at: start + .seconds(70)).isEmpty)
+    }
+
     /// A send or the arrow takes the reader to the end, and the jump lands short: on the
     /// stack's guess of its height, or before the block just sent is laid out. It moved the
     /// view down, or not at all, so it is not the reader leaving: on to the end, still

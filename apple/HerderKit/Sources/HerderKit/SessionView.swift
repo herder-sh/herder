@@ -750,6 +750,7 @@ private struct FollowsEnd: ViewModifier {
     /// row then, mid-update, left it drawing nothing where it said the rows were.
     private func clamp(to state: TranscriptScrollState) {
         movedAt = .now
+        latest.ends.add(state.endOffset)
         scroll(toOffset: state.endOffset)
     }
 
@@ -769,6 +770,7 @@ private struct FollowsEnd: ViewModifier {
     /// later. A session opened 692 pt short of its end and stayed there.
     private func toEnd() {
         movedAt = .now
+        if let state = latest.state { latest.ends.add(state.endOffset) }
         if window.reachesEnd(in: latest.blocks) {
             proxy.scrollTo(TranscriptEnd.id, anchor: .bottom)
         } else {
@@ -1030,7 +1032,7 @@ private struct FollowsEnd: ViewModifier {
                 // The geometry can report the resize before it reports the upward offset.
                 let readerScrolled = wheeled || wheeledUpSinceMoved || handJustMoved
                 #else
-                let readerScrolled = handJustMoved || state.scrollsToTop(from: old, ends: latest.ends)
+                let readerScrolled = handJustMoved || state.scrollsToTop(from: old, ends: latest.ends.recent())
                 #endif
                 var next = state.follow(from: old, follows: follows, readerScrolled: readerScrolled)
                 // A move up and away from the end, a moment after the transcript moved itself, is
@@ -1045,7 +1047,7 @@ private struct FollowsEnd: ViewModifier {
                 // The last row laid out is not the session's: at it, the reader is not at the end.
                 if !follows && !window.reachesEnd(in: blocks) { next.follows = false }
                 follows = next.follows
-                if follows, latest.ends.last != state.endOffset { latest.ends = latest.ends.suffix(4) + [state.endOffset] }
+                if follows { latest.ends.add(state.endOffset) }
                 switch next.move {
                 case .none: break
                 case .toEnd where handJustMoved:
@@ -1145,8 +1147,8 @@ private struct FollowsEnd: ViewModifier {
     var blocks: [TranscriptBlock] = []
     /// The geometry more blocks were last laid out for.
     var extended: TranscriptScrollState?
-    /// The last few ends the view followed, the latest last.
-    var ends: [CGFloat] = []
+    /// The ends the view followed or was sent to a moment ago.
+    var ends = TranscriptEnds()
     /// A check for the view standing still is due.
     var waiting = false
     /// The transcript is on screen.
