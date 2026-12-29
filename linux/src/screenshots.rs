@@ -4252,8 +4252,8 @@ fn workload_screenshots() {
                 &window.root(),
                 &dir.join(format!("linux-machine-{machine}-{name}.png")),
             );
-            // Then its foot: the rest of Workload and Agents working.
-            window.hub_scroll_to(100_000.0);
+            // Then further down: the rest of Workload and Agents working.
+            window.hub_scroll_to(450.0);
             settle(Duration::from_millis(600));
             capture(
                 &window.root(),
