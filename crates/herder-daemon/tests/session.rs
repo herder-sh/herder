@@ -2049,6 +2049,7 @@ async fn a_worktree_the_sweep_cannot_remove_is_logged_once() {
     std::fs::set_permissions(&held, Permissions::from_mode(0o755)).unwrap();
     let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     assert_eq!(log.matches("Permission denied").count(), 1, "{log}");
+    assert_eq!(log.matches("WARN").count(), 1, "nothing else: {log}");
 }
 
 #[tokio::test]

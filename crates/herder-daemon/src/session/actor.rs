@@ -2004,8 +2004,11 @@ impl Actor {
         {
             return Err(error(ErrorCode::Conflict, unsaved.to_string()));
         }
-        // The reflog goes with the worktree: journal what it knows first.
-        self.record_branches().await;
+        // The reflog goes with the worktree: journal what it knows first. An earlier try that
+        // could not delete everything took it already.
+        if worktree::is_checkout(path) {
+            self.record_branches().await;
+        }
         let session = &self.session;
         self.inner
             .worktrees

@@ -40,9 +40,14 @@ pub mod checkpoint;
 
 use std::collections::HashSet;
 use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use herder_protocol::SessionId;
+use nix::dir::{Dir, Type};
+use nix::fcntl::OFlag;
+use nix::sys::stat::Mode;
+use nix::unistd::{UnlinkatFlags, unlinkat};
 use tokio::process::Command;
 
 /// Why a worktree operation failed.
@@ -319,32 +324,51 @@ async fn delete(path: &Path) -> Result<(), Error> {
 }
 
 /// Deletes the folder `dir`, going on past what cannot be deleted; the first of that and why.
-/// Links in it are deleted, never followed.
 fn delete_all(dir: &Path) -> Result<(), (PathBuf, std::io::Error)> {
     // It stops at the first entry it cannot delete.
-    let Err(err) = std::fs::remove_dir_all(dir) else {
+    if std::fs::remove_dir_all(dir).is_ok() {
         return Ok(());
-    };
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Err((dir.to_owned(), err));
-    };
-    let mut first = None;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        // The entry's own type: a link to a folder is no folder.
-        let deleted = if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-            delete_all(&path)
-        } else {
-            std::fs::remove_file(&path).map_err(|err| (path, err))
-        };
-        if let Err(left) = deleted {
-            first.get_or_insert(left);
-        }
     }
-    match first {
+    let mut left = None;
+    match Dir::open(dir, FOLDER, Mode::empty()) {
+        Ok(open) => delete_in(open, dir, &mut left),
+        Err(err) => return Err((dir.to_owned(), err.into())),
+    }
+    match left {
         Some(left) => Err(left),
-        // What was in the way went meanwhile.
         None => std::fs::remove_dir(dir).map_err(|err| (dir.to_owned(), err)),
+    }
+}
+
+/// How [`delete_in`] opens a folder: never through a link.
+const FOLDER: OFlag = OFlag::O_DIRECTORY
+    .union(OFlag::O_NOFOLLOW)
+    .union(OFlag::O_CLOEXEC);
+
+/// Deletes what it can in `dir`, the open folder at `path`, and puts the first entry it cannot
+/// in `left`. Each entry is reached from the open folder it is in, so a folder that something
+/// swaps for a link meanwhile leads nowhere else.
+fn delete_in(mut dir: Dir, path: &Path, left: &mut Option<(PathBuf, std::io::Error)>) {
+    let entries: Vec<_> = dir.iter().flatten().collect();
+    for entry in entries {
+        let name = entry.file_name();
+        if matches!(name.to_bytes(), b"." | b"..") {
+            continue;
+        }
+        let at = path.join(OsStr::from_bytes(name.to_bytes()));
+        // Fails for anything but a folder, links to one among them.
+        let deleted = if let Ok(folder) = Dir::openat(&dir, name, FOLDER, Mode::empty()) {
+            delete_in(folder, &at, left);
+            unlinkat(&dir, name, UnlinkatFlags::RemoveDir)
+        } else if entry.file_type() == Some(Type::Directory) {
+            // One it may not read may still be empty.
+            unlinkat(&dir, name, UnlinkatFlags::RemoveDir)
+        } else {
+            unlinkat(&dir, name, UnlinkatFlags::NoRemoveDir)
+        };
+        if let Err(err) = deleted {
+            left.get_or_insert((at, err.into()));
+        }
     }
 }
 
@@ -456,7 +480,7 @@ pub async fn unsaved(path: &Path, pushed: &[String]) -> Result<Option<Unsaved>, 
 
 /// Whether `path` is the top of a checkout: a worktree has a `.git` file there, a repository a
 /// `.git` dir.
-fn is_checkout(path: &Path) -> bool {
+pub(crate) fn is_checkout(path: &Path) -> bool {
     path.join(".git").exists()
 }
 
