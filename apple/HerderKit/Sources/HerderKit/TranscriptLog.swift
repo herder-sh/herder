@@ -78,6 +78,14 @@ struct TranscriptScrollState: Equatable {
         fits || visible.maxY >= contentHeight + insetBottom - slack
     }
 
+    /// Whether a move with no drag, on the iPhone, is a tap on the status bar: the view moves as
+    /// nothing resizes. Not one back to where the end was a moment ago, one of `ends`: a jump to
+    /// the end that landed after another block had come. On a busy phone that was over half a
+    /// second later, and taken as the reader leaving, it stopped following a session that streams.
+    func scrollsToTop(from old: Self, ends: [CGFloat]) -> Bool {
+        endOffset == old.endOffset && !ends.contains { abs($0 - offsetY) <= Self.endSlack }
+    }
+
     /// What the transcript does as its geometry goes from `old` to this, for a reader who
     /// `follows` its end: whether they follow it now, and where the view goes.
     ///
