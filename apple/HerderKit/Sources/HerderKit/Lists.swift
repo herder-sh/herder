@@ -94,6 +94,9 @@ struct Lists: Equatable {
     /// The sessions with an approval or a question waiting for the user.
     var waiting: Set<SessionKey> = []
     var machines: [MachineSummary] = []
+    /// The sessions running a turn, by the machine that runs them, whichever copy is listed:
+    /// its own or a hub's. The Machines row counts them and the machine's page lists them.
+    var working: [HostId: [WorkingSession]] = [:]
     /// Each session's children: a view can walk one session's tree without reading every
     /// session, and so redrawing on every token any of them streams.
     var children: [SessionKey: [SessionKey]] = [:]
@@ -192,7 +195,28 @@ struct Lists: Equatable {
         waiting = Set(requests.map(\.session.key))
         bots = Self.bots(entries.filter { origins[$0.key] != nil }, origins: origins, waiting: waiting, now: now)
 
-        self.machines = machines.map { Self.summary($0, entries: entries, now: now) }
+        working = Self.working(zip(entries, flat).filter { $0.0.model.state == .running })
+        self.machines = machines.map { machine in
+            var summary = Self.summary(machine, entries: entries, now: now)
+            summary.working = working[machine.hostId]?.count ?? 0
+            return summary
+        }
+    }
+
+    /// The running sessions by the machine that runs them, the longest running first.
+    private static func working(_ running: [(Entry, SessionSummary)]) -> [HostId: [WorkingSession]] {
+        let sessions = running.map { entry, summary in
+            let account = entry.machine.accounts.first { $0.accountId == entry.head.accountId }
+            return (entry.origin.hostId, WorkingSession(key: entry.key, title: summary.title, project: summary.project,
+                                                        provider: entry.model.provider ?? account?.provider,
+                                                        since: entry.model.turnStartedAt))
+        }
+        return Dictionary(grouping: sessions, by: { $0.0 }).mapValues { group in
+            group.map { $0.1 }.sorted { a, b in
+                if a.since != b.since { return (a.since ?? .distantFuture) < (b.since ?? .distantFuture) }
+                return a.title < b.title
+            }
+        }
     }
 
     /// Every project a machine lists or a listed session is in, and the sessions no project

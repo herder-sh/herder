@@ -563,6 +563,20 @@ linux = "linux/src/machines.rs:card"
 web = "crates/herder-web/src/machine_view.rs:MachinePage"
 
 [[screen]]
+id = "machine-workload"
+name = "A machine page's Workload: overload warnings, CPU, load average, memory, swap, free disk and uptime; last known for an offline machine"
+apple = "WorkloadSection"
+linux = { todo = "P44.4" }
+web = { todo = "P44.5" }
+
+[[screen]]
+id = "machine-agents"
+name = "A machine page's Agents working: each session running a turn there, opening it"
+apple = "AgentsWorkingSection"
+linux = { todo = "P44.4" }
+web = { todo = "P44.5" }
+
+[[screen]]
 id = "connection-card"
 name = "Connection card"
 apple = "ConnectionCard"
