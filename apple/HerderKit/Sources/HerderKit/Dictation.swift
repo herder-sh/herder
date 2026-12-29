@@ -404,6 +404,16 @@ final class Dictation {
     /// a plain sentence the composer shows as it is.
     private static func record(_ audio: Samples.Continuation) throws -> (() -> Void) {
         #if os(iOS)
+        return try record(audio, closing: openSession())
+        #else
+        return try record(audio, closing: {})
+        #endif
+    }
+
+    #if os(iOS)
+    /// Has the iPhone's audio session record, which records nothing itself; what is returned
+    /// ends that. `mixing` leaves other apps' sound playing.
+    static func openSession(mixing: Bool = false) throws -> (() -> Void) {
         let session = AVAudioSession.sharedInstance()
         let previous = (session.category, session.mode, session.categoryOptions)
         var activated = false
@@ -412,7 +422,11 @@ final class Dictation {
             try? session.setCategory(previous.0, mode: previous.1, options: previous.2)
         }
         do {
-            try session.setCategory(.record, mode: .default, options: [])
+            if mixing {
+                try session.setCategory(.playAndRecord, mode: .default, options: .mixWithOthers)
+            } else {
+                try session.setCategory(.record, mode: .default, options: [])
+            }
             try session.setActive(true)
             activated = true
         } catch {
@@ -421,7 +435,12 @@ final class Dictation {
                 ? "Microphone in use by another app or a call. Try again when it ends."
                 : "No microphone available.")
         }
-        #endif
+        return restoreSession
+    }
+    #endif
+
+    /// Opens the microphone in a session that records already, which `closing` ends with it.
+    static func record(_ audio: Samples.Continuation, closing restoreSession: @escaping () -> Void) throws -> (() -> Void) {
         // Made only once the session records: an input node made earlier keeps the format of
         // the route it was made on, and can report a dead one (0 Hz) after a call.
         let engine = AVAudioEngine()
@@ -451,9 +470,7 @@ final class Dictation {
             }
         } catch {
             if tapped { input.removeTap(onBus: 0) }
-            #if os(iOS)
             restoreSession()
-            #endif
             throw error
         }
         // Whatever stops the engine under it ends the recording, which is then transcribed:
@@ -465,14 +482,14 @@ final class Dictation {
         ) { _ in audio.finish() })
         #if os(iOS)
         observers.append(NotificationCenter.default.addObserver(
-            forName: AVAudioSession.interruptionNotification, object: session, queue: nil
+            forName: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance(), queue: nil
         ) { notification in
             if notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue {
                 audio.finish()
             }
         })
         observers.append(NotificationCenter.default.addObserver(
-            forName: AVAudioSession.mediaServicesWereResetNotification, object: session, queue: nil
+            forName: AVAudioSession.mediaServicesWereResetNotification, object: AVAudioSession.sharedInstance(), queue: nil
         ) { _ in audio.finish() })
         #endif
         let registered = observers
@@ -480,9 +497,7 @@ final class Dictation {
             registered.forEach { NotificationCenter.default.removeObserver($0) }
             engine.stop()
             input.removeTap(onBus: 0)
-            #if os(iOS)
             restoreSession()
-            #endif
         }
     }
 

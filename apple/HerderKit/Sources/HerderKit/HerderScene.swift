@@ -41,6 +41,8 @@ public struct HerderScene: Scene {
         if case .opened(let fleet) = profile {
             WatchBridge.shared.start(fleet)
             AgentVoice.shared.fleet = fleet
+            // The control records with no window of herder's open.
+            AgentControl.shared.start(fleet)
         }
         #endif
     }
@@ -122,7 +124,9 @@ public struct HerderScene: Scene {
             #if os(iOS)
             // iOS freezes a backgrounded app and may kill its sockets; a Mac app keeps running
             // hidden or minimised, so it keeps reconnecting and keeps every list current.
-            case .background: AgentVoice.shared.background { fleet.suspend() }
+            case .background:
+                // The control, at work, has the client sleep once it is done.
+                AgentVoice.shared.background { if !AgentControl.shared.busy { fleet.suspend() } }
             #endif
             default: break
             }

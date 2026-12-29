@@ -227,7 +227,13 @@ enum ComposerWhisper {
         }
         try Task.checkCancellation()
         let results = try await model.transcribe(audioArray: samples, decodeOptions: options(language: language))
-        return results.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        return spoken(results.map(\.text))
+    }
+
+    /// The words of `texts`. Whisper writes `[BLANK_AUDIO]` where it hears noise and nobody speak,
+    /// which the agent's control would send unread.
+    static func spoken(_ texts: [String]) -> String {
+        texts.map { $0.replacingOccurrences(of: "[BLANK_AUDIO]", with: "").trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }.joined(separator: " ")
     }
 }

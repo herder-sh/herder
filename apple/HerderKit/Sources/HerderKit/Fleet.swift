@@ -133,7 +133,7 @@ public final class Fleet {
     /// When the client last told of a change, or the app last woke it; see `checkHeard`.
     @ObservationIgnored private var heard = ContinuousClock.now
     /// Whether the app is in the background, where iOS freezes it and nothing is heard.
-    @ObservationIgnored private var asleep = false
+    @ObservationIgnored private(set) var asleep = false
     /// Whether the client pings its machines, so that silence means it reaches none of them;
     /// the demo pings nothing.
     @ObservationIgnored var hearsPings = true
@@ -534,18 +534,20 @@ public final class Fleet {
         try? client.showSessions(hostId: hostId, sessionIds: shown)
     }
 
-    @ObservationIgnored private var keepsFollowing = false
+    /// Follows the client's changes. There is one, which no window owns: a window that goes
+    /// takes nothing from the next one, or from an app without any.
+    @ObservationIgnored private var following: Task<Void, Never>?
 
     /// Follows the client's changes for as long as the app runs, with or without a window.
+    /// What the client has saved shows at once, however busy the main thread is.
     func keepFollowing() {
-        guard !keepsFollowing else { return }
-        keepsFollowing = true
-        Task { await followChanges() }
+        if following == nil { following = Task.immediate { await followChanges() } }
     }
 
-    /// Follows the client's changes until it stops; runs for as long as the fleet is shown.
+    /// Follows the client's changes until it stops.
     public func follow() async {
-        if !keepsFollowing { await followChanges() }
+        keepFollowing()
+        await following?.value
     }
 
     private func followChanges() async {
