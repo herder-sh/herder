@@ -16,9 +16,9 @@ final class SecretsUITests: XCTestCase {
         XCTAssertTrue(open.waitForExistence(timeout: 30), "Hub shows no hub")
         for _ in 0..<5 where !open.isHittable { app.swipeUp() }
         open.tap()
-        let secrets = app.buttons["Secrets"].firstMatch
+        let secrets = app.segmentedControls["hub-tabs"].buttons["Secrets"]
         XCTAssertTrue(secrets.waitForExistence(timeout: 15), "the hub's page has no Secrets tab")
-        secrets.tap()
+        secrets.select("Secrets")
 
         // A set, named in the New set sheet.
         let newSet = app.buttons["secret-set-new"].firstMatch
