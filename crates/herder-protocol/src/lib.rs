@@ -13,6 +13,7 @@
 //!   that is absent from the schema and never sent; [`Provider`] keeps unknown names verbatim.
 
 mod areas;
+mod asks;
 mod attachment;
 pub mod bot_agents;
 mod bots;
@@ -44,6 +45,7 @@ mod usage;
 mod web_artifacts;
 
 pub use areas::{AreaLink, MAX_AREA_NAME_CHARS, MAX_PROJECT_AREAS, ProjectArea, ProjectAreaChange};
+pub use asks::{AskRequest, PendingAsk};
 pub use attachment::{
     Attachment, FILE_MEDIA_TYPE, IMAGE_MEDIA_TYPES, IMAGE_NOT_BACKED_UP, Image, MAX_FILE_BYTES,
     MAX_FILE_NAME_BYTES, MAX_IMAGE_BYTES, MAX_PROMPT_ATTACHMENT_BYTES, PromptFile,
