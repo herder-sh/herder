@@ -142,6 +142,8 @@ final class AgentVoice {
     /// Why nobody sees what shows: herder is off the screen, or a sheet is over the card.
     enum Unseen { case offScreen, covered }
     @ObservationIgnored private var unseen: Set<Unseen> = []
+    /// For words said from outside: whether herder is on the screen all the same (`screen`).
+    @ObservationIgnored private var onScreen = false
     @ObservationIgnored private var withKey = false
     /// Sent once the two seconds are over.
     @ObservationIgnored private var waiting: Said?
@@ -360,8 +362,8 @@ final class AgentVoice {
 
     private func deliver(_ said: Said) {
         underway.append(said)
-        // The control works with herder off the screen.
-        if outside || unseen.contains(.offScreen) { draftUnderway() }
+        // The control works with herder off the screen, mostly.
+        if outside ? !onScreen : unseen.contains(.offScreen) { draftUnderway() }
         let withKey = withKey
         delivering[said.id] = Task { [weak self] in
             guard let self else { return }
@@ -435,6 +437,20 @@ final class AgentVoice {
         for said in underway where drafted.insert(said.id).inserted { keep(said.words) }
     }
 
+    /// Takes what is still on its way out of the draft, whose composer the person would send again.
+    private func undraftUnderway() {
+        for said in underway.reversed() where drafted.remove(said.id) != nil {
+            drafts.remove(said.words, from: PromptDrafts.agentKey)
+        }
+    }
+
+    /// herder came on the screen or left it while words are said from outside, which goes on
+    /// either way: only on the screen can the person send what the draft has.
+    func screen(shows: Bool) {
+        onScreen = shows
+        if shows { undraftUnderway() } else { draftUnderway() }
+    }
+
     /// herder quits, or iOS puts it to sleep: what is not with the agent's machine goes to the
     /// draft, and nothing goes out later that is not on its way already. A recording still being
     /// written down is kept as far as it is, and whole, but not sent, if herder lives on to finish it.
@@ -472,12 +488,7 @@ final class AgentVoice {
     /// herder is on the screen again: what came meanwhile shows for its whole time.
     func returns(_ why: Unseen = .offScreen) {
         guard unseen.remove(why) != nil else { return }
-        if why == .offScreen {
-            // Still on its way: out of the composer, which the person would send again.
-            for said in underway.reversed() where drafted.remove(said.id) != nil {
-                drafts.remove(said.words, from: PromptDrafts.agentKey)
-            }
-        }
+        if why == .offScreen { undraftUnderway() }
         guard unseen.isEmpty else { return }
         if Self.tells(state) { show(state) }
     }

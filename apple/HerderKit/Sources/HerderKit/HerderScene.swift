@@ -120,11 +120,13 @@ public struct HerderScene: Scene {
                 fleet.wake()
                 #if os(iOS)
                 AgentVoice.shared.returns()
+                AgentControl.shared.voice.screen(shows: true)
                 #endif
             #if os(iOS)
             // iOS freezes a backgrounded app and may kill its sockets; a Mac app keeps running
             // hidden or minimised, so it keeps reconnecting and keeps every list current.
             case .background:
+                AgentControl.shared.voice.screen(shows: false)
                 // The control, at work, has the client sleep once it is done.
                 AgentVoice.shared.background { if !AgentControl.shared.busy { fleet.suspend() } }
             #endif

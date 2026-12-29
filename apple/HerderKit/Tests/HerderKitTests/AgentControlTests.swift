@@ -335,6 +335,46 @@ extension DictationTests {
             #expect(test.kept == nil)
         }
 
+        /// With herder on the screen its chat does not have the words that are on their way, which the
+        /// person would send again; what is typed meanwhile stays.
+        @Test func wordsOnTheirWayAreNotInTheOpenChat() async throws {
+            let test = Control("Merge it.", fleet: try AgentSample.fleet())
+            var composer = ""
+            test.drafts.composer(UUID(), of: PromptDrafts.agentKey) { composer = PromptDrafts.putting($0, to: composer, instead: $1) }
+            test.stalled = [1]
+            try await test.control.press()
+            try await test.control.press()
+            #expect(await eventually { test.control.voice.pending && test.control.voice.state == .idle })
+            #expect(composer == "Merge it.")
+            test.control.voice.screen(shows: true)
+            #expect(composer.isEmpty && test.kept == nil)
+            // Left again, herder can be ended.
+            test.control.voice.screen(shows: false)
+            #expect(composer == "Merge it." && test.kept == "Merge it.")
+            test.control.voice.screen(shows: true)
+            test.drafts.append("And then rest.", to: PromptDrafts.agentKey)
+            test.stalled = []
+            #expect(await test.ends() == AgentControl.arrived(name: "Juniper"))
+            #expect(composer == "And then rest." && test.kept == "And then rest.")
+            #expect(test.sent.count == 1)
+        }
+
+        /// Said with herder on the screen, as from Control Centre over it, words that do not go are
+        /// in the chat all the same.
+        @Test func wordsThatDoNotGoAreInTheOpenChat() async throws {
+            let test = Control("Merge it.", fleet: try AgentSample.fleet())
+            test.control.voice.screen(shows: true)
+            test.stalled = [1]
+            test.refusal = HerderError.Local(detail: "gone")
+            try await test.control.press()
+            try await test.control.press()
+            #expect(await eventually { test.control.voice.pending && test.control.voice.state == .idle })
+            #expect(test.kept == nil)
+            test.stalled = []
+            #expect(await test.ends()?.kind == .failed)
+            #expect(test.kept == "Merge it.")
+        }
+
         /// Kept words are the agent's draft alone: never one of the new sessions listed as unsent,
         /// neither now nor once herder starts anew.
         @Test func keptWordsAreNoNewSessionsDraft() async throws {

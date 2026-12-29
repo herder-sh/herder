@@ -101,6 +101,13 @@ struct HubPage: View {
                     PeopleLink(hostId: machine.hostId)
                 }
             }
+            #if os(iOS)
+            // The control sends straight to the agent's machine, with the hub out of reach too. Who
+            // the person is there is not known until the hub has connected once.
+            if tab == .overview, let machine, machine.connection != .connected {
+                SettingsList(title: "Personal agent") { AgentControlSends() }
+            }
+            #endif
         }
         .task(id: tab) {
             switch tab {

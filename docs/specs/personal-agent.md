@@ -760,8 +760,8 @@ decided: its words are sent without Face ID or the passcode.
 - **The message says so.** It ends with a blank line and `(Spoken to herder’s control on the
   iPhone, which works while it is locked)`, also when the iPhone was not locked: herder cannot tell
   for sure, as iOS reports a lock some seconds late. The words never carry a page's name.
-- **The setting**, "Send without opening herder", is beside the agent's name on the hub's page, on
-  this iPhone only, and nothing else turns it on or off. On, which is how it starts
+- **The setting**, "Send without opening herder", is beside the agent's name on the hub's page, also
+  while the hub cannot be reached, on this iPhone only, and nothing else turns it on or off. On, which is how it starts
   (`AgentControl.sendsByDefault`), words are sent. Off, they are recorded all the same and wait in
   the agent's chat, for the person to read and send. *Decided:* it starts on, for a control that
   works at once, though whoever holds the locked iPhone can then give the agent orders. *Rejected:*
@@ -770,6 +770,8 @@ decided: its words are sent without Face ID or the passcode.
   with none, counted from when herder hears the microphone. After two minutes it stops and keeps
   the words unsent, as noise never pauses. So it does when a call or another app takes the
   microphone: half a sentence is never sent.
+- **On their way**, the words are in the draft of the agent's chat too, as herder can be ended
+  without being told, but not while herder is on the screen: the person would send them again.
 - **Taking back.** A press of the control in the two seconds takes the words back. Later, while
   they are on their way, it says so and records nothing. The Live
   Activity has `Send` and `Undo` too, but iOS lets no button of one work on a locked iPhone before
