@@ -278,6 +278,56 @@ impl Pasted {
         (!reachable(&machines, held)).then(|| out_of_reach_words(&machines))
     }
 
+    /// What names the machines of a fleet link that a browser reaches only through a hub the
+    /// link doesn't name and it isn't signed in to (`held` its machines' fingerprints,
+    /// `held_hubs` their host ids): the machine's name, "this machine" with none, or "these
+    /// machines". Such a route leads nowhere in this browser, which knows neither the hub's
+    /// address nor its fingerprint, so signing in tries herder on this computer as for a link
+    /// out of reach (docs/specs/web-local-bridge.md). `None` for any other link, and for one
+    /// [`Pasted::out_of_reach`] already words.
+    pub fn behind_unknown_hub(&self, held: &[String], held_hubs: &[String]) -> Option<String> {
+        let Pasted::Fleet(link) = self else {
+            return None;
+        };
+        let machines = &link.machines;
+        let direct = |machine: &FleetMachine| {
+            held.iter()
+                .any(|held| held.eq_ignore_ascii_case(&machine.fingerprint))
+                || machine.hosts.iter().any(|host| browser_opens(host))
+        };
+        let hubs = |machine: &FleetMachine| -> Vec<String> {
+            machine
+                .hosts
+                .iter()
+                .filter_map(|host| host.strip_prefix("hub://"))
+                .map(str::to_owned)
+                .collect()
+        };
+        let known = |hub: &String| {
+            held_hubs.contains(hub)
+                || machines.iter().any(|machine| {
+                    machine
+                        .host_id
+                        .as_ref()
+                        .is_some_and(|id| id.as_str() == hub)
+                })
+        };
+        let behind: Vec<&FleetMachine> = machines
+            .iter()
+            .filter(|machine| !hubs(machine).is_empty())
+            .collect();
+        let unknown = !behind.is_empty()
+            && !machines.iter().any(direct)
+            && !machines.iter().flat_map(hubs).any(|hub| known(&hub));
+        unknown.then(|| match behind.as_slice() {
+            [one] => one
+                .name
+                .clone()
+                .unwrap_or_else(|| "this machine".to_owned()),
+            _ => "these machines".to_owned(),
+        })
+    }
+
     /// Whether signing in with what was pasted may reach its machines through herder on this
     /// computer when a browser can't reach them itself (docs/specs/web-local-bridge.md): a
     /// fleet link or a terminal's login link, which sign in. Claiming and invites don't try.
@@ -664,6 +714,45 @@ mod tests {
             &[machine(&["wg://hub/10.99.0.1:7447"], None)],
             &[]
         ));
+    }
+
+    /// A machine link as the apps share one when the hub is left out: the Mac at LAN
+    /// addresses and through the hub `hub-1`, by its host id, which the link doesn't name.
+    fn behind_hub(name: Option<&str>) -> Pasted {
+        let name = name.map(|name| format!("&name={name}")).unwrap_or_default();
+        read(&format!(
+            "herder://fleet?person=Robin&passkey=cHJvYmU&host=192.168.1.112%3A7447\
+             &host=192.168.139.3%3A7447&host=hub%3A%2F%2Fhub-1&fp={MAC_FP}{name}&id=mac-1"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_machine_reached_only_through_a_hub_the_link_doesnt_name_tries_this_computer() {
+        let link = behind_hub(Some("studio"));
+        // The browser may hold that hub, so the link isn't out of reach as P40.30 has it.
+        assert_eq!(link.out_of_reach(&[]), None);
+        assert_eq!(link.behind_unknown_hub(&[], &[]).as_deref(), Some("studio"));
+        assert_eq!(
+            behind_hub(None).behind_unknown_hub(&[], &[]).as_deref(),
+            Some("this machine")
+        );
+        // Signed in to the hub already, the browser reaches the Mac through it.
+        assert_eq!(link.behind_unknown_hub(&[], &["hub-1".to_owned()]), None);
+        // Signed in to the Mac itself, likewise.
+        assert_eq!(link.behind_unknown_hub(&[MAC_FP.to_owned()], &[]), None);
+        // A hub the link names is P40.30's case, and a reachable one no case at all.
+        let named = fleet(&["10.0.0.2:7447"], None);
+        assert!(named.out_of_reach(&[]).is_some());
+        assert_eq!(named.behind_unknown_hub(&[], &[]), None);
+        let reached = fleet(&["wss://vault.example.com"], None);
+        assert_eq!(reached.behind_unknown_hub(&[], &[]), None);
+        // Nor does it apply to links that don't sign in through a hub.
+        let login = read(&format!(
+            "herder://login?host=10.0.0.2%3A7447&fp={FP}&code=ABC-DEF"
+        ))
+        .unwrap();
+        assert_eq!(login.behind_unknown_hub(&[], &[]), None);
     }
 
     #[test]

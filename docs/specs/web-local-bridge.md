@@ -318,6 +318,27 @@ the inner connection, as it does to every connection. The bridge adds limits of 
     and that this computer is linked to it, then try again."
   - A hub that answered and refused says its own reason, as any sign-in does.
 
+  A link whose machines the browser reaches only through `hub://<hub id>`, where the link
+  doesn't name that hub and the browser isn't signed in to it, gets the same treatment
+  (2026-12-30). `reachable` lets such a link through, as the browser may hold the
+  hub, so P40.30 says nothing; before this change the page then tried no bridge, and the
+  client found no saved hub to route through, so the sign-in failed with no connection at all
+  and showed the generic "Can't reach your hub or machine" words. The page knows neither the
+  hub's address nor its fingerprint, so it can't ask the bridge for the hub. On Sign in it now
+  probes the bridge exactly as above, inside the click and with the same permission handling,
+  and puts `ws://127.0.0.1:7450/bridge/<machine fingerprint>` first in each such machine's
+  hosts. That reaches the machine when it is this computer's own daemon, and is refused
+  otherwise. When it reaches nothing, the page says, in grey:
+  - The probe didn't open: "This browser reaches *&lt;machine&gt;* only through your hub,
+    which is on your home network only. Start or update herder on this computer, then try
+    again." With no name, "this machine"; with several machines, "these machines".
+  - The probe opened: "herder on this computer can't reach your hub either. Join your home
+    network, or check that the hub is on and that this computer is linked to it, then try
+    again."
+  - The permission's and Safari's messages, and a hub that answered and refused, say what they
+    say for any link. A page served from this computer probes nothing and keeps the generic
+    words.
+
   In Safari, the Safari message replaces it: "Open this page in Chrome or Firefox, or use the
   herder app." The permission-denied message above is the bridge's own.
 - **Where it plugs into P40.30.** P40.30 decides before any sign-in:
