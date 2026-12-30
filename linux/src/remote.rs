@@ -1121,7 +1121,14 @@ impl Reach {
     /// anywhere through herder’s VPN" while none was seen working. `None` when no route covers
     /// it, or its public address says more.
     pub fn covers(&self, hub: &Machine) -> Option<String> {
-        if self.hub.check == Some(PublicCheck::Connected) {
+        // `hub.check` and `hub.address` take the relay's host for a public address of the hub's.
+        let public =
+            |a: &String| matches!(route_kind(a.clone()), RouteKind::Direct | RouteKind::Tunnel);
+        let using = hub
+            .address
+            .as_ref()
+            .filter(|_| hub.connection == ConnectionState::Connected);
+        if using.is_some_and(public) {
             return None;
         }
         // The addresses a connection may use: not one set to Don't Use, nor beside a pinned one.
@@ -1170,7 +1177,14 @@ impl Reach {
             routes.push((self.router_state, "a VPN app on this device"));
         }
         if has(RouteKind::CloudflareRelay) {
-            routes.push((self.options.relay_state(), "the Cloudflare relay"));
+            let relayed =
+                using.is_some_and(|a| route_kind(a.clone()) == RouteKind::CloudflareRelay);
+            let state = if relayed {
+                State::Working
+            } else {
+                self.options.relay_state()
+            };
+            routes.push((state, "the Cloudflare relay"));
         }
         let named = |states: &[State]| -> Vec<String> {
             routes
@@ -1188,7 +1202,7 @@ impl Reach {
         }
         // A public address says how it stands itself, over a route only set up.
         let set = named(&[State::Idle, State::Unseen]);
-        (!set.is_empty() && self.hub.address.is_none())
+        (!set.is_empty() && !hub.addresses.iter().any(public))
             .then(|| format!("Set to be reachable from anywhere through {}", joined(&set)))
     }
 
@@ -2165,6 +2179,40 @@ mod tests {
             hub.address = Some("wss://hub.example.com".to_owned());
         };
         assert_eq!(hub_row(public, home(), &[], &["tailscale:hub"]), None);
+    }
+
+    #[test]
+    fn a_hub_with_a_relay_address_is_told_from_one_with_a_public_address() {
+        const RELAY: &str = "relay+wss://herder-relay.example.workers.dev";
+        const PUBLIC: &str = "wss://hub.example.com";
+        let by_relay = Some("Reachable from anywhere through the Cloudflare relay");
+        let row = |addresses: &[&str], using: Option<&str>, tunnels: Vec<Tunnel>| {
+            hub_row(
+                |hub| {
+                    hub.addresses
+                        .extend(addresses.iter().map(|a| (*a).to_owned()));
+                    if let Some(using) = using {
+                        hub.address = Some(using.to_owned());
+                    }
+                },
+                tunnels,
+                &[],
+                &[],
+            )
+        };
+        assert_eq!(row(&[RELAY], Some(RELAY), Vec::new()).as_deref(), by_relay);
+        // The relay first among its addresses hides no real public one.
+        let both = [RELAY, PUBLIC];
+        assert_eq!(row(&both, Some(PUBLIC), Vec::new()), None);
+        assert_eq!(row(&both, Some(RELAY), Vec::new()).as_deref(), by_relay);
+        // A route only set up is said beside the relay's address, not over a public one.
+        let home = "wg://home/172.20.40.200:7447";
+        let idle = || vec![tunnel("home", false, None)];
+        assert_eq!(
+            row(&[home, RELAY], None, idle()).as_deref(),
+            Some("Set to be reachable from anywhere through your router’s VPN")
+        );
+        assert_eq!(row(&[home, RELAY, PUBLIC], None, idle()), None);
     }
 
     #[test]
