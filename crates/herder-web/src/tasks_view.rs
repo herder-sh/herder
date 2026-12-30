@@ -37,6 +37,10 @@ const KEPT_PROJECT: &str = "herder.tasksProject";
 /// Whether a project's board shows lanes, kept per project (`all` for All projects).
 const KEPT_LANES: &str = "herder.tasksLanes.";
 
+/// Whether the board shows the Basecamp to-dos assigned to the person from Basecamp projects
+/// that feed no herder project, kept in this browser; off unless "on".
+const KEPT_UNLINKED: &str = "herder.tasksUnlinkedBasecamp";
+
 fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok().flatten()
 }
@@ -82,6 +86,8 @@ pub struct TasksData {
     pub entries: RwSignal<Option<Vec<LedgerEntry>>>,
     /// The tracker items they see.
     pub items: RwSignal<Vec<TrackerTask>>,
+    /// Show the to-dos from Basecamp projects that feed no herder project.
+    pub unlinked: RwSignal<bool>,
     /// Each project's areas, in order.
     pub areas: RwSignal<BTreeMap<ProjectId, Vec<ProjectArea>>>,
     /// Why the last read failed.
@@ -136,6 +142,7 @@ impl TasksData {
         let entries = RwSignal::new(None::<Vec<LedgerEntry>>);
         let items = RwSignal::new(Vec::<TrackerTask>::new());
         let areas = RwSignal::new(BTreeMap::<ProjectId, Vec<ProjectArea>>::new());
+        let unlinked = RwSignal::new(kept(KEPT_UNLINKED).as_deref() == Some("on"));
         let cards = Memo::new(move |_| {
             let sessions = places.with(|places| tasks::sessions(places));
             let names: BTreeMap<HostId, String> = places.with(|places| {
@@ -158,6 +165,7 @@ impl TasksData {
                                     machines: &names,
                                     today: today(),
                                     asks,
+                                    unlinked: unlinked.get(),
                                 })
                             })
                         })
@@ -180,6 +188,7 @@ impl TasksData {
             online,
             entries,
             items,
+            unlinked,
             areas,
             error: RwSignal::new(None),
             projects,
@@ -333,6 +342,7 @@ fn icon(name: &'static str, class: &'static str) -> AnyView {
         "pending" => &["M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0"],
         "search" => &["M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0", "m21 21-4.3-4.3"],
         "down" => &["m6 9 6 6 6-6"],
+        "filter" => &["M3 6h18", "M7 12h10", "M10 18h4"],
         "right" => &["m9 18 6-6-6-6"],
         "plus" => &["M5 12h14", "M12 5v14"],
         "out" => &[
@@ -454,6 +464,17 @@ pub fn TasksPage(tasks: TasksData, open_session: Callback<Opened>) -> impl IntoV
         );
     });
     let selected = RwSignal::new(None::<CardKey>);
+    // Hiding the unlinked Basecamp to-dos closes the page of one of them, so that showing them
+    // again does not open it unasked.
+    let (unlinked, every) = (tasks.unlinked, tasks.cards);
+    Effect::new(move |_| {
+        if !unlinked.get()
+            && let Some(key) = selected.get_untracked()
+            && !every.with_untracked(|cards| cards.iter().any(|card| card.key == key))
+        {
+            selected.set(None);
+        }
+    });
     let sheet = RwSignal::new(None::<AreasSheet>);
     let all_done = RwSignal::new(false);
     let notice = RwSignal::new(None::<String>);
@@ -921,7 +942,8 @@ fn neighbour(
     }
 }
 
-/// The toolbar: Tasks and its counts, the project switcher, No lanes / Lanes and search.
+/// The toolbar: Tasks and its counts, the project switcher, No lanes / Lanes, search and the
+/// View menu.
 #[component]
 fn Toolbar(
     tasks: TasksData,
@@ -1036,7 +1058,47 @@ fn Toolbar(
                         }
                     />
                 </Show>
+                <ViewMenu unlinked=tasks.unlinked/>
             </div>
+        </div>
+    }
+}
+
+/// The board's View menu: "Show to-dos from unlinked Basecamp projects", off at first and kept
+/// in this browser (Decided in P43.9).
+#[component]
+fn ViewMenu(unlinked: RwSignal<bool>) -> impl IntoView {
+    let open = RwSignal::new(false);
+    let toggle = move |_| {
+        open.set(false);
+        let on = !unlinked.get_untracked();
+        unlinked.set(on);
+        keep(KEPT_UNLINKED, on.then_some("on"));
+    };
+    view! {
+        <div class="menu-anchor tasks-view-menu">
+            <button
+                class="icon-button"
+                data-action="board-view"
+                title="View"
+                aria-label="View"
+                aria-expanded=move || open.get().to_string()
+                on:click=move |_| open.update(|open| *open = !*open)
+            >
+                {icon("filter", "")}
+            </button>
+            <Show when=move || open.get()>
+                <div class="menu" role="menu">
+                    <button
+                        role="menuitemcheckbox"
+                        data-action="unlinked-basecamp"
+                        aria-checked=move || unlinked.get().to_string()
+                        on:click=toggle
+                    >
+                        "Show to-dos from unlinked Basecamp projects"
+                    </button>
+                </div>
+            </Show>
         </div>
     }
 }

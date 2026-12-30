@@ -623,6 +623,27 @@
      "project_id": "github.com/acme/web",
      "state": "running",
      "area_id": "web-bugs"
+    },
+    {
+     "tracker": "basecamp",
+     "task_id": "9101",
+     "url": "https://3.basecamp.com/100/buckets/7/todos/9101",
+     "title": "Plan the offsite",
+     "tracker_project": "7",
+     "tracker_project_name": "Office",
+     "section": "assigned_to_me",
+     "state": "new"
+    },
+    {
+     "tracker": "basecamp",
+     "task_id": "9102",
+     "url": "https://3.basecamp.com/100/buckets/7/todos/9102",
+     "title": "Renew the domain",
+     "tracker_project": "7",
+     "tracker_project_name": "Office",
+     "section": "assigned_to_me",
+     "state": "failed",
+     "message": "no project to run it in"
     }
    ]
   }

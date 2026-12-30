@@ -10,7 +10,7 @@ use herder_client_core::{CheckCount, NeedsYou, TaskStage, check_count, needs_you
 use herder_protocol::{
     AreaId, HostId, LedgerEntry, LedgerEntryId, LedgerEvidence, LedgerRefRole, LedgerRefTarget,
     LedgerStatus, LedgerWait, LedgerWriteBackState, ProjectArea, ProjectId, SessionId,
-    SessionStatus, TaskState, Timestamp, Tracker, TrackerTask,
+    SessionStatus, TaskSection, TaskState, Timestamp, Tracker, TrackerTask,
 };
 
 use crate::asks::HubAsk;
@@ -303,6 +303,9 @@ pub struct Sources<'a> {
     pub today: Timestamp,
     /// The hub's pending asks, oldest first.
     pub asks: &'a [HubAsk],
+    /// Show the Basecamp to-dos assigned to the person from Basecamp projects that feed no
+    /// herder project: this device's choice, off at first.
+    pub unlinked: bool,
 }
 
 impl Sources<'_> {
@@ -343,6 +346,7 @@ pub fn cards(sources: &Sources) -> Vec<Card> {
         sources
             .items
             .iter()
+            .filter(|item| sources.unlinked || !unlinked_basecamp(item))
             .filter(|item| !stands_for(sources.entries, item))
             .filter_map(|item| item_card(sources, item)),
     );
@@ -361,6 +365,14 @@ pub fn cards(sources: &Sources) -> Vec<Card> {
         }
     }
     cards
+}
+
+/// A Basecamp to-do assigned to the person from a Basecamp project that feeds no herder
+/// project: the board hides it unless the person shows them (Decided in P43.9).
+pub fn unlinked_basecamp(item: &TrackerTask) -> bool {
+    item.task.tracker == Tracker::Basecamp
+        && item.section == TaskSection::AssignedToMe
+        && item.project_id.is_none()
 }
 
 /// The card of a session's ask that names no task on the board: titled by the session, in its
@@ -1043,6 +1055,7 @@ mod tests {
         sessions: BTreeMap<SessionId, SessionSeen>,
         machines: BTreeMap<HostId, String>,
         asks: Vec<HubAsk>,
+        unlinked: bool,
     }
 
     impl World {
@@ -1073,6 +1086,7 @@ mod tests {
                 sessions,
                 machines: BTreeMap::new(),
                 asks: Vec::new(),
+                unlinked: false,
             }
         }
 
@@ -1086,6 +1100,7 @@ mod tests {
                 machines: &self.machines,
                 today: at("2026-12-28T00:00:00Z"),
                 asks: &self.asks,
+                unlinked: self.unlinked,
             })
         }
     }
@@ -1307,6 +1322,39 @@ mod tests {
         // A dropped task frees the item again.
         world.entries[0].spec.status = LedgerStatus::Dropped;
         assert_eq!(world.cards().len(), 2);
+    }
+
+    #[test]
+    fn assigned_basecamp_to_dos_of_unlinked_projects_show_only_when_asked() {
+        let mut world = World::new();
+        let unlinked = |id: &str, title: &str, state: TaskState| TrackerTask {
+            project_id: None,
+            area_id: None,
+            ..item(id, title, state)
+        };
+        let mut jira = unlinked("PAY-1", "Jira, unlinked", TaskState::New);
+        jira.task.tracker = Tracker::Jira;
+        let mut for_the_agent = unlinked("23", "For the agent, unlinked", TaskState::New);
+        for_the_agent.section = TaskSection::ForTheAgent;
+        world.items = vec![
+            item("11", "Linked", TaskState::New),
+            unlinked("21", "Unlinked", TaskState::New),
+            unlinked("22", "Unlinked, failed", TaskState::Failed),
+            jira,
+            for_the_agent,
+        ];
+        let sizes =
+            |cards: &[Card]| -> Vec<usize> { columns(cards).iter().map(Vec::len).collect() };
+        let cards = world.cards();
+        assert_eq!(
+            titles(&cards),
+            ["Linked", "Jira, unlinked", "For the agent, unlinked"]
+        );
+        assert_eq!(sizes(&cards), [0, 3, 0, 0, 0]);
+        world.unlinked = true;
+        let cards = world.cards();
+        assert_eq!(cards.len(), 5);
+        assert_eq!(sizes(&cards), [1, 4, 0, 0, 0]);
     }
 
     #[test]

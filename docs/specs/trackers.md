@@ -42,6 +42,8 @@ Each herder project can take its work from Basecamp, from Jira, or from both.
 
 - **Assigned to me:** every open task assigned to you, across all your tracker projects,
   linked or not. These start only when you click **Start**.
+  The Tasks board shows Basecamp's only from linked Basecamp projects unless its View menu
+  says otherwise (Decided 2026-12-30, `agent-todos.md` "Decided in P43.9").
 - **For the agent:** these start on their own (below).
   - **Basecamp:** a to-do in a source's project (and its list, if one is set) assigned to the
     project connection's person.

@@ -10,8 +10,8 @@ use herder_client_core::{
 };
 use herder_protocol::{
     AreaId, CiStatus, HostId, LedgerEntry, LedgerEntryId, LedgerEvidence, LedgerRefTarget, PrState,
-    ProjectArea, ProjectId, PullRequest, SessionId, SessionStatus, TaskState, Timestamp, Tracker,
-    TrackerTask,
+    ProjectArea, ProjectId, PullRequest, SessionId, SessionStatus, TaskSection, TaskState,
+    Timestamp, Tracker, TrackerTask,
 };
 
 /// A native task as a hub listed it.
@@ -305,6 +305,17 @@ pub struct Sources<'a> {
     pub facts: &'a dyn Fn(&HostId, &SessionId) -> Option<SessionFacts>,
     /// The person's pending asks, oldest first ([`crate::asks::all`]).
     pub asks: &'a [HubAsk],
+    /// Show the Basecamp to-dos assigned to the person from Basecamp projects that feed no
+    /// herder project: this device's choice, off at first.
+    pub unlinked: bool,
+}
+
+/// A Basecamp to-do assigned to the person from a Basecamp project that feeds no herder
+/// project: the board hides it unless the person shows them (Decided in P43.9).
+pub fn unlinked_basecamp(task: &TrackerTask) -> bool {
+    task.task.tracker == Tracker::Basecamp
+        && task.section == TaskSection::AssignedToMe
+        && task.project_id.is_none()
 }
 
 /// The area `id` and the project it belongs to, from any hub's list.
@@ -636,6 +647,7 @@ pub fn cards(sources: &Sources) -> Vec<Card> {
     let items = sources
         .items
         .iter()
+        .filter(|item| sources.unlinked || !unlinked_basecamp(&item.task))
         .filter(|item| !taken_up(sources.entries, &item.task))
         .filter_map(|item| item_card(item, sources));
     asking.into_iter().chain(entries).chain(items).collect()
@@ -1333,9 +1345,22 @@ pub mod fixtures {
         }
     }
 
-    /// The tracker items the hub lists: two new ones, and one the spaces task completes.
+    /// The tracker items the hub lists: two new ones, one the spaces task completes, and a
+    /// to-do assigned to the person from a Basecamp project that feeds no herder project.
     pub fn items() -> Vec<herder_protocol::TrackerTask> {
         vec![
+            herder_protocol::TrackerTask {
+                section: TaskSection::AssignedToMe,
+                tracker_project_name: "Office".to_owned(),
+                ..item(
+                    Tracker::Basecamp,
+                    "9101",
+                    "Plan the offsite",
+                    None,
+                    None,
+                    TaskState::New,
+                )
+            },
             item(
                 Tracker::Basecamp,
                 "9002",
@@ -1429,7 +1454,82 @@ mod tests {
             machines: &machines,
             facts: &facts,
             asks,
+            unlinked: false,
         })
+    }
+
+    #[test]
+    fn assigned_basecamp_to_dos_of_unlinked_projects_show_only_when_asked() {
+        let assigned = |tracker, id: &str, title: &str, project, state| HubTask {
+            hub: HostId::new(fixtures::HUB),
+            task: TrackerTask {
+                section: TaskSection::AssignedToMe,
+                ..fixtures::item(tracker, id, title, project, None, state)
+            },
+        };
+        let mut items = fixtures::hub_items();
+        items.extend([
+            assigned(
+                Tracker::Basecamp,
+                "9101",
+                "Linked",
+                Some(TRIP),
+                TaskState::New,
+            ),
+            assigned(Tracker::Basecamp, "9102", "Unlinked", None, TaskState::New),
+            assigned(
+                Tracker::Basecamp,
+                "9103",
+                "Unlinked, failed",
+                None,
+                TaskState::Failed,
+            ),
+            assigned(
+                Tracker::Jira,
+                "PAY-1",
+                "Jira, unlinked",
+                None,
+                TaskState::New,
+            ),
+        ]);
+        let (entries, areas, machines) = (Vec::new(), fixtures::areas(), machines());
+        let facts = |_: &HostId, _: &SessionId| None;
+        let board_of = |unlinked| {
+            let cards = cards(&Sources {
+                entries: &entries,
+                items: &items,
+                areas: &areas,
+                machines: &machines,
+                facts: &facts,
+                asks: &[],
+                unlinked,
+            });
+            board(
+                &cards,
+                &View::default(),
+                &areas,
+                &projects(),
+                fixtures::today(),
+            )
+        };
+        let hidden = board_of(false);
+        let titled = |board: &Board| -> Vec<String> {
+            board
+                .lanes
+                .iter()
+                .flat_map(|lane| lane.cells.iter().flatten())
+                .map(|card| card.title.clone())
+                .collect()
+        };
+        assert!(titled(&hidden).contains(&"Linked".to_owned()));
+        assert!(titled(&hidden).contains(&"Jira, unlinked".to_owned()));
+        assert!(!titled(&hidden).contains(&"Unlinked".to_owned()));
+        assert!(!titled(&hidden).contains(&"Unlinked, failed".to_owned()));
+        // Needs you, To do, Working, Checking, Done today.
+        assert_eq!(hidden.counts, [0, 5, 0, 0, 0]);
+        let shown = board_of(true);
+        assert!(titled(&shown).contains(&"Unlinked".to_owned()));
+        assert_eq!(shown.counts, [0, 8, 0, 0, 0]);
     }
 
     #[test]

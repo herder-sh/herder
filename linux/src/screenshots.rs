@@ -4417,3 +4417,39 @@ fn asks_screenshots() {
         );
     }
 }
+
+/// The board's View menu (P43.9): the to-do of a Basecamp project that feeds no herder project
+/// hidden, the menu open, and the to-do shown. `cargo test -p herder-gtk
+/// unlinked_basecamp_screenshots -- --ignored` writes them to `docs/screenshots/p43-9/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn unlinked_basecamp_screenshots() {
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceLight);
+    let dir = out_dir("p43-9");
+    let (window, _, _) = crate::view_tests::board_window();
+    let tasks = window.tasks_for_test();
+    window.set_size(1480, 980);
+    settle(Duration::from_millis(1000));
+    capture(&window.root(), &dir.join("linux-off.png"));
+    let mut menus: Vec<gtk::MenuButton> = Vec::new();
+    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut menus);
+    let menu = menus
+        .into_iter()
+        .find(|m| m.tooltip_text().as_deref() == Some("View"))
+        .expect("the View menu");
+    menu.popup();
+    settle(Duration::from_millis(800));
+    // The popover is a surface of its own, which the window's capture leaves out.
+    capture(
+        &menu.popover().expect("its popover"),
+        &dir.join("linux-menu.png"),
+    );
+    menu.popdown();
+    tasks.set_unlinked(true);
+    settle(Duration::from_millis(800));
+    capture(&window.root(), &dir.join("linux-on.png"));
+}
