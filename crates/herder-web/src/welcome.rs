@@ -9,7 +9,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::app::Ctx;
-use crate::bridge::{self, Failure, Found, Reach};
+use crate::bridge::{self, Failure, Reach};
 use crate::paste::{self, InviteLink, Pasted};
 use crate::sheet::QrCode;
 use crate::sign_in;
@@ -65,6 +65,8 @@ enum Stage {
     Failed(String),
     /// Opened from a sign-in link (`#join=`): signing in with it and the passkey.
     Join(FleetLink),
+    /// Signing in with the sign-in link failed, saying why; trying again signs in with it again.
+    JoinFailed(FleetLink, String),
 }
 
 /// The page a browser with no machine opens on: one Sign in, which asks herder on this
@@ -122,7 +124,7 @@ pub fn Welcome(ctx: Ctx, demo: Callback<()>) -> impl IntoView {
                 Err(err) => Err(err),
             };
             if let Err(err) = signed {
-                stage.try_set(Stage::Failed(err));
+                stage.try_set(Stage::JoinFailed(link, err));
             }
         });
     };
@@ -238,13 +240,30 @@ pub fn Welcome(ctx: Ctx, demo: Callback<()>) -> impl IntoView {
                 }
                 .into_any()
             }
+            Stage::JoinFailed(link, why) => {
+                let join = join.clone();
+                view! {
+                    <h1>{words::FAILED_TITLE}</h1>
+                    <p class="lead" role="alert" data-help="failed">{why}</p>
+                    <div class="actions">
+                        <button class="primary" data-action="try-again" on:click=move |_| join(link.clone())>
+                            {words::TRY_AGAIN}
+                        </button>
+                    </div>
+                }
+                .into_any()
+            }
         }
     };
     // Waiting for a code, or signed in, the way out to the demo and a link would only distract.
     let more = move || {
         matches!(
             stage.get(),
-            Stage::Start | Stage::NoHerder | Stage::CantReach(_) | Stage::Failed(_)
+            Stage::Start
+                | Stage::NoHerder
+                | Stage::CantReach(_)
+                | Stage::Failed(_)
+                | Stage::JoinFailed(..)
         )
     };
     view! {
@@ -283,6 +302,10 @@ pub fn Welcome(ctx: Ctx, demo: Callback<()>) -> impl IntoView {
     }
 }
 
+/// How many seconds before a code's end a failed wait counts as the code expiring: the hub's
+/// clock, which sets the end, and the browser's may differ by that much.
+const EXPIRY_SLACK: i64 = 30;
+
 /// Signs in with a code through herder on this computer, from the click: probes it for the hub
 /// it is linked to (or itself, linked to none), asks that machine for a code through its
 /// bridge, shows it on `stage` and waits for another device to approve it. What the page shows
@@ -297,9 +320,10 @@ async fn with_code_here(ctx: &Ctx, stage: RwSignal<Stage>) -> Stage {
     };
     let Some(hello) = probed.hello else {
         // A herder that answered but named nothing is older than the probe's hello.
-        return match probed.found {
-            Found::Herder => Stage::Failed(words::TOO_OLD.to_owned()),
-            Found::Nothing | Found::Unprobed => Stage::NoHerder,
+        return if probed.answered {
+            Stage::Failed(words::TOO_OLD.to_owned())
+        } else {
+            Stage::NoHerder
         };
     };
     let Some(target) = bridge::target(&hello) else {
@@ -336,8 +360,11 @@ async fn with_code_here(ctx: &Ctx, stage: RwSignal<Stage>) -> Stage {
         Err(err) => {
             ctx.welcome_held.set(false);
             match stage.get_untracked() {
-                Stage::Code { expires, .. } if Timestamp::now() >= expires => {
-                    let minutes = expires.duration_since(started).as_secs() / 60;
+                // Within half a minute of the end: the hub's clock and the browser's may differ.
+                Stage::Code { expires, .. }
+                    if expires.duration_since(Timestamp::now()).as_secs() <= EXPIRY_SLACK =>
+                {
+                    let minutes = (expires.duration_since(started).as_secs() + 30) / 60;
                     Stage::Expired(minutes)
                 }
                 _ if bridge::reached_nothing(&err) => Stage::CantReach(named),

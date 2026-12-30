@@ -133,6 +133,8 @@ pub fn reached_nothing(err: &str) -> bool {
 pub struct Probed {
     pub found: Found,
     pub hello: Option<BridgeHello>,
+    /// Whether herder on this computer answered the probe, also on a page on this computer.
+    pub answered: bool,
 }
 
 /// The machine a page signs in to through herder on this computer, as its probe named it: the
@@ -403,15 +405,14 @@ mod browser {
     /// this computer itself asks nothing, and only hears what the bridge says, if one answers.
     pub async fn prepare(asking: impl FnOnce()) -> Result<Probed, String> {
         if on_this_computer() {
-            let hello = match web_sys::WebSocket::new(&probe_url()) {
-                Ok(probe) => probe_settles(&probe, false)
-                    .await
-                    .and_then(|(_, hello)| hello),
-                Err(_) => None,
+            let (answered, hello) = match web_sys::WebSocket::new(&probe_url()) {
+                Ok(probe) => probe_settles(&probe, false).await.unwrap_or((false, None)),
+                Err(_) => (false, None),
             };
             return Ok(Probed {
                 found: Found::Unprobed,
                 hello,
+                answered,
             });
         }
         let before = permission().await;
@@ -441,6 +442,7 @@ mod browser {
                     Found::Nothing
                 },
                 hello,
+                answered: opened,
             }),
         }
     }

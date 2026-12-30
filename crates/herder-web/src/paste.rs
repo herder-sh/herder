@@ -30,7 +30,7 @@ pub fn join_link(hash: &str) -> Option<String> {
     url::form_urlencoded::parse(fragment.as_bytes())
         .find(|(key, _)| key == "join")
         .map(|(_, link)| link.trim().to_owned())
-        .filter(|link| link.starts_with("herder://fleet"))
+        .filter(|link| link.starts_with("herder://fleet?"))
 }
 
 /// What was pasted.

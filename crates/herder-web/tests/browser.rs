@@ -2832,7 +2832,7 @@ async fn a_link_whose_hub_gives_no_pass_signs_in_through_herder_on_this_computer
         daemon.hub_fingerprint,
         daemon.fingerprint
     );
-    type_into(&find(&root, "textarea#paste").await, &link);
+    type_into(&paste_field(&root).await, &link);
     click(&root, "button[data-action=passkey]").await;
     find(
         &root,

@@ -211,7 +211,12 @@ fn BrowserStep(ctx: Ctx, back: Callback<()>, close: Callback<()>) -> impl IntoVi
         stand.set(Browser::Looking);
         let ctx = look_ctx.clone();
         spawn_local(async move {
-            match fleet_people::waiting_login(&ctx, &host, &typed).await {
+            let found = fleet_people::waiting_login(&ctx, &host, &typed).await;
+            // Gone elsewhere meanwhile (back, or "No herder on that computer?"): stays there.
+            if stand.try_get_untracked() != Some(Browser::Looking) {
+                return;
+            }
+            match found {
                 Ok(waiting) => {
                     stand.try_set(Browser::Found(Request::Login {
                         host,
