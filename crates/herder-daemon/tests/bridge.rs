@@ -67,7 +67,7 @@ impl Daemon {
         }
         let loaded = herder_daemon::Config::load(Some(&config)).unwrap();
         let shutdown = CancellationToken::new();
-        let task = tokio::spawn({
+        let mut task = tokio::spawn({
             let shutdown = shutdown.clone();
             async move {
                 if hub {
@@ -89,6 +89,9 @@ impl Daemon {
         let socket = data_dir.join(control::SOCKET);
         let deadline = tokio::time::Instant::now() + TIMEOUT;
         while tokio::net::UnixStream::connect(&socket).await.is_err() {
+            if task.is_finished() {
+                panic!("the daemon ended as it started: {:?}", (&mut task).await);
+            }
             assert!(tokio::time::Instant::now() < deadline, "no control socket");
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
