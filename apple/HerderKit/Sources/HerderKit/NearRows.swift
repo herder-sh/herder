@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The transcript's rows about a screen around the view, by block id. On the iPhone only their
-/// texts are text views, to select from: one for every text of every row laid out slowed the
+/// The transcript's rows about a screen around the view, by block id. Only their texts are text
+/// views, to select from: one for every text of every row laid out slowed the
 /// scrolling to a crawl.
 @MainActor final class NearRows {
     /// Whether one row is near the view. Each its own, so that only a row that comes near, or
@@ -80,7 +80,10 @@ struct FarText: View {
     let lineLimit: Int?
 
     var body: some View {
-        Fitted(text: text, lineLimit: lineLimit) { Text(AttributedString(text)).lineLimit(lineLimit) }
+        // Not selectable, as the prose around it is: on the Mac that can bring a view of its own.
+        Fitted(text: text, lineLimit: lineLimit) {
+            Text(AttributedString(text)).lineLimit(lineLimit).textSelection(.disabled)
+        }
     }
 
     private struct Fitted: Layout {

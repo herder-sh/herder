@@ -34,7 +34,8 @@ struct TranscriptText: View {
     @State private var selectionRect = CGRect.zero
     @State private var commenting = false
     #endif
-    /// Some of it is selected: kept as it is however far it goes from the view.
+    /// Some of it is selected, or on the Mac being selected or commented on: kept as it is however
+    /// far it goes from the view.
     @State private var selecting = false
     @Environment(\.nearView) private var nearView
     @Environment(\.colorScheme) private var scheme
@@ -548,7 +549,7 @@ private extension UITextView {
 private struct SelectableTextView: NSViewRepresentable {
     let text: NSAttributedString
     let lineLimit: Int?
-    /// Told as a selection begins and ends.
+    /// Told as the reader takes it into use and lets it go; see `CodeCopyTextView.used`.
     let selecting: (Bool) -> Void
     var comment: ((NSRange) -> PassageComment?)?
 
@@ -575,13 +576,13 @@ private struct SelectableTextView: NSViewRepresentable {
 
     func updateNSView(_ view: NSTextView, context: Context) {
         (view as? CodeCopyTextView)?.comment = comment
+        (view as? CodeCopyTextView)?.used = selecting
         (view as? CodeCopyTextView)?.comments = context.environment.passageComments
         view.textContainer?.maximumNumberOfLines = lineLimit ?? 0
         view.textContainer?.lineBreakMode = lineLimit == nil ? .byWordWrapping : .byTruncatingTail
         context.coordinator.openURL = context.environment.openURL
         context.coordinator.message = context.environment.messageText
         context.coordinator.comment = comment
-        context.coordinator.selecting = selecting
         // Setting the same text again would drop a selection, as a streaming message redraws.
         if context.coordinator.text != text {
             context.coordinator.text = text
@@ -599,8 +600,6 @@ private struct SelectableTextView: NSViewRepresentable {
         var message: String?
         var comment: ((NSRange) -> PassageComment?)?
         var openURL: OpenURLAction?
-        var selecting: ((Bool) -> Void)?
-        private var selects = false
 
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
             if let span = textView.textStorage?.codeSpan(at: charIndex) {
@@ -617,10 +616,7 @@ private struct SelectableTextView: NSViewRepresentable {
             guard let view = notification.object as? CodeCopyTextView else { return }
             view.hideCommentButton()
             view.updateSelectionCommand()
-            guard selects != (view.selectedRange().length > 0) else { return }
-            selects.toggle()
-            // Not in the middle of an update of the view, which setting its text is.
-            Task { @MainActor in selecting?(selects) }
+            view.tellUsed()
         }
 
         func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
@@ -653,7 +649,13 @@ final class CodeCopyTextView: NSTextView, NSPopoverDelegate {
     weak var comments: PassageComments?
     var comment: ((NSRange) -> PassageComment?)?
     private var commentPanel: NSPanel?
-    private var editor: NSPopover?
+    private var editor: NSPopover? { didSet { tellUsed() } }
+    /// Told as the reader takes it into use and lets it go: with a selection, a press that may
+    /// become one, or a comment being written, it is not to be taken away.
+    var used: ((Bool) -> Void)?
+    private var inUse = false
+    /// The mouse is down on it.
+    private var held = false { didSet { tellUsed() } }
     private weak var observedClipView: NSClipView?
 
     private var selectionRect: CGRect? {
@@ -788,7 +790,20 @@ final class CodeCopyTextView: NSTextView, NSPopoverDelegate {
         highlight(nil)
     }
 
+    func tellUsed() {
+        let now = held || editor != nil || selectedRange().length > 0
+        guard now != inUse else { return }
+        inUse = now
+        // Not in the middle of an update of the view, which setting its text is.
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            used?(inUse)
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
+        held = true
+        defer { held = false }
         hideCommentButton()
         let plain = event.clickCount == 1 && event.modifierFlags.isDisjoint(with: [.shift, .command, .option])
         pressed = plain ? character(at: convert(event.locationInWindow, from: nil)) : nil

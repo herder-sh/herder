@@ -374,6 +374,32 @@ final class TranscriptScrollTests {
         }
     }
 
+    /// Every text of the 60 to 90 rows laid out was a text view, and following a stream slowed
+    /// down. One the reader has selected in stays, however far it goes.
+    @Test func onlyTheTextsNearTheReaderAreTextViewsAndASelectedOneStays() async throws {
+        load()
+        let scroll = try await open()
+        func views(_ view: NSView) -> [NSTextView] {
+            view.subviews.flatMap { ($0 as? NSTextView).map { [$0] } ?? views($0) }
+        }
+        let document = try #require(scroll.documentView)
+        // Past the two screens of 800 points a row goes far at, and its own height.
+        func far() -> [NSTextView] {
+            let visible = scroll.documentVisibleRect
+            return views(document).filter {
+                let frame = $0.convert($0.bounds, to: document)
+                return frame.maxY < visible.minY - 2400 || frame.minY > visible.maxY + 2400
+            }
+        }
+        #expect(scroll.top > 3000, "no rows that far: \(scroll.position)")
+        #expect(await eventually { far().isEmpty }, "\(far().count) of \(views(document).count) text views are far from the reader")
+        let selected = try #require(views(document).last { $0.string.hasPrefix("Next step") })
+        selected.setSelectedRange(NSRange(location: 0, length: 4))
+        await Self.wheel(scroll, 4000)
+        #expect(selected.window != nil, "the text selected in was taken away")
+        #expect(await eventually { far() == [selected] }, "\(far().map(\.string)) are far from the reader")
+    }
+
     /// The owner's session went blank on the Mac as a trackpad flicked it up from its end: the
     /// view jumped to the middle of the transcript, over rows it never drew.
     @Test(arguments: [false, true])
