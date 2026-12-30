@@ -107,10 +107,11 @@ enum TaskFixtures {
         tasks.map { HubTask(hub: hub, task: $0) }
     }
 
-    static func cards(entries: [LedgerEntry] = entries(), items: [TrackerTask] = items(),
+    static func cards(entries: [LedgerEntry] = entries(), items: [TrackerTask] = items(), showsUnlinked: Bool = false,
                       sessionProject: @escaping (SessionId) -> ProjectId? = { $0 == "s-api" ? api : nil }) -> [BoardCard] {
         TaskBoard.cards(entries: entries.map { HubEntry(hub: "h-hub", entry: $0) }, items: on(items),
-                        areas: [AreaKey(hub: "h-hub", projectId: web): areas], sessionProject: sessionProject)
+                        areas: [AreaKey(hub: "h-hub", projectId: web): areas], showsUnlinked: showsUnlinked,
+                        sessionProject: sessionProject)
     }
 }
 
@@ -144,6 +145,33 @@ struct TasksTests {
         #expect(titles(board.olderDone) == ["Rotate the staging keys"])
         #expect(!board.cards.contains { $0.title == "Try another font" || $0.title == "Move the blog to the new host" })
         #expect(TaskBoard.status(board.counts()) == "3 need you · 4 working · 1 checking")
+    }
+
+    @Test func toDosFromUnlinkedBasecampProjectsShowOnlyWithTheToggle() {
+        // Assigned to the person in a Basecamp project no herder project is linked to; the
+        // agent's items, the person's in linked projects and Jira's always show.
+        let unlinked = [
+            TaskFixtures.task(.basecamp, "7101", "Order the team lunch", .assignedToMe, project: nil, .new),
+            TaskFixtures.task(.basecamp, "7102", "Renew the domain", .assignedToMe, project: nil, .failed),
+            TaskFixtures.task(.basecamp, "7103", "Update the price list", .assignedToMe, project: nil, .running),
+        ]
+        let jira = TaskFixtures.task(.jira, "OPS-4", "Rotate the VPN keys", .assignedToMe, project: nil, .new)
+        let items = TaskFixtures.items() + unlinked + [jira]
+        let hidden = TaskBoard(TaskFixtures.cards(items: items), projectId: nil, areaId: nil, query: "")
+        #expect(titles(hidden.column(.toDo)).sorted() == ["Export bookings as CSV", "Rotate the VPN keys",
+                                                          "Write the onboarding email copy"])
+        #expect(hidden.counts()[.toDo] == 3)
+        #expect(hidden.counts()[.needsYou] == 3)
+        #expect(hidden.counts()[.working] == 4)
+        let shown = TaskBoard(TaskFixtures.cards(items: items, showsUnlinked: true), projectId: nil, areaId: nil, query: "")
+        #expect(titles(shown.column(.toDo)).sorted() == ["Export bookings as CSV", "Order the team lunch",
+                                                         "Renew the domain", "Rotate the VPN keys",
+                                                         "Write the onboarding email copy"])
+        #expect(shown.counts()[.toDo] == 5)
+        #expect(shown.counts()[.needsYou] == 3)
+        #expect(shown.counts()[.working] == 5)
+        #expect(TaskBoard.status(hidden.counts()) == "3 need you · 4 working · 1 checking")
+        #expect(TaskBoard.status(shown.counts()) == "3 need you · 5 working · 1 checking")
     }
 
     @Test func anItemATaskCompletesShowsOnlyAsThatTask() {
