@@ -37,7 +37,7 @@ enum Browser {
 
 /// Add to herder: what are you adding, then the one step for it. Opens on `start` when given,
 /// as the Hub's Machines opens on a computer to run agents.
-// screen: add-device
+// screen: add
 #[component]
 pub fn AddDeviceSheet(
     ctx: Ctx,
@@ -123,6 +123,7 @@ fn fleet_link(ctx: &Ctx) -> RwSignal<Option<Result<Shared, String>>> {
 }
 
 /// The phone's step: scan the link's QR code in herder on the phone.
+// screen: add-device
 #[component]
 fn PhoneStep(ctx: Ctx, back: Callback<()>, close: Callback<()>) -> impl IntoView {
     let link = fleet_link(&ctx);
@@ -169,6 +170,7 @@ fn hub_of(machines: &[Machine]) -> Option<&Machine> {
 /// The browser's step: type the code it shows; what asked shows in place, to approve with your
 /// passkey. Under it, whose browsers reach the hub; and for a computer with no herder, why and
 /// what to do.
+// screen: add-browser
 #[component]
 fn BrowserStep(ctx: Ctx, back: Callback<()>, close: Callback<()>) -> impl IntoView {
     let stand = RwSignal::new(Browser::Code);
