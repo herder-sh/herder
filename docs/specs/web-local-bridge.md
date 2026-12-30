@@ -257,9 +257,18 @@ the inner connection, as it does to every connection. The bridge adds limits of 
   3. If the state is `granted` or `prompt`, or the query throws because the browser doesn't
      know the name (Chrome before 145, Firefox before 153, Safari), it first constructs a
      `WebSocket` to `ws://127.0.0.1:7450/bridge/` itself. With no target, the bridge answers
-     it and closes it at once, without a dial (#1704): a page can't tell a refused WebSocket
-     from nothing listening, but it can tell one that opened, so the probe says whether
-     herder runs on this computer. A bridge from before #1704 refuses it, which reads as
+     it, without a dial (#1704), sends one text frame and closes it: a page can't tell a
+     refused WebSocket from nothing listening, but it can tell one that opened, so the probe
+     says whether herder runs on this computer. The frame (P46.1, #1724) is a
+     `herder_protocol::BridgeHello` as JSON (schema: `crates/herder-protocol/schema/bridge_hello.json`):
+     this machine's host id, name and certificate fingerprint, and, when it is linked, its
+     hub's fingerprint, with the hub's name and host id once the hub's hello to this machine
+     named them (`HubHello::host_id`, `host_name`; absent from older hubs, and until the
+     machine has reached its hub since its daemon started). So the page needs no link: it
+     signs in to the hub, or to this machine when it is linked to none, at
+     `ws://127.0.0.1:7450/bridge/<fingerprint>` (`docs/specs/add-device.md`). The bridge says
+     it only to the origins it admits; any process on this computer could read the same from
+     herder's config. A bridge from before P46.1 sends no frame. A bridge from before #1704 refuses it, which reads as
      nothing listening. Safari throws a `SecurityError` from the constructor; that is how the
      web app recognizes Safari, rather than by user agent. Verify this at implementation. In
      the `prompt` state, this probe is what raises Chrome's or Firefox's prompt, and it

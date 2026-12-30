@@ -807,6 +807,13 @@ pub struct HubHello {
     /// valid, absent otherwise, and then the host holds no enrollment.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wireguard: Option<crate::WireGuardEnrollment>,
+    /// The hub's own host id, which the host's bridge names it by to the web app
+    /// ([`crate::BridgeHub`]). Absent from older hubs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_id: Option<HostId>,
+    /// The hub's display name, as its clients' hellos name it. Absent from older hubs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_name: Option<String>,
 }
 
 /// A person's request to edit an artifact, as the hub sends it to the host that runs it.

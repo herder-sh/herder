@@ -30,7 +30,7 @@ use tracing::{info, warn};
 use super::hub_commands::unavailable;
 use super::install::LocalHub;
 use super::route::HubRoute;
-use super::{HostSecrets, HubCommands, Replicator};
+use super::{HostSecrets, HubCommands, HubNamed, Replicator};
 use crate::auth::control::Request;
 use crate::config::{self, HubConfig};
 use crate::session::SessionManager;
@@ -72,6 +72,8 @@ pub struct Link {
     /// The way to the hub through its WireGuard, shared by every replicator: the tunnel
     /// outlives a change of the link.
     route: Arc<HubRoute>,
+    /// What the hub said of itself, shared by every replicator.
+    named: Arc<HubNamed>,
     /// Where agents' schedule commands go, through whichever replicator is connected.
     commands: Arc<HubCommands>,
 }
@@ -92,6 +94,7 @@ impl Link {
             state: Mutex::new(State::default()),
             relayed: Arc::default(),
             route: HubRoute::new(setup.data_dir.clone(), setup.own_vpn.clone()),
+            named: Arc::default(),
             commands: Arc::default(),
             setup,
         };
@@ -199,6 +202,11 @@ impl Link {
             ));
         }
         self.commands.personal_agent(person, command).await
+    }
+
+    /// The id and name the hub this host replicates to now said it has, once it said so.
+    pub fn hub_named(&self) -> Option<(herder_protocol::HostId, String)> {
+        self.named.named(&self.hub()?.fingerprint)
     }
 
     /// The hub this host replicates to now.
@@ -467,6 +475,7 @@ impl Link {
             secrets: Arc::clone(&self.setup.secrets),
             relayed: Arc::clone(&self.relayed),
             route: Arc::clone(&self.route),
+            named: Arc::clone(&self.named),
             commands: Arc::clone(&self.commands),
         })
     }

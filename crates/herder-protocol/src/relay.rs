@@ -139,6 +139,47 @@ pub fn bridge_target(path: &str) -> Option<&str> {
     fingerprint.then_some(target)
 }
 
+/// What the bridge's probe, [`bridge_path`] with no target, says before it closes: one text
+/// frame of JSON naming this computer's machine and, when it is linked, its hub. The web app
+/// needs no link to sign in through the bridge: it pins the hub, or the machine on its own,
+/// by the fingerprint named here. The bridge says it only to the origins it admits; any
+/// process on the computer can read the same from herder's config.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BridgeHello {
+    /// The machine whose daemon runs the bridge.
+    pub machine: BridgeMachine,
+    /// The hub that machine is linked to; absent when it is linked to none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hub: Option<BridgeHub>,
+}
+
+/// The machine whose daemon runs the bridge, in a [`BridgeHello`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BridgeMachine {
+    /// Its host id.
+    pub host_id: HostId,
+    /// Its display name.
+    pub name: String,
+    /// SHA-256 of its certificate, lowercase hex: [`bridge_path`]'s target for a stream to it.
+    pub fingerprint: String,
+}
+
+/// The hub a machine is linked to, in a [`BridgeHello`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BridgeHub {
+    /// SHA-256 of its certificate, lowercase hex: [`bridge_path`]'s target for a stream to it.
+    pub fingerprint: String,
+    /// Its display name, as its hello to the machine named it ([`crate::HubHello::host_name`]);
+    /// absent until the machine has reached it since its daemon started, or from an older
+    /// hub.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Its host id, as its hello to the machine named it ([`crate::HubHello::host_id`]);
+    /// absent when `name` is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_id: Option<HostId>,
+}
+
 /// `id`, with every byte but an unreserved one (RFC 3986) percent-encoded.
 fn encode(id: &str) -> String {
     let mut encoded = String::with_capacity(id.len());

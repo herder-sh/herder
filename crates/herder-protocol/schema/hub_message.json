@@ -2062,6 +2062,24 @@
           "description": "Whether the hub forwards this host to its CLIProxyAPI over relay connections\n([`crate::RelayRoute::Proxy`]); sent, without `cliproxyapi`, by a hub that runs one,\nholds this host's client key and is configured with no address hosts reach the proxy\nat. The host then points its CLIs at a listener of its own on loopback, which forwards\neach connection through the hub, and runs the hub's provider logins as it does with\n`cliproxyapi`.",
           "type": "boolean"
         },
+        "host_id": {
+          "description": "The hub's own host id, which the host's bridge names it by to the web app\n([`crate::BridgeHub`]). Absent from older hubs.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HostId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "host_name": {
+          "description": "The hub's display name, as its clients' hellos name it. Absent from older hubs.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "relay_grant": {
           "description": "A token for the hub's Durable Object relay, sent to a host whose hello set\n`cloudflare_relay` while the relay is up: the host keeps a control WebSocket to it,\n`<url>/hosts/<host id>`, and opens `<url>/streams/<stream id>` for each stream it\nasks for (`docs/remote-access.md`). Renewed with [`HubMessage::RelayGrant`].",
           "anyOf": [

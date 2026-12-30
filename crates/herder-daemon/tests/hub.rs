@@ -296,6 +296,7 @@ impl HostDaemon {
                     commands: host_commands,
                     relayed: Arc::default(),
                     route: herder_daemon::hub::route::HubRoute::new(dir.to_path_buf(), None),
+                    named: Default::default(),
                 };
                 tokio::spawn(replicator.run(shutdown));
                 sessions
