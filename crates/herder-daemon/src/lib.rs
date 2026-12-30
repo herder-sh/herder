@@ -350,7 +350,7 @@ pub async fn serve(
     });
     sessions.resume().await?;
     let listeners = listen::bind(&config.listen).await?;
-    let listen = listen::local_addrs(&listeners)?;
+    let listen = listeners.addresses().to_vec();
     let tunnel = listen::bind_tunnel(config.tunnel).await?;
     let bridge = listen::bind_bridge(config.bridge).await;
     let control = auth::control::bind(data_dir.root())?;
@@ -425,7 +425,7 @@ pub async fn serve(
     if let Some(bridge) = bridge {
         server.run_bridge(bridge, shutdown.clone())?;
     }
-    server.run_tunneled(listeners, tunnel, shutdown).await;
+    server.run_on(listeners, tunnel, shutdown).await;
     terminals.close_all();
     if let Err(err) = last_save.await {
         warn!("cannot save the hub's runs: {err}");
@@ -547,6 +547,36 @@ mod tests {
         let mut both = std::fs::OpenOptions::new();
         let _reader = both.read(true).write(true).open(pipe).unwrap();
         assert!(early.is_err(), "serve returned before the save: {early:?}");
+        task.await.unwrap().unwrap();
+    }
+
+    /// A `listen` address no interface has, as a VPN's while it is off, leaves the daemon
+    /// serving on the others instead of exiting.
+    #[tokio::test]
+    async fn serve_skips_a_listen_address_that_cannot_be_assigned() {
+        let tmp = tempfile::tempdir().unwrap();
+        let free = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let loopback = free.local_addr().unwrap();
+        drop(free);
+        let mut config = config(tmp.path());
+        config.listen = vec!["192.0.2.1:0".parse().unwrap(), loopback];
+        let shutdown = CancellationToken::new();
+        let task = tokio::spawn({
+            let shutdown = shutdown.clone();
+            async move {
+                let (adapters, probes) = (session::Adapters::new(), usage::Probes::new());
+                let accounts = session::Accounts::new();
+                serve(&config, adapters, probes, accounts, None, shutdown).await
+            }
+        });
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
+        while tokio::net::TcpStream::connect(loopback).await.is_err() {
+            assert!(!task.is_finished(), "serve exited: {:?}", task.await);
+            assert!(tokio::time::Instant::now() < deadline, "never listened");
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert!(!task.is_finished());
+        shutdown.cancel();
         task.await.unwrap().unwrap();
     }
 }

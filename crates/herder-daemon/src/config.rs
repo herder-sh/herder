@@ -10,7 +10,10 @@
 //! listen = ["127.0.0.1:7447", "100.124.135.114:7447"] # loopback and a Tailscale address only
 //! ```
 //!
-//! A list may not be empty or name an address twice.
+//! A list may not be empty or name an address twice. An address no interface has yet, such
+//! as a VPN's while it is off, is skipped and tried again every 30 seconds while the daemon
+//! serves on the others, and is still named; the daemon fails only when it can bind none, or
+//! when a port is taken, as by another daemon.
 //!
 //! `tunnel` is where `cloudflared`, on this machine, delivers clients that reach the daemon at
 //! a public hostname through a Cloudflare Tunnel (`service: http://127.0.0.1:7448` in its

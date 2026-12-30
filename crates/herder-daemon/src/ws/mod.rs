@@ -1451,10 +1451,17 @@ impl<B: Backend> Server<B> {
         tunnel: Option<TcpListener>,
         shutdown: CancellationToken,
     ) {
-        match listen::local_addrs(&listeners) {
-            Ok(listen) => self.listening_on(listen),
-            Err(err) => warn!("cannot tell the addresses the server listens on: {err}"),
-        }
+        self.run_on(listeners.into(), tunnel, shutdown).await;
+    }
+
+    /// [`Server::run_tunneled`] on the `listen` addresses, some of which may be bound late.
+    pub(crate) async fn run_on(
+        self,
+        mut listeners: listen::Listeners,
+        tunnel: Option<TcpListener>,
+        shutdown: CancellationToken,
+    ) {
+        self.listening_on(listeners.addresses().to_vec());
         let fanout = Arc::clone(&self.shared.fanout);
         let flusher = tokio::spawn({
             let shutdown = shutdown.clone();
@@ -1464,7 +1471,7 @@ impl<B: Backend> Server<B> {
         loop {
             let (accepted, tunneled) = tokio::select! {
                 () = shutdown.cancelled() => break,
-                accepted = acceptor.accept(&listeners) => (accepted, false),
+                accepted = acceptor.accept(&mut listeners) => (accepted, false),
                 accepted = listen::accept_tunneled(tunnel.as_ref()) => (accepted, true),
             };
             match accepted {

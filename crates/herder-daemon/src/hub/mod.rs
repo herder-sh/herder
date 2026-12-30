@@ -466,10 +466,19 @@ impl Server {
         tunnel: Option<TcpListener>,
         shutdown: CancellationToken,
     ) {
-        match listen::local_addrs(&listeners) {
-            Ok(listen) => self.shared.clients.listening_on(listen),
-            Err(err) => warn!("cannot tell the addresses the hub listens on: {err}"),
-        }
+        self.run_on(listeners.into(), tunnel, shutdown).await;
+    }
+
+    /// [`Server::run_tunneled`] on the `listen` addresses, some of which may be bound late.
+    pub(crate) async fn run_on(
+        self,
+        mut listeners: listen::Listeners,
+        tunnel: Option<TcpListener>,
+        shutdown: CancellationToken,
+    ) {
+        self.shared
+            .clients
+            .listening_on(listeners.addresses().to_vec());
         // Every host is offline until it connects.
         self.shared.fleet.refresh_hosts().await;
         tokio::spawn(retention::run(
@@ -512,7 +521,7 @@ impl Server {
         loop {
             let (accepted, tunneled) = tokio::select! {
                 () = shutdown.cancelled() => break,
-                accepted = acceptor.accept(&listeners) => (accepted, false),
+                accepted = acceptor.accept(&mut listeners) => (accepted, false),
                 accepted = listen::accept_tunneled(tunnel.as_ref()) => (accepted, true),
             };
             match accepted {
@@ -591,7 +600,7 @@ async fn serve_with(
         );
     }
     let listeners = listen::bind(&config.listen).await?;
-    let listen = listen::local_addrs(&listeners)?;
+    let listen = listeners.addresses().to_vec();
     let tunnel = listen::bind_tunnel(config.tunnel).await?;
     let fingerprint = tls.fingerprint().to_owned();
     let server = Server::new(
@@ -689,9 +698,7 @@ async fn serve_with(
         archive_retention_days = config.retention.archive_days,
         "herder hub started"
     );
-    server
-        .run_tunneled(listeners, tunnel, shutdown.clone())
-        .await;
+    server.run_on(listeners, tunnel, shutdown.clone()).await;
     info!("herder hub stopped");
     Ok(())
 }
