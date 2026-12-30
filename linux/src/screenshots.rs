@@ -4453,3 +4453,23 @@ fn unlinked_basecamp_screenshots() {
     settle(Duration::from_millis(800));
     capture(&window.root(), &dir.join("linux-on.png"));
 }
+
+/// Hub's Overview while herder on this computer isn't running, with the daemon's error and
+/// Start (#1705): `cargo test -p herder-gtk local_herder_screenshots -- --ignored` writes it to
+/// `docs/screenshots/linux-local-herder/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn local_herder_screenshots() {
+    let runtime = tokio::runtime::Runtime::new().expect("a tokio runtime");
+    let _runtime = runtime.enter();
+    let client = crate::app::open_demo().expect("the demo opens");
+    let dir = out_dir("linux-local-herder");
+    let window = demo_window(&client);
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.local_herder_for_test(
+        crate::local_herder::State::Down,
+        Some("herder: listening on 100.64.0.7:7447: Cannot assign requested address (os error 99)"),
+    );
+    settle(Duration::from_millis(800));
+    capture(&window.root(), &dir.join("hub.png"));
+}

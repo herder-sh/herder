@@ -495,6 +495,9 @@ struct MachinesView: View {
             left = UnsignedMachines.left
             unpaired = await fleet.unpairedHubs()
         }
+        #if os(macOS)
+        .task { LocalHerderWatch.shared.watch(fleet) }
+        #endif
         // Each hub's public name, looked up once it shows, and again when it changes.
         .task(id: structure.hubs.compactMap(\.lookup)) {
             for name in structure.hubs.compactMap(\.lookup) where resolved[name] == nil {
@@ -508,11 +511,21 @@ struct MachinesView: View {
     @ViewBuilder private func hubLine(_ hub: SetupStructure.Hub) -> some View {
         if let hostId = hub.hostId {
             RemoteAccessReader(fleet: fleet, hub: hostId) { access, _ in
-                HubLine(hub: covered(hub, by: access), open: { pages.open(.hub(hostId)) }, signIn: {})
+                HubLine(hub: covered(hub, by: access), local: localHerder, open: { pages.open(.hub(hostId)) }, signIn: {})
             }
         } else {
             HubLine(hub: hub, open: {}, signIn: { sheet = .addMachine(hub: hub.unpaired) })
         }
+    }
+
+    /// Whether herder on this Mac runs: while it doesn't, the app's own route to a hub isn't
+    /// this Mac being on it.
+    private var localHerder: LocalHerderState {
+        #if os(macOS)
+        LocalHerderWatch.shared.state
+        #else
+        .running
+        #endif
     }
 
     private func covered(_ hub: SetupStructure.Hub, by access: FleetReach) -> SetupStructure.Hub {
@@ -587,6 +600,8 @@ struct MachinesView: View {
 /// and offers Sign In.
 private struct HubLine: View {
     let hub: SetupStructure.Hub
+    /// herder on this Mac, which the app's own connection to the hub doesn't stand for.
+    var local = LocalHerderState.running
     let open: () -> Void
     let signIn: () -> Void
 
@@ -613,7 +628,7 @@ private struct HubLine: View {
     private var subtitle: String {
         if let invitation = hub.invitation { return invitation }
         guard let connection = hub.connection else { return hub.reachability }
-        return "\(MachinesView.status(connection)) · \(hub.reachability)"
+        return "\(local.hubStatus(connection)) · \(hub.reachability)"
     }
 
     /// The leading column's width, which a machine's mark shares so names line up.

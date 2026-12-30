@@ -22,7 +22,10 @@ final class ThisMacAgent {
     nonisolated static let binary = Bundle.main.bundleURL.appending(path: "Contents/Helpers/herder")
     nonisolated private static let plist = Bundle.main.bundleURL.appending(path: "Contents/Library/LaunchAgents/\(label).plist")
     /// Where `herder service install` puts the same daemon's agent.
-    private static let cliPlist = URL.homeDirectory.appending(path: "Library/LaunchAgents/\(label).plist")
+    nonisolated private static let cliPlist = URL.homeDirectory.appending(path: "Library/LaunchAgents/\(label).plist")
+
+    /// Whether `herder service install`'s agent is on this Mac, however it runs herder.
+    nonisolated static var terminalPlistExists: Bool { FileManager.default.fileExists(atPath: cliPlist.path) }
 
     private let service = SMAppService.agent(plistName: "\(label).plist")
     /// The agent's state as last read.
@@ -55,7 +58,7 @@ final class ThisMacAgent {
 
     /// The binary `herder service install`'s agent runs, when it runs `herder daemon` on the
     /// default config, as the app's agent does; nil with no such agent, or one run another way.
-    private static var terminalProgram: String? {
+    nonisolated private static var terminalProgram: String? {
         guard let data = try? Data(contentsOf: cliPlist),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               let arguments = plist["ProgramArguments"] as? [String],
@@ -269,12 +272,38 @@ final class ThisMacAgent {
         }
     }
 
+    /// Runs `herder service <action>` ("restart", "install") with the herder Terminal installed,
+    /// else the app's own; why it failed, or nil. The sandboxed build can run neither, and says
+    /// to run it in Terminal.
+    nonisolated static func service(_ action: String) async -> String? {
+        let local = localBinary.path
+        let program = terminalProgram
+            ?? (FileManager.default.isExecutableFile(atPath: local) ? local : nil)
+            ?? (bundled ? binary.path : nil)
+        let inTerminal = "Run herder service \(action) in Terminal."
+        guard let program else { return inTerminal }
+        return await Task.detached {
+            let service = Process()
+            service.executableURL = URL(filePath: program)
+            service.arguments = ["service", action]
+            let pipe = Pipe()
+            service.standardOutput = pipe
+            service.standardError = pipe
+            guard (try? service.run()) != nil else { return inTerminal }
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            service.waitUntilExit()
+            guard service.terminationStatus != 0 else { return nil }
+            let output = String(decoding: data, as: UTF8.self).split(separator: "\n").last
+            return output.map { String($0).trimmingCharacters(in: .whitespaces) } ?? inTerminal
+        }.value
+    }
+
     /// The daemon's own log, as `settle_app_agent` (herder-daemon) opens it.
     private static let log = URL.homeDirectory.appending(path: "Library/Logs/herder/daemon.log")
 
     /// The last error among the last lines of the daemon's log: a tracing ERROR line, or the
     /// `herder: …` line it prints when it exits on one.
-    private static func lastLoggedError() -> String? {
+    static func lastLoggedError() -> String? {
         guard let handle = try? FileHandle(forReadingFrom: log) else { return nil }
         defer { try? handle.close() }
         let end = (try? handle.seekToEnd()) ?? 0
