@@ -102,8 +102,7 @@ pub fn after_redraw(board: NodeRef<leptos::html::Div>, before: HashMap<String, S
             .filter_map(|at| cards.item(at))
             .filter_map(|node| node.dyn_into::<Element>().ok())
             .collect();
-        // A redraw that moves no card to another column or lane leaves the cards, and any
-        // still gliding, as they are.
+        // A redraw that moves no card to another column or lane animates nothing.
         let moved = spots(board)
             .iter()
             .any(|(key, now)| before.get(key).is_some_and(|was| was.place != now.place));

@@ -1216,7 +1216,8 @@ fn DesktopBoard(
     move || {
         // Where each card is now, read before it is drawn again, to move the cards that moved;
         // none when the person changed how they look at the board.
-        let view_now = view.get_untracked();
+        // Tracked, so the view drawn is always the one shown.
+        let view_now = view.get();
         let same_view = drawn_view.get_value().as_ref() == Some(&view_now);
         drawn_view.set_value(Some(view_now));
         let before = board_ref

@@ -1222,6 +1222,16 @@ impl TasksPage {
     fn draw_board(&self, drawn: &Drawn) {
         // A reply being typed keeps the focus as the board is drawn anew.
         let focused = crate::asks::focused_reply(&self.board);
+        // Each card's height as it is on screen, before the board is cleared and it moves.
+        {
+            let mut state = self.state.borrow_mut();
+            let state = &mut *state;
+            for (key, place) in &mut state.places {
+                if let Some(slot) = state.slots.get(key) {
+                    place.height = slot.revealer.height();
+                }
+            }
+        }
         let status_holder = self
             .content
             .child_by_name("status")
@@ -1344,13 +1354,7 @@ impl TasksPage {
         // stay as they are.
         let (was, animate) = {
             let mut state = self.state.borrow_mut();
-            let mut was = std::mem::take(&mut state.places);
-            // Each card's height as it is on screen, before it moves.
-            for (key, place) in &mut was {
-                if let Some(slot) = state.slots.get(key) {
-                    place.height = slot.revealer.height();
-                }
-            }
+            let was = std::mem::take(&mut state.places);
             let same_view = state.placed_in.as_ref() == Some(&drawn.view);
             state.placed_in = Some(drawn.view.clone());
             let animate =
