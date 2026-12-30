@@ -24,7 +24,6 @@ pub async fn with_passkey(
     passkeys: Vec<String>,
     expires: Option<Timestamp>,
 ) -> Result<(), String> {
-    let describe = |err| describe_link(err, expires, Timestamp::now());
     let mut first_failure = None;
     let mut signed_in = false;
     for target in targets {
@@ -32,6 +31,8 @@ pub async fn with_passkey(
             signed_in = true;
             continue;
         }
+        let name = target.name.clone();
+        let describe = |err| describe_link(err, name.as_deref(), expires, Timestamp::now());
         let result = async {
             let pending = ctx
                 .client
@@ -67,11 +68,12 @@ pub async fn with_code(
     expires: Option<Timestamp>,
     shown: impl FnOnce(String, Timestamp) + Send + 'static,
 ) -> Result<(), String> {
+    let name = target.name.clone();
     ctx.client
         .log_in(target, move |code, at| shown(code.to_owned(), at))
         .await
         .map(drop)
-        .map_err(|err| describe_link(err, expires, Timestamp::now()))
+        .map_err(|err| describe_link(err, name.as_deref(), expires, Timestamp::now()))
 }
 
 /// You as the machines this browser is signed in to know you, with your passkeys; none for a
