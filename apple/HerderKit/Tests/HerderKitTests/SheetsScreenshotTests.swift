@@ -36,7 +36,7 @@ import Testing
     func drawsEveryArtifactCard(scheme: ColorScheme, width: Double) async throws {
         let (fleet, key) = try artifactFleet()
         let cards = VStack(spacing: 16) {
-            ForEach(fleet.artifacts(of: key)) { ArtifactBlock(artifact: $0, fleet: fleet, key: key) }
+            ForEach(fleet.artifacts(of: key)) { ArtifactBlock(artifact: $0, versions: fleet.versions(of: $0, in: key), fleet: fleet, key: key) }
         }
         .padding(16)
         try await shoot(cards, width: width, named: "artifact-cards-\(width > 500 ? "mac" : "iphone")", scheme: scheme,

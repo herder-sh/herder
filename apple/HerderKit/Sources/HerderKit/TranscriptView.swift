@@ -146,8 +146,8 @@ struct TranscriptBlockView: View, Equatable {
             .frame(maxWidth: .infinity, alignment: .leading)
         case .tools(_, let calls):
             ToolGroup(calls: calls)
-        case .artifact(let artifact):
-            ArtifactBlock(artifact: artifact, fleet: fleet, key: key)
+        case .artifact(let artifact, let versions):
+            ArtifactBlock(artifact: artifact, versions: versions, fleet: fleet, key: key)
         case .agents(_, let agents):
             NativeAgentGroup(agents: agents, fleet: fleet, key: key)
         case .children(_, let children) where fleet.isPersonalAgent(key):

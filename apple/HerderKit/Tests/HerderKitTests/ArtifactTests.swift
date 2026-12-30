@@ -1,5 +1,7 @@
+import AVFoundation
 import Foundation
 import Herder
+import ImageIO
 @testable import HerderKit
 import Testing
 
@@ -28,7 +30,7 @@ struct ArtifactTests {
             .turnCompleted(turnId: "t1", usage: nil),
         ])
         let blocks = Transcript.blocks(model)
-        guard blocks.count == 3, case .tools(_, let before) = blocks[0], case .artifact(let artifact) = blocks[1],
+        guard blocks.count == 3, case .tools(_, let before) = blocks[0], case .artifact(let artifact, _) = blocks[1],
               case .tools(_, let after) = blocks[2] else {
             Issue.record("unexpected blocks: \(blocks)")
             return
@@ -216,11 +218,16 @@ struct ArtifactTests {
             created(), publish("v1", "v1"), publish("icon", nil), publish("v2", "v2"), publish("chart", nil),
             publish("v3", "v3"),
         ])
-        let artifacts = model.log.compactMap { if case .artifact(let artifact) = $0 { artifact } else { nil } }
+        let artifacts = model.artifacts
         #expect(artifacts.map(\.version?.versionId) == ["v1", nil, "v2", nil, "v3"])
         #expect(artifacts.newest.map(\.title) == ["icon", "chart", "v3"])
-        #expect(artifacts.versions(of: artifacts[0]).map(\.title) == ["v1", "v2", "v3"])
-        #expect(artifacts.versions(of: artifacts[1]).map(\.title) == ["icon"])
+        #expect(model.versions(of: artifacts[0]).map(\.title) == ["v1", "v2", "v3"])
+        #expect(model.versions(of: artifacts[1]).map(\.title) == ["icon"])
+        // The transcript hands each artifact's block its versions.
+        let versions = Transcript.blocks(model).compactMap { block -> [String]? in
+            if case .artifact(_, let versions) = block { versions.map(\.title) } else { nil }
+        }
+        #expect(versions == [["v1", "v2", "v3"], ["icon"], ["v1", "v2", "v3"], ["chart"], ["v1", "v2", "v3"]])
     }
 
     /// A picture shows at its natural size, never wider than its column nor taller than the cap;
@@ -247,5 +254,54 @@ struct ArtifactTests {
         #expect(PageLayout.previewHeight(200, width: 680) == 200)
         #expect(PageLayout.previewHeight(2000, width: 680) == PictureLayout.maxHeight)
         #expect(PageLayout.previewHeight(2000, width: 358) == CGFloat(358) * 3 / 4)
+    }
+
+    /// A picture's size in points follows the resolution it declares: a 2x screenshot saved at
+    /// 144 dpi shows at half its pixels; one that declares none, at its pixels.
+    @Test func aPictureShowsAtTheSizeItsResolutionSays() throws {
+        func png(dpi: Double?) throws -> Data {
+            let context = try #require(CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+                                                 space: CGColorSpaceCreateDeviceRGB(),
+                                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            let image = try #require(context.makeImage())
+            let data = NSMutableData()
+            let destination = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+            let properties = dpi.map { [kCGImagePropertyDPIWidth: $0, kCGImagePropertyDPIHeight: $0] as CFDictionary }
+            CGImageDestinationAddImage(destination, image, properties)
+            #expect(CGImageDestinationFinalize(destination))
+            return data as Data
+        }
+        #expect(Artifact.pictureSize(try png(dpi: 144)) == CGSize(width: 100, height: 50))
+        #expect(Artifact.pictureSize(try png(dpi: nil)) == CGSize(width: 200, height: 100))
+        #expect(Artifact.pictureSize(Data("not a picture".utf8)) == nil)
+    }
+
+    /// A recording shows at the frame size it plays at: a portrait one recorded sideways and
+    /// turned by its track is taller than wide.
+    @Test func aRecordingShowsAtTheSizeItPlaysAt() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mov")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let writer = try AVAssetWriter(outputURL: file, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 640, AVVideoHeightKey: 360,
+        ])
+        input.transform = CGAffineTransform(rotationAngle: .pi / 2)
+        let frames = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: 640, kCVPixelBufferHeightKey as String: 360,
+        ])
+        writer.add(input)
+        #expect(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        for index in 0..<3 {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(10)) }
+            var buffer: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, try #require(frames.pixelBufferPool), &buffer)
+            #expect(frames.append(try #require(buffer), withPresentationTime: CMTime(value: CMTimeValue(index), timescale: 10)))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        let size = try #require(await Artifact.videoSize(file))
+        #expect(abs(size.width - 360) < 0.5 && abs(size.height - 640) < 0.5)
     }
 }

@@ -30,7 +30,7 @@ import WebKit
     @Test func showsTheCardInTheThread() async throws {
         let (fleet, key) = try sampleFleet()
         let artifact = try #require(fleet.artifacts(of: key).last)
-        let card = ArtifactBlock(artifact: artifact, fleet: fleet, key: key)
+        let card = ArtifactBlock(artifact: artifact, versions: fleet.versions(of: artifact, in: key), fleet: fleet, key: key)
             .padding(24).frame(width: 720).background(Theme.canvas)
         try await shoot(card, size: CGSize(width: 720, height: 470), named: "artifact-card.png", titled: false)
     }
@@ -41,7 +41,7 @@ import WebKit
         let (fleet, key) = try sampleFleet()
         let artifact = try #require(fleet.artifacts(of: key).first { $0.rendered })
         for (width, name) in [(CGFloat(720), "artifact-react-card-mac.png"), (390, "artifact-react-card-iphone.png")] {
-            let card = ArtifactBlock(artifact: artifact, fleet: fleet, key: key)
+            let card = ArtifactBlock(artifact: artifact, versions: fleet.versions(of: artifact, in: key), fleet: fleet, key: key)
                 .padding(16).frame(width: width).background(Theme.canvas)
             try await shoot(card, size: CGSize(width: width, height: 520), named: name, titled: false)
         }
@@ -87,7 +87,7 @@ import WebKit
         fleet.setAttachmentForTesting("01ICON", png)
         fleet.setAttachmentForTesting("01KEPT", png)
         let cards = VStack(spacing: 16) {
-            ForEach(fleet.artifacts(of: script.key)) { ArtifactBlock(artifact: $0, fleet: fleet, key: script.key) }
+            ForEach(fleet.artifacts(of: script.key)) { ArtifactBlock(artifact: $0, versions: fleet.versions(of: $0, in: script.key), fleet: fleet, key: script.key) }
         }
         .padding(16).frame(width: width).background(Theme.canvas).environment(\.colorScheme, .dark)
         let host = NSHostingView(rootView: cards)

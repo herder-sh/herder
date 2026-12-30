@@ -98,7 +98,7 @@ extension TranscriptBlock {
         case .report(let report): report.summary
         // The reports read in the inspector; the line says only who reported.
         case .reports: ""
-        case .artifact(let artifact): [artifact.title, artifact.url?.absoluteString ?? ""].joined(separator: "\n")
+        case .artifact(let artifact, _): [artifact.title, artifact.url?.absoluteString ?? ""].joined(separator: "\n")
         case .agents(_, let agents): agents.map { [$0.title, $0.prompt, $0.result ?? ""].joined(separator: "\n") }.joined(separator: "\n")
         case .notice(let notice): [notice.text, notice.detail ?? ""].joined(separator: "\n")
         case .failure(let failure): [failure.line, failure.error.message].joined(separator: "\n")

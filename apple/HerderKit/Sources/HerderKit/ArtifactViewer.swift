@@ -57,7 +57,7 @@ struct ArtifactViewer: View {
     private var artifact: Artifact? { all.first { $0.id == current } }
     private var index: Int? { artifact.flatMap { artifact in artifacts.firstIndex { $0.isVersion(of: artifact) } } }
     /// The versions of the one shown, oldest first.
-    private var versions: [Artifact] { artifact.map { all.versions(of: $0) } ?? [] }
+    private var versions: [Artifact] { artifact.map { fleet.versions(of: $0, in: key) } ?? [] }
     /// "Version 2 of 3", when it has more than one.
     private var versionLabel: String? {
         guard versions.count > 1, let artifact, let number = versions.firstIndex(of: artifact) else { return nil }
@@ -305,7 +305,8 @@ private struct ArtifactContent: View {
 }
 
 /// A picture at fit, zoomed by the toolbar, a pinch or a double-click (to actual size, or twice
-/// fit for one smaller than the view, and back to fit), and panned once larger than the view.
+/// fit for one smaller than the view, about the point clicked, and back to fit), and panned
+/// once larger than the view.
 struct ZoomableImage: View {
     let data: Data
     let request: ZoomRequest
@@ -314,6 +315,7 @@ struct ZoomableImage: View {
     @State private var size = CGSize.zero
     @State private var zoom = Zoom.fit
     @State private var pinch: CGFloat = 1
+    @State private var position = ScrollPosition()
 
     var body: some View {
         GeometryReader { geometry in
@@ -323,11 +325,12 @@ struct ZoomableImage: View {
             ScrollView([.horizontal, .vertical]) {
                 image?.resizable().interpolation(.high)
                     .frame(width: size.width * scale, height: size.height * scale)
+                    .onTapGesture(count: 2) { point in
+                        toggle(at: point, scale: scale, fit: fit, view: geometry.size)
+                    }
                     .frame(minWidth: geometry.size.width, minHeight: geometry.size.height)
             }
-            .onTapGesture(count: 2) {
-                zoom = scale > fit + 0.005 ? .fit : .scale(fit < 1 ? 1 : fit * 2)
-            }
+            .scrollPosition($position)
             .gesture(MagnifyGesture()
                 .onChanged { pinch = $0.magnification }
                 .onEnded {
@@ -345,8 +348,21 @@ struct ZoomableImage: View {
             guard let picture = UIImage(data: data) else { return }
             image = SwiftUI.Image(uiImage: picture)
             #endif
-            size = picture.size
+            size = Artifact.pictureSize(data) ?? picture.size
         }
+    }
+
+    /// Zooms in about `point`, where the picture was double-clicked at `scale`, keeping that
+    /// spot under the pointer as near as the edges let it; or, zoomed in, back to fit.
+    private func toggle(at point: CGPoint, scale: CGFloat, fit: CGFloat, view: CGSize) {
+        let zoomed = scale > fit + 0.005
+        let new = zoomed ? fit : Zoom.scale(fit < 1 ? 1 : fit * 2).scale(fit: fit)
+        zoom = zoomed ? .fit : .scale(new)
+        let spot = CGPoint(x: point.x / scale * new, y: point.y / scale * new)
+        let target = CGPoint(x: min(max(spot.x - view.width / 2, 0), max(size.width * new - view.width, 0)),
+                             y: min(max(spot.y - view.height / 2, 0), max(size.height * new - view.height, 0)))
+        // Once the picture has its new size to scroll in.
+        Task { @MainActor in position.scrollTo(point: target) }
     }
 }
 

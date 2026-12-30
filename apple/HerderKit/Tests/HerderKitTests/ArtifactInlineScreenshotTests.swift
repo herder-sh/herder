@@ -9,15 +9,17 @@ import WebKit
 
 /// Draws artifacts as the transcript shows them, under a line of the agent's reply, in the
 /// transcript's reading column: a wide composite screenshot, a tall one, a small one, an HTML
-/// page, and an artifact published three times. Each at the Mac's and the iPhone's width, in
-/// light and dark; then the viewer, zoomed. Attaches each; with `HERDER_SCREENSHOT_DIR` set,
-/// also writes them there as `artifact-inline-<state>-<device>-<appearance>.png`.
+/// page, an artifact published three times, and a picture that can't be read. Each at the Mac's
+/// and the iPhone's width, in light and dark; then the viewer on an earlier version, toolbar and
+/// all, and a picture zoomed to actual size. Attaches each; with `HERDER_SCREENSHOT_DIR` set,
+/// also writes them there as `artifact-inline-<state>-<device>-<appearance>.png` and
+/// `artifact-viewer-*.png`.
 ///
 /// Drawn with `cacheDisplay`, which needs no screen recording permission; a page's web view,
 /// which that leaves out, is drawn in from WebKit's own snapshot.
 @MainActor @Suite(.serialized) struct ArtifactInlineScreenshotTests {
     enum State: String, CaseIterable {
-        case wide, tall, small, page, versions
+        case wide, tall, small, page, versions, unreadable
     }
 
     @Test(arguments: State.allCases)
@@ -29,7 +31,8 @@ import WebKit
         case .tall: [all[1]]
         case .small: [all[2]]
         case .page: [all[3]]
-        case .versions: Array(all[4...])
+        case .versions: Array(all[4...6])
+        case .unreadable: [all[7]]
         }
         let reply: String = switch state {
         case .wide: "Here are the three screens side by side: desktop, phone and sign-up."
@@ -37,12 +40,13 @@ import WebKit
         case .small: "The new app icon at its real size."
         case .page: "The invoices list as a page you can scroll."
         case .versions: "I tightened the spacing and moved the plan picker up; here's the third pass."
+        case .unreadable: "The chart, as a PNG."
         }
         for (device, width) in [("mac", CGFloat(680 + 48)), ("iphone", 390)] {
             for scheme in [ColorScheme.light, .dark] {
                 let column = VStack(alignment: .leading, spacing: Space.p16) {
                     MarkdownText(text: reply, streaming: false)
-                    ForEach(shown) { ArtifactBlock(artifact: $0, fleet: fleet, key: key) }
+                    ForEach(shown) { ArtifactBlock(artifact: $0, versions: fleet.versions(of: $0, in: key), fleet: fleet, key: key) }
                 }
                 .padding(device == "mac" ? 24 : 16)
                 .frame(width: width, alignment: .topLeading)
@@ -54,17 +58,49 @@ import WebKit
         }
     }
 
-    /// The viewer on the wide composite, zoomed in a step, at the Mac's and the iPhone's size.
-    @Test func drawsTheViewerZoomed() async throws {
+    /// The viewer as a window of its own, title bar and toolbar too, opened on the second of
+    /// the sign-up screen's three versions: its subtitle says "Version 2 of 3" and its toolbar
+    /// has the version menu. In a Mac-sized window and a narrow one.
+    @Test func drawsTheViewerOnAnEarlierVersion() async throws {
         let (fleet, key) = try Self.sampleFleet()
-        let first = try #require(fleet.artifacts(of: key).first)
-        for (device, size) in [("mac", CGSize(width: 1100, height: 720)), ("iphone", CGSize(width: 390, height: 780))] {
+        let second = fleet.artifacts(of: key)[5]
+        for (device, size) in [("mac", CGSize(width: 1100, height: 720)), ("narrow", CGSize(width: 560, height: 720))] {
             for scheme in [ColorScheme.light, .dark] {
-                let viewer = ArtifactViewer(fleet: fleet, key: key, start: first.id)
-                    .environment(\.touchLayout, device == "iphone")
-                try await shoot(viewer, width: size.width, height: size.height, scheme: scheme,
-                                named: "artifact-viewer-\(device)-\(scheme == .dark ? "dark" : "light").png")
+                try await shootWindow(ArtifactViewer(fleet: fleet, key: key, start: second.id), size: size, scheme: scheme,
+                                      named: "artifact-viewer-\(device)-\(scheme == .dark ? "dark" : "light").png")
             }
+        }
+    }
+
+    /// A titled window with `view` in it, drawn whole, its title bar and toolbar with it, from
+    /// the window's frame view.
+    private func shootWindow(_ view: some View, size: CGSize, scheme: ColorScheme, named name: String) async throws {
+        let appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        let host = NSHostingView(rootView: view.environment(\.colorScheme, scheme).environment(\.forcedColorScheme, nil))
+        host.sceneBridgingOptions = [.toolbars, .title]
+        host.appearance = appearance
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window.appearance = appearance
+        window.toolbarStyle = .unified
+        // The viewer restores its window's frame, kept under "artifact": the last shot's would come back.
+        NSWindow.removeFrame(usingName: "artifact")
+        window.contentView = host
+        window.setFrameOrigin(NSScreen.main?.visibleFrame.origin ?? .zero)
+        window.orderBack(nil)
+        defer { window.orderOut(nil) }
+        for _ in 0..<25 {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let frame = try #require(window.contentView?.superview)
+        frame.layoutSubtreeIfNeeded()
+        let rep = try #require(frame.bitmapImageRepForCachingDisplay(in: frame.bounds))
+        frame.cacheDisplay(in: frame.bounds, to: rep)
+        let png = try #require(rep.representation(using: .png, properties: [:]))
+        Attachment.record(png, named: name)
+        if let dir = ProcessInfo.processInfo.environment["HERDER_SCREENSHOT_DIR"] {
+            try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))
         }
     }
 
@@ -167,6 +203,8 @@ import WebKit
              ArtifactVersion(artifactId: "art-signup", versionId: "v2", baseVersionId: "v1")),
             ("01V3", "signup.png", "Sign-up screen", try ArtifactFixture.png(ArtifactFixture.SignUp(pass: 3), size: CGSize(width: 1440, height: 900)),
              ArtifactVersion(artifactId: "art-signup", versionId: "v3", baseVersionId: "v2")),
+            // Bytes no picture reader takes: it shows as a file.
+            ("01BROKEN", "latency-chart.png", "Latency by region", Data("not a picture".utf8), nil),
         ]
         var script = Script("01INLINE", host: "studio")
         var events = [script.event(created())]
@@ -301,7 +339,7 @@ import WebKit
         var body: some View {
             VStack(alignment: .leading, spacing: 36) {
                 bar(380, 40, ink)
-                ForEach(0..<9, id: \.self) { section in
+                ForEach(0..<7, id: \.self) { section in
                     VStack(alignment: .leading, spacing: 0) {
                         bar(200, 20, section == 0 ? brand : ink).padding(.bottom, 18)
                         ForEach(0..<4, id: \.self) { _ in

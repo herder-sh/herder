@@ -57,7 +57,7 @@ struct WebViewCostTests {
         let kept = PageHeights()
         for round in ["first", "again"] {
             let cards = VStack(spacing: 8) {
-                ForEach(artifacts, id: \.id) { ArtifactBlock(artifact: $0, fleet: fleet, key: key) }
+                ForEach(artifacts, id: \.id) { ArtifactBlock(artifact: $0, versions: fleet.versions(of: $0, in: key), fleet: fleet, key: key) }
             }
             .environment(\.pageHeights, kept)
             .frame(width: 390)

@@ -630,10 +630,10 @@ final class TranscriptScrollTests {
         ], streaming: []), to: script.key)
         fleet.setAttachmentForTesting("01PAGE", try Self.mockup())
         let artifact = try #require(fleet.artifacts(of: script.key).first)
-        let card = ArtifactBlock(artifact: artifact, fleet: fleet, key: script.key)
+        let card = ArtifactBlock(artifact: artifact, versions: fleet.versions(of: artifact, in: script.key), fleet: fleet, key: script.key)
             .environment(\.pageHeights, PageHeights(["01PAGE": 300]))
             .frame(width: 600)
-        let plain = ArtifactBlock(artifact: artifact, fleet: fleet, key: script.key).frame(width: 600)
+        let plain = ArtifactBlock(artifact: artifact, versions: fleet.versions(of: artifact, in: script.key), fleet: fleet, key: script.key).frame(width: 600)
         let kept = NSHostingView(rootView: card).fittingSize.height
         let placeholder = NSHostingView(rootView: plain).fittingSize.height
         #expect(abs(kept - placeholder - (300 - 160)) < 0.5, "\(kept) against \(placeholder)")

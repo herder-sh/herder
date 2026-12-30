@@ -1,6 +1,7 @@
 import AVKit
 import Foundation
 import Herder
+import ImageIO
 import PDFKit
 import SwiftUI
 
@@ -148,23 +149,52 @@ struct Artifact: Hashable, Identifiable {
 
 extension Fleet {
     /// The artifacts `key`'s session published, every version of each, oldest first.
-    func artifacts(of key: SessionKey) -> [Artifact] {
-        session(key)?.log.compactMap { if case .artifact(let artifact) = $0 { artifact } else { nil } } ?? []
+    func artifacts(of key: SessionKey) -> [Artifact] { session(key)?.artifacts ?? [] }
+
+    /// The versions of `artifact` in `key`'s session, oldest first: only itself when it was
+    /// published once.
+    func versions(of artifact: Artifact, in key: SessionKey) -> [Artifact] {
+        session(key)?.versions(of: artifact) ?? [artifact]
     }
 }
 
 extension [Artifact] {
-    /// The versions of `artifact` among these, oldest first: only itself when it was published once.
-    func versions(of artifact: Artifact) -> [Artifact] {
-        let versions = filter { $0.isVersion(of: artifact) }
-        return versions.isEmpty ? [artifact] : versions
-    }
-
     /// Each artifact once, as its newest version, in the order those were published.
     var newest: [Artifact] {
-        enumerated().filter { index, artifact in
-            !self[(index + 1)...].contains { $0.isVersion(of: artifact) }
-        }.map(\.element)
+        var seen = Set<String>()
+        return Array(reversed().filter { artifact in
+            guard let id = artifact.version?.artifactId else { return true }
+            return seen.insert(id).inserted
+        }.reversed())
+    }
+}
+
+extension Artifact {
+    /// A picture's size in points, from its pixels and the resolution it declares (72 dpi when
+    /// it declares none), turned as its orientation says: a 2x screenshot saved at 144 dpi shows
+    /// at half its pixels, as the Mac's and iOS's own viewers show it. `nil` when it is no picture.
+    static func pictureSize(_ data: Data) -> CGSize? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+              let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+              width > 0, height > 0 else { return nil }
+        func points(_ pixels: Double, _ dpi: CFString) -> Double {
+            let dpi = (properties[dpi] as? NSNumber)?.doubleValue ?? 72
+            return dpi > 0 ? pixels * 72 / dpi : pixels
+        }
+        let size = CGSize(width: points(width, kCGImagePropertyDPIWidth), height: points(height, kCGImagePropertyDPIHeight))
+        // EXIF orientations 5 to 8 turn the picture a quarter.
+        let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+        return (5...8).contains(orientation) ? CGSize(width: size.height, height: size.width) : size
+    }
+
+    /// A recording's frame size as it plays, turned as its track says; `nil` without video.
+    static func videoSize(_ file: URL) async -> CGSize? {
+        guard let track = try? await AVURLAsset(url: file).loadTracks(withMediaType: .video).first,
+              let (size, transform) = try? await track.load(.naturalSize, .preferredTransform) else { return nil }
+        let turned = CGRect(origin: .zero, size: size).applying(transform).size
+        return turned.width > 0 && turned.height > 0 ? CGSize(width: abs(turned.width), height: abs(turned.height)) : nil
     }
 }
 
@@ -272,6 +302,8 @@ enum PageLayout {
 /// caption; each earlier publish stays where it was as one quiet line that opens it.
 struct ArtifactBlock: View {
     let artifact: Artifact
+    /// Every version of it, oldest first, as the transcript keeps them.
+    let versions: [Artifact]
     let fleet: Fleet
     let key: SessionKey
     /// The version picked in the caption's menu; the newest until one is.
@@ -284,11 +316,10 @@ struct ArtifactBlock: View {
     #endif
 
     var body: some View {
-        let versions = fleet.artifacts(of: key).versions(of: artifact)
         Group {
             if let newest = versions.last, newest.id != artifact.id {
                 ArtifactEarlier(artifact: artifact, number: (versions.firstIndex(of: artifact) ?? 0) + 1,
-                                newest: newest, open: { open(artifact.id) })
+                                open: { open(artifact.id) })
             } else {
                 let shown = versions.first { $0.id == picked } ?? artifact
                 ArtifactInline(artifact: shown, versions: versions, picked: $picked, fleet: fleet, key: key,
@@ -320,16 +351,16 @@ private struct ArtifactEarlier: View {
     let artifact: Artifact
     /// Its version's number, from 1.
     let number: Int
-    let newest: Artifact
     let open: () -> Void
 
     var body: some View {
         Button(action: open) {
             HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
                 Image(systemName: artifact.symbol).foregroundStyle(Theme.tertiary)
-                Text("\(Text(artifact.title).foregroundStyle(Theme.secondary)) · Version \(number), updated below")
-                    .foregroundStyle(Theme.tertiary)
-                    .lineLimit(1)
+                // The title gives way first: which version, and that a newer one follows, stay.
+                Text(artifact.title).foregroundStyle(Theme.secondary).lineLimit(1)
+                Text("· Version \(number), updated below").foregroundStyle(Theme.tertiary).lineLimit(1)
+                    .layoutPriority(1)
             }
             .font(Theme.meta)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -383,6 +414,10 @@ private struct ArtifactInline: View {
     @State private var width: CGFloat?
     /// A picture or a PDF's first page, decoded once, with its size in points.
     @State private var picture: (image: SwiftUI.Image, size: CGSize)?
+    /// The picture or PDF could not be read: it shows as a file, its caption alone.
+    @State private var unreadable = false
+    /// A recording's frame size, once read.
+    @State private var videoSize: CGSize?
     @Environment(\.openURL) private var openURL
     #if os(iOS)
     /// The file Download shares.
@@ -391,9 +426,13 @@ private struct ArtifactInline: View {
 
     private var data: Data? { fleet.attachments[artifact.attachment.attachmentId] }
 
+    /// Shown as a file, the caption alone: one the thread can't show, or a picture or PDF that
+    /// could not be read.
+    private var asFile: Bool { artifact.kind == .file || unreadable }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p4) {
-            if artifact.kind != .file { preview }
+            if !asFile { preview }
             caption
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -401,9 +440,17 @@ private struct ArtifactInline: View {
             await fleet.fetchAttachment(artifact.attachment.attachmentId, of: key)
             if artifact.rendered { await fleet.fetchPreview(artifact.attachment.attachmentId, of: key) }
         }
-        .task(id: data) {
-            guard let data, [.image, .pdf].contains(artifact.kind) else { return }
-            picture = artifact.kind == .image ? Self.picture(data) : Self.firstPage(data)
+        // Once its bytes are here; the block is drawn anew for another version.
+        .task(id: data != nil) {
+            guard let data else { return }
+            switch artifact.kind {
+            case .image, .pdf:
+                picture = artifact.kind == .image ? Self.picture(data) : Self.firstPage(data)
+                unreadable = picture == nil
+            case .video:
+                if let file = try? artifact.file(data) { videoSize = await Artifact.videoSize(file) }
+            default: break
+            }
         }
     }
 
@@ -422,14 +469,14 @@ private struct ArtifactInline: View {
                     }
                     .opening(open)
                     .accessibilityLabel(artifact.title)
-                } else if artifact.kind == .image {
-                    placeholder(loading: false)
+                } else {
+                    placeholder
                 }
             case .video:
-                ArtifactVideo(artifact: artifact, data: data)
-                    .aspectRatio(16 / 9, contentMode: .fit)
-                    .frame(maxWidth: .infinity, maxHeight: PictureLayout.maxHeight, alignment: .leading)
-                    .hairline()
+                // 16:9 until its own frame size is read.
+                PictureLayout(natural: videoSize ?? CGSize(width: 1920, height: 1080)) {
+                    ArtifactVideo(artifact: artifact, data: data).hairline()
+                }
             case .page:
                 pagePreview(page)
             case .text:
@@ -447,15 +494,15 @@ private struct ArtifactInline: View {
                 EmptyView()
             }
         } else {
-            placeholder(loading: true)
+            placeholder
         }
     }
 
     /// Where the thing will be, while it is fetched.
-    private func placeholder(loading: Bool) -> some View {
+    private var placeholder: some View {
         Theme.raised
             .frame(height: 160)
-            .overlay { if loading { ProgressView().controlSize(.small).tint(Theme.tertiary) } }
+            .overlay { ProgressView().controlSize(.small).tint(Theme.tertiary) }
             .hairline()
     }
 
@@ -497,7 +544,7 @@ private struct ArtifactInline: View {
             let link = artifact.link(at: context.date)
             let actions = artifact.actions(at: context.date, opensFiles: ArtifactBrowser.opensFiles)
             HStack(alignment: .center, spacing: Space.p4) {
-                if artifact.kind == .file {
+                if asFile {
                     Image(systemName: artifact.symbol).font(Theme.body).foregroundStyle(Theme.tertiary)
                 }
                 ViewThatFits(in: .horizontal) {
@@ -546,7 +593,7 @@ private struct ArtifactInline: View {
     }
 
     private var title: Text {
-        Text(artifact.title).foregroundStyle(artifact.kind == .file ? Theme.text : Theme.secondary)
+        Text(artifact.title).foregroundStyle(asFile ? Theme.text : Theme.secondary)
     }
 
     /// "Version 3 of 3", a menu of every version, newest first; picking one shows it here.
@@ -650,14 +697,15 @@ private struct ArtifactInline: View {
         return "\(artifact.summary) · \(reach)"
     }
 
-    /// The picture in `data`, with its size in points.
+    /// The picture in `data`, with its size in points (`Artifact.pictureSize`).
     private static func picture(_ data: Data) -> (SwiftUI.Image, CGSize)? {
+        guard let size = Artifact.pictureSize(data) else { return nil }
         #if os(macOS)
         guard let image = NSImage(data: data) else { return nil }
-        return (SwiftUI.Image(nsImage: image), image.size)
+        return (SwiftUI.Image(nsImage: image), size)
         #else
         guard let image = UIImage(data: data) else { return nil }
-        return (SwiftUI.Image(uiImage: image), image.size)
+        return (SwiftUI.Image(uiImage: image), size)
         #endif
     }
 
@@ -725,6 +773,6 @@ struct ArtifactVideo: View {
         Group {
             if let player { VideoPlayer(player: player) } else { Theme.raised }
         }
-        .task(id: data) { player = (try? artifact.file(data)).map(AVPlayer.init(url:)) }
+        .task(id: artifact.attachment.attachmentId) { player = (try? artifact.file(data)).map(AVPlayer.init(url:)) }
     }
 }
