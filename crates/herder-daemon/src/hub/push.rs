@@ -7,11 +7,14 @@
 //! Without them the hub says so once and pushes nothing.
 //!
 //! What starts a push is an event new to the hub ([`triggers`]): a top-level session's,
-//! not a bot's or a child's, status turning to `needs_you`, or a turn a user's prompt started
-//! completing. An event re-sent after a reconnect is not new, and one older than [`MAX_AGE`]
-//! is a backlog the host sends after being away, which nobody waits on any more. Each goes
-//! to every client device registered on the hub ([`Auth::push_registrations`]): every person
-//! the hub knows sees all of its sessions. A token APNs calls gone is dropped.
+//! not a bot's or a child's, status turning to `needs_you` for a failed turn, or a turn a
+//! user's prompt started completing. An event re-sent after a reconnect is not new, and one
+//! older than [`MAX_AGE`] is a backlog the host sends after being away, which nobody waits on
+//! any more. Each goes to every client device registered on the hub
+//! ([`Auth::push_registrations`]): every person the hub knows sees all of its sessions. A
+//! question or approval request pushes instead as it joins its people's pending asks
+//! ([`Pusher::ask`], [`super::asks`]), to their devices only. A token APNs calls gone is
+//! dropped.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -23,7 +26,8 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use herder_protocol::{
     EventBody, HostId, ItemBody, JournalRecord, PUSH_CATEGORY, PUSH_HOST_KEY, PUSH_SESSION_KEY,
-    PushEnvironment, PushRegistration, SessionId, SessionStatus, SessionSummary, Timestamp,
+    PersonId, PushEnvironment, PushRegistration, SessionId, SessionStatus, SessionSummary,
+    Timestamp,
 };
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::Request;
@@ -349,14 +353,18 @@ pub(crate) fn notification(
         .filter(|record| record.seq <= seq)
         .map(|record| (record.by.is_some(), record.body.decode()));
     let body = match trigger {
+        // A question or approval request is pushed as it joins its people's asks
+        // ([`Pusher::ask`]), and only then: not while it is held for an agent.
         Trigger::NeedsYou(_) => before
             .find_map(|(_, body)| match body {
-                EventBody::QuestionAsked { text, .. } => Some(plain(&text)),
-                EventBody::ApprovalRequested { summary, .. } => Some(plain(&summary)),
-                EventBody::TurnFailed { error, .. } => Some(plain(&error.message)),
+                EventBody::QuestionAsked { .. }
+                | EventBody::ApprovalRequested { .. }
+                | EventBody::QuestionEscalated { .. }
+                | EventBody::ApprovalEscalated { .. } => Some(None),
+                EventBody::TurnFailed { error, .. } => Some(Some(plain(&error.message))),
                 _ => None,
             })
-            .unwrap_or_else(|| "Needs you".to_owned()),
+            .unwrap_or_else(|| Some("Needs you".to_owned()))?,
         Trigger::Answered(_) => {
             let (_, EventBody::TurnCompleted { turn_id, .. }) = before.next()? else {
                 return None;
@@ -501,26 +509,58 @@ impl Pusher {
                 Err(err) => return warn!("cannot read what to push: {err:#}"),
             };
             for notification in &notifications {
-                for (device_id, registration) in &registrations {
-                    match transport.send(registration, notification).await {
-                        Delivery::Sent => {
-                            debug!(%device_id, session_id = %notification.session_id, "pushed");
-                        }
-                        Delivery::Gone => {
-                            info!(%device_id, "APNs says the device's push token is gone; dropping it");
-                            if let Err(err) =
-                                pusher.auth.drop_push_token(device_id, &registration.token)
-                            {
-                                warn!(%device_id, "cannot drop a push token: {err:#}");
-                            }
-                        }
-                        Delivery::Failed(why) => {
-                            warn!(%device_id, "cannot push a notification: {why}");
-                        }
-                    }
-                }
+                pusher
+                    .send(transport.as_ref(), &registrations, notification)
+                    .await;
             }
         });
+    }
+
+    /// Pushes `notification`, about an ask that just joined the asks of `people`, to their
+    /// devices, in the background.
+    pub(crate) fn ask(&self, people: &[PersonId], notification: Notification) {
+        let Some(transport) = self.transport.get().cloned() else {
+            return;
+        };
+        let registrations: Vec<_> = people
+            .iter()
+            .flat_map(|person| self.auth.push_registrations_of(person))
+            .collect();
+        if registrations.is_empty() {
+            return;
+        }
+        let pusher = self.clone();
+        tokio::spawn(async move {
+            pusher
+                .send(transport.as_ref(), &registrations, &notification)
+                .await;
+        });
+    }
+
+    /// Sends `notification` to every device of `registrations`, dropping the tokens APNs
+    /// calls gone.
+    async fn send(
+        &self,
+        transport: &dyn Transport,
+        registrations: &[(herder_protocol::DeviceId, PushRegistration)],
+        notification: &Notification,
+    ) {
+        for (device_id, registration) in registrations {
+            match transport.send(registration, notification).await {
+                Delivery::Sent => {
+                    debug!(%device_id, session_id = %notification.session_id, "pushed");
+                }
+                Delivery::Gone => {
+                    info!(%device_id, "APNs says the device's push token is gone; dropping it");
+                    if let Err(err) = self.auth.drop_push_token(device_id, &registration.token) {
+                        warn!(%device_id, "cannot drop a push token: {err:#}");
+                    }
+                }
+                Delivery::Failed(why) => {
+                    warn!(%device_id, "cannot push a notification: {why}");
+                }
+            }
+        }
     }
 
     /// The notifications `triggers` of `host`'s session `session_id` push.
@@ -775,7 +815,7 @@ mod tests {
     }
 
     #[test]
-    fn needing_you_says_what_it_asks() {
+    fn needing_you_pushes_a_failure_and_leaves_an_ask_to_the_asks_list() {
         let host = HostId::new("h1");
         let asked = |body: EventBody| {
             vec![
@@ -806,13 +846,13 @@ mod tests {
                 message: "The provider is down.".into(),
             },
         });
-        for (window, body) in [
-            (question, "Which branch?"),
-            (failed, "The provider is down."),
-        ] {
-            let pushed = notification(&host, &summary(), &window, Trigger::NeedsYou(2)).unwrap();
-            assert_eq!(pushed.body, body);
-        }
+        let pushed = notification(&host, &summary(), &failed, Trigger::NeedsYou(2)).unwrap();
+        assert_eq!(pushed.body, "The provider is down.");
+        // The asks list pushes it as it joins someone's list, and only then.
+        assert_eq!(
+            notification(&host, &summary(), &question, Trigger::NeedsYou(2)),
+            None
+        );
     }
 
     #[test]

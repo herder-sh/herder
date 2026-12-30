@@ -104,6 +104,35 @@ One list feeds every surface, so an answer anywhere clears the ask everywhere.
 - Design: restrained and native (`apple/HerderKit/DESIGN.md`). No tinted or amber surfaces, no
   glows, and no card in a card. An ask reads as a row with plain buttons.
 
+## Decided in P45.3
+
+- **Agent-run work, as the hub tells it:** the session or its primary is in a live task of the
+  person's ledger (open, active, checking or blocked), or its primary is the person's agent (a
+  helper). A session the agent started with `start_session` is on its ledger.
+- **Whom a session acts for:** the user who prompted it last, or, for a child on its primary's
+  machine, its primary's, as the session's own machine tells it. A session nobody prompted acts
+  for the person whose work it is.
+- **A machine's owners and members** are those it last reported to the hub (`host_facts`). Until
+  a machine has reported them since the hub started, its asks wait undecided and are on nobody's
+  list.
+- **The timeout** counts from when the ask went to the user: when asked, or when escalated.
+- **A personal agent's own asks** go to its person only, not to everyone on its machine.
+- **Notes about children:** the hub notes the agent about a held ask of a child of a watched
+  session, and takes the note back once the ask is settled. It notes only such asks, not the
+  child's turns. Asks of watched sessions and helpers are noted as before.
+- **Pushes:** a `needs_you` push no longer fires for a question or approval request: the ask
+  pushes as it joins a person's list, to that person's devices only. A failed turn still pushes
+  as `needs_you`.
+- **The daemon's escalation `Notifier`** has no implementation outside tests, so nothing beyond
+  the hub's pushes reaches the owner for a held ask.
+- **After a restart** the hub reads back the asks of sessions whose status is `needs_you` or
+  `running`, from their latest 2,000 events. An ask it listed before does not push again: one
+  that was not held for an agent, or whose time with the agent had run out. Its agent is not
+  noted again: the hub kept the note. Until the hub has read its agents back, every agent counts
+  as running.
+- **`answer_ask`** answers `not_found` for an ask the hub does not hold open, and waits up to 30
+  seconds for the session's machine.
+
 ## Contracts
 
 | Contract | Change |

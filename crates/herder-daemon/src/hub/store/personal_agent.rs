@@ -367,6 +367,35 @@ impl HubStore {
             .execute(params![from.as_str(), to.map(AreaId::as_str)])?)
     }
 
+    /// The live tasks (open, active, checking or blocked) whose sessions include `session` or
+    /// `parent`, each with its person: those naming `session` itself first, then the latest
+    /// changed. A checking task's row is `active`, with `checking` set.
+    pub fn live_tasks_of(
+        &self,
+        session: &SessionId,
+        parent: Option<&SessionId>,
+    ) -> Result<Vec<(UserId, LedgerEntryId)>> {
+        let parent = parent.unwrap_or(session);
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT person_id, entry_id FROM ledger_entries
+                 WHERE status IN ('open', 'active', 'blocked')
+                     AND EXISTS (SELECT 1 FROM json_each(sessions)
+                         WHERE value ->> 'session_id' IN (?1, ?2))
+                 ORDER BY NOT EXISTS (SELECT 1 FROM json_each(sessions)
+                         WHERE value ->> 'session_id' = ?1),
+                     unixepoch(updated_at, 'subsec') DESC, rowid DESC",
+            )?
+            .query_map([session.as_str(), parent.as_str()], |row| {
+                Ok((
+                    UserId::new(row.get::<_, String>(0)?),
+                    LedgerEntryId::new(row.get::<_, String>(1)?),
+                ))
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
     /// The people whose ledger has `session` among an active or blocked entry's sessions: whose agents
     /// watch it.
     pub fn ledger_watchers(&self, session: &SessionId) -> Result<Vec<UserId>> {
