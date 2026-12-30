@@ -893,6 +893,21 @@ No contract changes: the apps have `list_ledger`, `send_prompt` and `answer_ques
     the other says or does, and one ledger.
   - Interrupting at once, which cuts off short turns for nothing.
 
+### Decided in P45.2
+
+- **The owner's agent-run work runs in full access.** A session the agent starts here and a
+  helper it spawns start in its authority, `[hub_work] max_permission`, when the call names no
+  mode and its person is an owner of the machine. The project's `default_permission_mode` is
+  for sessions a person starts by hand. A child defaults to its primary's mode, as before. A
+  member's agent keeps the project's default, else `ask`, for a session here; one the hub
+  places elsewhere starts in the agent's authority, as before.
+- **The agent decides approvals itself.** Its rules and herder's notes say: decide every tool
+  approval of the work it runs with `answer_approval` (allow what the work needs, deny what is
+  destructive outside it, one line why), never passing one to the person; answer questions
+  about *how*, and ask the person, as its own question, only about *what* they get.
+- The full design, with the requests held for the agent (P45.3), is in
+  [asks.md](asks.md#the-owners-agent-run-work-runs-in-full-access).
+
 ## Contract changes
 
 | Contract | Change |

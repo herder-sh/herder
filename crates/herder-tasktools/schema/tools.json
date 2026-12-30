@@ -4879,7 +4879,7 @@
             "type": "string"
           },
           "permission_mode": {
-            "description": "What it may do without asking. Defaults to the project's default.",
+            "description": "What it may do without asking. Defaults to the most its machine allows you when it runs\non another machine or your person is an owner of this one, else to the project's default.",
             "oneOf": [
               {
                 "description": "Reads only; every write or command is refused.",

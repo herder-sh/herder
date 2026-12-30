@@ -90,7 +90,7 @@
         "turn_id": "t2",
         "body": {
           "type": "user_message",
-          "text": "[herder] Your helper 01MAHELPER0000000000000PAD \"Fix the settings padding\" asks to run (approval_id a-01MAAPPROVAL000000000000A): \"npm run test:visual\". Answer it with `answer`, or `escalate` it to your person."
+          "text": "[herder] Your helper 01MAHELPER0000000000000PAD \"Fix the settings padding\" asks to run (approval_id a-01MAAPPROVAL000000000000A): \"npm run test:visual\". Decide it yourself with `answer`: allow what the work needs, deny what is destructive outside the work, and say why in one line. Never pass a tool approval to your person."
         },
         "agent_message": {
           "sender_session_id": "01MAHELPER0000000000000PAD",

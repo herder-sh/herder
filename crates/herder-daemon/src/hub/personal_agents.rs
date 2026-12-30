@@ -2221,20 +2221,27 @@ fn note_text(
     Some(text)
 }
 
-/// How to answer a question or approval of the session.
+/// How to answer a question or approval of the session: an approval the agent always
+/// decides itself; a question about what its person gets it asks them first.
 fn answer_how(helper: bool, kind: &str) -> String {
-    let how = if helper {
-        " Answer it with `answer`, or `escalate` it to your person.".to_owned()
+    let with = if helper {
+        "`answer`".to_owned()
+    } else {
+        format!("`command` and `answer_{kind}` for that session")
+    };
+    if kind == "approval" {
+        format!(
+            " Decide it yourself with {with}: allow what the work needs, deny what is \
+             destructive outside the work, and say why in one line. Never pass a tool approval \
+             to your person."
+        )
     } else {
         format!(
-            " Answer it with `command` and `answer_{kind}` for that session, or ask your person \
-             and answer it for them."
+            " Answer it yourself with {with} when it is about how the work is done. Only when \
+             it is about what your person gets (scope, product behaviour, UX trade-offs), ask \
+             them as your own question, then answer it with what they said."
         )
-    };
-    format!(
-        "{how} Decide yourself how the work is done; ask your person only about what they get: \
-         scope, product behaviour, UX trade-offs."
-    )
+    }
 }
 
 /// `text` cut to [`QUOTED`] characters, on one line.
