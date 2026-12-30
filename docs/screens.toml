@@ -788,21 +788,21 @@ id = "add"
 name = "Hub › Add: what are you adding? (a phone, a web browser, a computer to run agents)"
 apple = "AddSheet"
 linux = "linux/src/add_device.rs:add_device"
-web = { todo = "P46.3" }
+web = "crates/herder-web/src/add_device.rs:AddDeviceSheet"
 
 [[screen]]
 id = "add-device"
 name = "Add › Your iPhone or iPad (nearby, or its QR code)"
 apple = "AddPhoneStep"
 linux = "linux/src/add_device.rs:add_device"
-web = "crates/herder-web/src/add_device.rs:AddDeviceSheet"
+web = "crates/herder-web/src/add_device.rs:PhoneStep"
 
 [[screen]]
 id = "add-browser"
 name = "Add › A web browser (the code its page shows; no herder on that computer)"
 apple = "AddBrowserStep"
 linux = "linux/src/add_device.rs:browser"
-web = { todo = "P46.3" }
+web = "crates/herder-web/src/add_device.rs:BrowserStep"
 
 [[screen]]
 id = "nearby-request"
