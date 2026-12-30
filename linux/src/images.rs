@@ -263,6 +263,105 @@ impl Thumb {
     }
 }
 
+/// How tall an inline picture grows at most; a taller one shows narrower.
+pub const INLINE_MAX_HEIGHT: i32 = 560;
+
+/// The size an inline `width` × `height` picture shows at, given `room` across: as wide as the
+/// room, never enlarged, never taller than [`INLINE_MAX_HEIGHT`], at its own aspect.
+pub fn inline_size(width: i32, height: i32, room: i32) -> (i32, i32) {
+    if width <= 0 || height <= 0 {
+        return (0, 0);
+    }
+    let (w, h) = (f64::from(width), f64::from(height));
+    let scale = (f64::from(room.max(1)) / w)
+        .min(f64::from(INLINE_MAX_HEIGHT) / h)
+        .min(1.0);
+    (
+        ((w * scale).round() as i32).max(1),
+        ((h * scale).round() as i32).max(1),
+    )
+}
+
+mod inline_imp {
+    use super::*;
+
+    /// A picture at the width it is given, at its own aspect: see [`super::inline_size`].
+    #[derive(Default)]
+    pub struct Inline {
+        pub texture: RefCell<Option<gdk::Texture>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for Inline {
+        const NAME: &'static str = "HerderInlinePicture";
+        type Type = super::Inline;
+        type ParentType = gtk::Widget;
+
+        fn class_init(class: &mut Self::Class) {
+            class.set_css_name("picture");
+        }
+    }
+
+    impl ObjectImpl for Inline {}
+
+    impl WidgetImpl for Inline {
+        fn request_mode(&self) -> gtk::SizeRequestMode {
+            gtk::SizeRequestMode::HeightForWidth
+        }
+
+        fn measure(&self, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
+            let Some((w, h)) = self
+                .texture
+                .borrow()
+                .as_ref()
+                .map(|t| (t.width(), t.height()))
+            else {
+                return (0, 0, -1, -1);
+            };
+            let (natural_w, _) = inline_size(w, h, i32::MAX);
+            if orientation == gtk::Orientation::Horizontal {
+                (natural_w.min(48), natural_w, -1, -1)
+            } else {
+                let room = if for_size < 0 { natural_w } else { for_size };
+                let (_, height) = inline_size(w, h, room);
+                (height, height, -1, -1)
+            }
+        }
+
+        fn snapshot(&self, snapshot: &gtk::Snapshot) {
+            let widget = self.obj();
+            let Some(texture) = self.texture.borrow().clone() else {
+                return;
+            };
+            let (w, h) = inline_size(texture.width(), texture.height(), widget.width());
+            let (w, h) = (w.min(widget.width()) as f32, h.min(widget.height()) as f32);
+            let bounds = graphene::Rect::new(0.0, 0.0, w, h);
+            let clip = gsk::RoundedRect::from_rect(bounds, RADIUS);
+            snapshot.push_rounded_clip(&clip);
+            snapshot.append_scaled_texture(&texture, gsk::ScalingFilter::Trilinear, &bounds);
+            snapshot.pop();
+            let mut line = widget.color();
+            line.set_alpha(0.12);
+            snapshot.append_border(&clip, &[1.0; 4], &[line; 4]);
+        }
+    }
+}
+
+glib::wrapper! {
+    /// A picture inline in the thread: as wide as the thread, never enlarged, capped in height.
+    pub struct Inline(ObjectSubclass<inline_imp::Inline>)
+        @extends gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl Inline {
+    pub fn new(texture: &gdk::Texture) -> Self {
+        let picture: Self = glib::Object::new();
+        picture.imp().texture.replace(Some(texture.clone()));
+        picture
+    }
+}
+
 /// `thumb` as a button that opens the picture full size over `parent`'s window.
 pub fn opener(thumb: &Thumb, texture: &gdk::Texture, bytes: u64) -> gtk::Button {
     let button = gtk::Button::builder()

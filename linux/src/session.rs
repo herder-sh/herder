@@ -634,12 +634,13 @@ impl Session {
                 attachment,
                 url,
                 expires_at,
-                ..
+                version,
             } => Some(Entry::Artifact(crate::artifacts::Artifact {
                 title: title.clone(),
                 attachment: attachment.clone(),
                 url: url.clone(),
                 expires_at: *expires_at,
+                version: version.clone(),
             })),
             // Shown from the session list's title.
             EventBody::TitleChanged { .. }
