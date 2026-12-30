@@ -161,7 +161,9 @@ struct TaskBoard {
         var own: [BoardCard] = []
         for ask in asks {
             if let entry = ask.ask.entryId,
-               let index = tasks.firstIndex(where: { $0.ask == nil && $0.stage != nil && $0.entry?.entry.entryId == entry }) {
+               let index = tasks.firstIndex(where: {
+                   $0.ask == nil && $0.stage != nil && $0.hub == ask.hub && $0.entry?.entry.entryId == entry
+               }) {
                 tasks[index].ask = ask
             } else {
                 own.append(BoardCard(source: .ask(ask), id: "ask/\(ask.id)", hub: ask.hub, title: ask.title, stage: nil,
@@ -244,8 +246,9 @@ struct TaskBoard {
         Dictionary(grouping: cards, by: { $0.column ?? .toDo }).mapValues(\.count)
     }
 
-    /// The lanes: one per area of `areas` that isn't archived, in their order, then "No area"
-    /// when a card has none (or one that is archived); or one per project with cards, by name,
+    /// The lanes: one per area of `areas` that isn't archived, in their order, after
+    /// "Sessions" for the sessions' own asks and before "No area" when a card has none (or one
+    /// that is archived); or one per project with cards, by name,
     /// "No project" last.
     func lanes(_ lanes: BoardLanes, areas: [ProjectArea], projectName: (ProjectId) -> String) -> [BoardLane] {
         let columns = { (cards: [BoardCard]) in
@@ -259,7 +262,10 @@ struct TaskBoard {
             var result = live.map { area in
                 BoardLane(id: "area/\(area.areaId)", title: area.name, cards: columns(cards.filter { $0.areaId == area.areaId }))
             }
-            let rest = cards.filter { card in !live.contains { $0.areaId == card.areaId } }
+            // A session's own ask has no area: its lane leads, so it isn't under the rest.
+            let asking = cards.filter { !$0.opensPage }
+            if !asking.isEmpty { result.insert(BoardLane(id: "asks", title: "Sessions", cards: columns(asking)), at: 0) }
+            let rest = cards.filter { card in card.opensPage && !live.contains { $0.areaId == card.areaId } }
             if !rest.isEmpty { result.append(BoardLane(id: "area/none", title: "No area", cards: columns(rest))) }
             return result
         case .byProject:

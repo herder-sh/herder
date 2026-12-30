@@ -109,12 +109,13 @@ struct Lists: Equatable {
 
     init() {}
 
-    /// The sessions with an ask on a connected hub's list, on the machines they run on; `nil`
-    /// while no hub is connected, when every request a session has waits for the person.
-    static func asked(_ machines: [Machine]) -> Set<SessionKey>? {
+    /// The machines a connected hub covers, and the sessions on them with an ask on a connected
+    /// hub's list. A session elsewhere, and every session while no hub is connected, waits for
+    /// the person with every request it has.
+    static func asked(_ machines: [Machine]) -> (hosts: Set<HostId>, sessions: Set<SessionKey>) {
         let hubs = machines.filter { $0.isHub && $0.connection == .connected }
-        guard !hubs.isEmpty else { return nil }
-        return Set(hubs.flatMap(\.pendingAsks).map { SessionKey(hostId: $0.hostId, sessionId: $0.sessionId) })
+        let hosts = Set(hubs.flatMap { [$0.hostId] + $0.hosts.map(\.hostId) })
+        return (hosts, Set(hubs.flatMap(\.pendingAsks).map { SessionKey(hostId: $0.hostId, sessionId: $0.sessionId) }))
     }
 
     /// The project a new session starts in from where the user is: the project pane's only;
@@ -187,11 +188,11 @@ struct Lists: Equatable {
         let flat = entries.map { $0.summary(now: now, children: children) }
 
         // One per session, as its view pins it: the questions asked together page in one card.
-        // While a hub is connected, only a session with an ask on its list waits for the person: a
-        // request held for the person's agent doesn't (docs/specs/asks.md).
+        // On a machine a connected hub covers, only a session with an ask on its list waits for
+        // the person: a request held for the person's agent doesn't (docs/specs/asks.md).
         let asked = Self.asked(machines)
         requests = zip(entries, flat).compactMap { entry, summary in
-            guard asked?.contains(entry.origin) ?? true else { return nil }
+            guard !asked.hosts.contains(entry.origin.hostId) || asked.sessions.contains(entry.origin) else { return nil }
             return entry.model.pinned(summary, userOnly: true, held: held[entry.key] ?? [], now: now)
         }
         // Newest first; ties by machine, session, approvals before questions, then id.

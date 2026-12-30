@@ -86,7 +86,7 @@ struct AgentLine: Equatable {
     /// The line while `ask`, the oldest on the hub's list, waits for the person and the agent has
     /// no request of its own: which session asks, and what.
     static func asking(_ ask: HubAsk) -> AgentLine {
-        AgentLine(text: "\(ask.title): \(ask.line)", tone: .attention, act: .ask, ask: ask)
+        AgentLine(text: "\(ask.title): \(ask.line)", tone: .news, act: .ask, ask: ask)
     }
 
     /// The first line of `text` without its Markdown marks.

@@ -24,11 +24,11 @@ enum AskFixtures {
                    reason: nil, askedAt: asked.ISO8601Format())
     }
 
-    /// A hub the person owns, connected, listing `asks`.
+    /// A hub the person owns, connected, listing `asks`, which keeps `covers` too.
     static func hub(_ asks: [PendingAsk], id: HostId = "h-hub", connection: ConnectionState = .connected,
-                    sessions: [SessionId] = []) -> Machine {
+                    sessions: [SessionId] = [], covers: [HostId] = ["devbox"]) -> Machine {
         var hub = machine(id, name: "studio", sessions: sessions, connection: connection)
-        hub.hosts = [FleetHost(hostId: id, hostName: "studio", online: true, lastSeen: "")]
+        hub.hosts = ([id] + covers).map { FleetHost(hostId: $0, hostName: $0, online: true, lastSeen: "") }
         hub.pendingAsks = asks
         return hub
     }
@@ -57,14 +57,18 @@ struct AsksTests {
         #expect(needsYou.prefix(3).allSatisfy { $0.ask != nil })
         #expect(needsYou.dropFirst(3).allSatisfy { $0.ask == nil })
         // The task that asks moved from To do to Needs you, once.
-        let task = try? #require(needsYou.first { $0.id == "e-open" })
+        let task = needsYou.first { $0.entry?.entry.entryId == "e-open" }
         #expect(task?.ask?.requestId == "a1")
-        #expect(!board.column(.toDo).contains { $0.id == "e-open" })
+        #expect(!board.column(.toDo).contains { $0.entry?.entry.entryId == "e-open" })
         // A session's own card is in its project, and opens no task page.
         let own = needsYou[0]
         #expect(own.projectId == TaskFixtures.web)
         #expect(!own.opensPage)
         #expect(TaskBoard.status(board.counts()) == "6 need you · 4 working · 1 checking")
+        // In lanes by area, the sessions' own asks lead, in a lane of their own.
+        let lanes = board.lanes(.byArea, areas: TaskFixtures.areas, projectName: { $0 })
+        #expect(lanes.first?.title == "Sessions")
+        #expect(Set(titles(lanes.first?.cards[.needsYou] ?? [])) == ["Write the onboarding email", "Try another font"])
         // Search finds an ask by what it asks.
         #expect(titles(TaskBoard(cards, projectId: nil, areaId: nil, query: "which tone").cards) == ["Write the onboarding email"])
     }
@@ -127,6 +131,28 @@ struct AsksTests {
         // The hub offline: back to every request.
         let offline = AskFixtures.hub([], connection: .disconnected(error: "gone"))
         #expect(Lists(machines: [host, offline], sessions: sessions).requests.count == 2)
+        // A machine the hub doesn't keep: its sessions wait as before.
+        let elsewhere = AskFixtures.hub([AskFixtures.approval("a", session: "01A")], covers: [])
+        #expect(Lists(machines: [host, elsewhere], sessions: sessions).requests.count == 2)
+    }
+
+    @Test func whileTheHubIsAwayNothingIsNewsAndNothingIsWithdrawn() {
+        let now = Date.now
+        let ask = HubAsk(hub: "h-hub", ask: AskFixtures.question("q", session: "01A"))
+        var alerts = RequestAlerts()
+        #expect(alerts.update([], asks: [ask], now: now).asks.count == 1)
+        // The hub drops: its ask stays known, and a request held for the agent shows up locally.
+        var held = Script("01B", host: "devbox")
+        let model = held.model([
+            created(), .approvalRequested(approvalId: "b", turnId: "t", toolCallId: "i", summary: "rm -rf",
+                                          routedTo: .user, reason: nil, secret: nil, secretRequest: nil),
+        ])
+        let lists = Lists(machines: [machine("devbox", name: "devbox", sessions: ["01B"])], sessions: [held.key: model])
+        let away = alerts.update(lists.requests, away: true, now: now)
+        #expect(away.post.isEmpty && away.asks.isEmpty && away.withdraw.isEmpty)
+        // Back, with the same list: nothing notifies again.
+        let back = alerts.update([], asks: [ask], now: now)
+        #expect(back.post.isEmpty && back.asks.isEmpty)
     }
 
     @Test func anAskThatJoinsTheListNotifiesOnceAndNotAgainForItsRequest() {
@@ -199,6 +225,6 @@ struct AsksTests {
         let line = AgentLine.asking(HubAsk(hub: "h", ask: AskFixtures.question("q")))
         #expect(line.text == "Write the onboarding email: Which tone should the email take?")
         #expect(line.act == .ask)
-        #expect(line.tone == .attention)
+        #expect(line.tone == .news)
     }
 }

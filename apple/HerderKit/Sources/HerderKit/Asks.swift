@@ -107,11 +107,16 @@ extension Fleet {
 
     nonisolated static func asks(_ machines: [Machine]) -> [HubAsk] {
         var seen: Set<String> = []
-        return machines
-            .filter { $0.isHub && $0.connection == .connected }
-            .flatMap { hub in hub.pendingAsks.map { HubAsk(hub: hub.hostId, ask: $0) } }
-            .filter { seen.insert($0.id).inserted }
-            .sorted { a, b in a.askedAt != b.askedAt ? a.askedAt < b.askedAt : a.id < b.id }
+        var asks: [HubAsk] = []
+        for hub in machines where hub.isHub && hub.connection == .connected {
+            for pending in hub.pendingAsks {
+                let ask = HubAsk(hub: hub.hostId, ask: pending)
+                if seen.insert(ask.id).inserted { asks.append(ask) }
+            }
+        }
+        return asks.sorted { (a: HubAsk, b: HubAsk) -> Bool in
+            a.askedAt != b.askedAt ? a.askedAt < b.askedAt : a.id < b.id
+        }
     }
 
     /// Whether a hub this device is on is connected: then only the asks on its list wait for the person.
@@ -146,10 +151,12 @@ extension Fleet {
 struct AskLine: View {
     let ask: HubAsk
     var font = Theme.meta
+    /// Off where the row has its glyph already.
+    var glyph = true
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
-            Image(systemName: ask.symbol).foregroundStyle(Theme.secondary).accessibilityHidden(true)
+            if glyph { Image(systemName: ask.symbol).foregroundStyle(Theme.secondary).accessibilityHidden(true) }
             Text(ask.line).foregroundStyle(Theme.secondary).lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -172,11 +179,13 @@ struct AskAnswers: View {
     @State private var sent = false
     @State private var refusal: String?
     @State private var reply = ""
+    @Environment(\.touchLayout) private var touch
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p6) {
             buttons
-                .controlSize(.small)
+                // Small on the Mac, as a card's quiet button; a touch screen's own size on iOS.
+                .controlSize(touch && !compact ? .regular : .small)
                 .disabled(sending || sent)
             if let refusal, !compact {
                 Text(refusal).font(Theme.meta).foregroundStyle(Theme.failure)
@@ -246,18 +255,23 @@ struct AskAnswers: View {
     }
 
     private func send(_ answer: SessionAnswerBody) {
+        let asked = ask
         sending = true
         refusal = nil
         Task {
+            var failure: String?
             do {
-                try await fleet.answerAsk(ask, answer)
-                sent = true
+                try await fleet.answerAsk(asked, answer)
             } catch {
-                refusal = "Couldn’t answer: \(describe(error))"
-                // The agent's line has no room to say why: the session does.
-                if compact { (open ?? { fleet.open(ask) })() }
+                failure = "Couldn’t answer: \(describe(error))"
             }
+            // Shown again for another ask meanwhile, the view keeps that ask's state.
+            guard ask.id == asked.id else { return }
             sending = false
+            sent = failure == nil
+            refusal = failure
+            // The agent's line has no room to say why: the session does.
+            if failure != nil, compact { (open ?? { fleet.open(asked) })() }
         }
     }
 }
@@ -274,10 +288,12 @@ struct AskRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
+            // As a task row's glyph: the one mark of colour on the row.
             Image(systemName: ask.isQuestion ? "questionmark.circle.fill" : "hand.raised.fill")
-                .font(.body)
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.attention)
-                .frame(width: 16, height: 18)
+                .frame(width: 16, height: 16)
+                .padding(.top, 1)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: Space.p6) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
@@ -295,12 +311,28 @@ struct AskRow: View {
                 if !context.isEmpty {
                     Text(context).font(Theme.meta).foregroundStyle(Theme.tertiary).lineLimit(1)
                 }
-                AskLine(ask: ask, font: Theme.body)
+                AskLine(ask: ask, font: Theme.body, glyph: false)
                 AskAnswers(fleet: fleet, ask: ask, open: open)
             }
         }
         .padding(.vertical, Space.p8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ask-row-\(ask.id)")
+    }
+}
+
+/// An ask's row in a task list, inset as the list's task rows are (`TaskListRow`), and drawn
+/// again only when its ask changes.
+struct AskListRow: View, Equatable {
+    let fleet: Fleet
+    let ask: HubAsk
+    let open: () -> Void
+
+    var body: some View {
+        AskRow(fleet: fleet, ask: ask, open: open).taskListRow()
+    }
+
+    nonisolated static func == (a: Self, b: Self) -> Bool {
+        MainActor.assumeIsolated { a.ask == b.ask && a.fleet === b.fleet }
     }
 }

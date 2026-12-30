@@ -872,7 +872,10 @@ struct ProjectSessions: View {
             if !asks.isEmpty {
                 TaskSectionHeading(title: "Needs you", count: asks.count)
                 ForEach(asks) { ask in
-                    AskRow(fleet: fleet, ask: ask, open: { openAsk(ask) }).taskListRow()
+                    AskListRow(fleet: fleet, ask: ask, open: { openAsk(ask) }).equatable()
+                        #if os(iOS)
+                        .taskListRow()
+                        #endif
                 }
             }
             if open.isEmpty && archived.isEmpty && undrafted && asks.isEmpty {

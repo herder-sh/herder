@@ -66,9 +66,25 @@ import AppKit
                    .itemAdded(item: Chat.item("c1", "a", .assistantMessage(text: "The first version is ready to try."))),
                    .sessionStatusChanged(status: .idle, retryAt: nil)], to: key, in: fleet)
         }
+        // As a hub lists them, what waits for the person (docs/specs/asks.md).
+        studio.pendingAsks = [agent, helper, task, other].flatMap { key in asks(of: key, in: fleet) }
         // Rebuilds the lists at once.
         fleet.setMachinesForTesting([studio])
         return fleet
+    }
+
+    /// `key`'s requests that went to the person, as its hub's pending asks.
+    static func asks(of key: SessionKey, in fleet: Fleet) -> [PendingAsk] {
+        let model = fleet.session(key)
+        return ((model?.approvals ?? []) + (model?.questions ?? [])).filter { $0.routedTo == .user }.map { pending in
+            let request: AskRequest = switch pending.kind {
+            case .approval(let summary): .approval(approvalId: pending.id, summary: summary, secret: nil, secretRequest: nil)
+            case .question(let text, let choices, let multiSelect):
+                .question(questionId: pending.id, text: text, choices: choices, multiSelect: multiSelect)
+            }
+            return PendingAsk(hostId: key.hostId, sessionId: key.sessionId, parent: nil, projectId: "", title: nil,
+                              entryId: nil, request: request, reason: nil, askedAt: pending.since.ISO8601Format())
+        }
     }
 
     static func apply(_ bodies: [EventBody], to key: SessionKey, in fleet: Fleet) {

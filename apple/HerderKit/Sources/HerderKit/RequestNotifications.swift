@@ -29,9 +29,16 @@ struct RequestAlerts {
     static func identifier(_ ask: HubAsk) -> String { "ask/\(ask.id)" }
 
     /// What changed with `requests` and `asks` now waiting: the requests and the asks to notify
-    /// of, and the ids of the notifications to withdraw, their requests answered.
-    mutating func update(_ requests: [PendingRequest], asks: [HubAsk] = [], now: Date)
+    /// of, and the ids of the notifications to withdraw, their requests answered. `away` is
+    /// whether the hubs' lists are away, their hubs not connected: then nothing is news and
+    /// nothing is withdrawn, so neither a request held for the agent nor an ask the person was
+    /// told of notifies when the hub drops and comes back.
+    mutating func update(_ requests: [PendingRequest], asks: [HubAsk] = [], away: Bool = false, now: Date)
         -> (post: [PendingRequest], asks: [HubAsk], withdraw: [String]) {
+        if away {
+            for request in requests where known[Self.key(request)] == nil { known[Self.key(request)] = request.id }
+            return ([], [], [])
+        }
         var next: [String: String] = [:]
         for request in requests { next[Self.key(request)] = known[Self.key(request)] ?? request.id }
         for ask in asks where next[ask.id] == nil { next[ask.id] = known[ask.id] ?? Self.identifier(ask) }
@@ -135,16 +142,14 @@ struct RequestAlerts {
     /// Notifies of `requests` and `asks` that start waiting; `hubs` is whether the fleet has a
     /// hub, which pushes top-level sessions' requests to this device once it registered, and
     /// every ask on its list; `asks` is `nil` while no hub is connected. `place` names an ask's
-    /// project.
+    /// project, `key` the copy of its session the lists show, which a tap opens.
     func show(_ requests: [PendingRequest], asks: [HubAsk]? = nil, hubs: Bool = false,
-              place: (HubAsk) -> String = { _ in "" }) {
+              place: (HubAsk) -> String = { _ in "" }, key: (HubAsk) -> SessionKey = \.origin) {
         guard enabled else { return }
-        let (news, newAsks, withdraw) = alerts.update(requests, asks: asks ?? [], now: .now)
-        let pushed = pushing && hubs
-        // Pushed, a hub notifies of what is on its list: here, only a child's request while no
-        // hub's list is there to say it.
-        let post = pushed ? news.filter { $0.session.depth > 0 && asks == nil } : news
-        let postAsks = pushed ? [] : newAsks.map { ($0, RequestAlerts.content(of: $0, place: place($0))) }
+        let (news, newAsks, withdraw) = alerts.update(requests, asks: asks ?? [], away: hubs && asks == nil, now: .now)
+        // Pushed, a hub notifies of what is on its list, and of a top-level session's request.
+        let post = pushing && hubs ? news.filter { $0.session.depth > 0 && asks == nil } : news
+        let postAsks = pushing && hubs ? [] : newAsks.map { ($0, RequestAlerts.content(of: $0, place: place($0)), key($0)) }
         let count = alerts.count
         let center = UNUserNotificationCenter.current()
         center.delegate = self
@@ -168,13 +173,13 @@ struct RequestAlerts {
                 content.threadIdentifier = "\(request.session.key.hostId)/\(request.session.key.sessionId)"
                 try? await center.add(UNNotificationRequest(identifier: request.id, content: content, trigger: nil))
             }
-            for (ask, said) in postAsks {
+            for (ask, said, key) in postAsks {
                 let content = UNMutableNotificationContent()
                 content.title = said.title
                 content.subtitle = said.subtitle
                 content.body = said.body
                 content.sound = .default
-                content.threadIdentifier = "\(ask.ask.hostId)/\(ask.ask.sessionId)"
+                content.threadIdentifier = "\(key.hostId)/\(key.sessionId)"
                 try? await center.add(UNNotificationRequest(identifier: RequestAlerts.identifier(ask), content: content, trigger: nil))
             }
         }

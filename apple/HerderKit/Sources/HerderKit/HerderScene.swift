@@ -154,6 +154,7 @@ public struct HerderScene: Scene {
     @MainActor private func notify(_ fleet: Fleet) {
         RequestNotifier.shared.show(
             fleet.lists.requests, asks: fleet.hubConnected ? fleet.pendingAsks : nil,
-            hubs: fleet.machines.contains { $0.hub != nil }, place: { fleet.projectName($0.ask.projectId) })
+            hubs: fleet.machines.contains(where: \.isHub), place: { fleet.projectName($0.ask.projectId) },
+            key: fleet.key(of:))
     }
 }
