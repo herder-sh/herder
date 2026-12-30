@@ -651,11 +651,13 @@ final class CodeCopyTextView: NSTextView, NSPopoverDelegate {
     private var commentPanel: NSPanel?
     private var editor: NSPopover? { didSet { tellUsed() } }
     /// Told as the reader takes it into use and lets it go: with a selection, a press that may
-    /// become one, or a comment being written, it is not to be taken away.
+    /// become one, a comment being written, or the keyboard, whose Page Up it passes on to the
+    /// scroll view, it is not to be taken away.
     var used: ((Bool) -> Void)?
     private var inUse = false
     /// The mouse is down on it.
     private var held = false { didSet { tellUsed() } }
+    private var focused = false { didSet { tellUsed() } }
     private weak var observedClipView: NSClipView?
 
     private var selectionRect: CGRect? {
@@ -674,7 +676,7 @@ final class CodeCopyTextView: NSTextView, NSPopoverDelegate {
 
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
-        if became { updateSelectionCommand() }
+        if became { focused = true; updateSelectionCommand() }
         return became
     }
 
@@ -719,7 +721,7 @@ final class CodeCopyTextView: NSTextView, NSPopoverDelegate {
 
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
-        if resigned { hideCommentButton(); comments?.selectionAction = nil }
+        if resigned { focused = false; hideCommentButton(); comments?.selectionAction = nil }
         return resigned
     }
 
@@ -791,7 +793,7 @@ final class CodeCopyTextView: NSTextView, NSPopoverDelegate {
     }
 
     func tellUsed() {
-        let now = held || editor != nil || selectedRange().length > 0
+        let now = held || focused || editor != nil || selectedRange().length > 0
         guard now != inUse else { return }
         inUse = now
         // Not in the middle of an update of the view, which setting its text is.

@@ -375,8 +375,8 @@ final class TranscriptScrollTests {
     }
 
     /// Every text of the 60 to 90 rows laid out was a text view, and following a stream slowed
-    /// down. One the reader has selected in stays, however far it goes.
-    @Test func onlyTheTextsNearTheReaderAreTextViewsAndASelectedOneStays() async throws {
+    /// down. One the reader has selected in or clicked stays, however far it goes.
+    @Test func onlyTheTextsNearTheReaderAreTextViewsAndTheOnesInUseStay() async throws {
         load()
         let scroll = try await open()
         func views(_ view: NSView) -> [NSTextView] {
@@ -394,10 +394,13 @@ final class TranscriptScrollTests {
         #expect(scroll.top > 3000, "no rows that far: \(scroll.position)")
         #expect(await eventually { far().isEmpty }, "\(far().count) of \(views(document).count) text views are far from the reader")
         let selected = try #require(views(document).last { $0.string.hasPrefix("Next step") })
+        let clicked = try #require(views(document).last { $0.string.hasPrefix("Round") })
         selected.setSelectedRange(NSRange(location: 0, length: 4))
+        #expect(clicked.window?.makeFirstResponder(clicked) == true)
         await Self.wheel(scroll, 4000)
         #expect(selected.window != nil, "the text selected in was taken away")
-        #expect(await eventually { far() == [selected] }, "\(far().map(\.string)) are far from the reader")
+        #expect(clicked.window?.firstResponder === clicked, "the text with the keyboard was taken away")
+        #expect(await eventually { Set(far()) == [selected, clicked] }, "\(far().map(\.string)) are far from the reader")
     }
 
     /// The owner's session went blank on the Mac as a trackpad flicked it up from its end: the
