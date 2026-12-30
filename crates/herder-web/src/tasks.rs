@@ -1152,7 +1152,7 @@ mod tests {
         assert_eq!(session_card.place(), "api");
         assert_eq!(
             session_card.pending.as_ref().map(HubAsk::line).as_deref(),
-            Some("Run `cargo test`")
+            Some("Run cargo test")
         );
         // The task's own card shows its ask, and stays its stage underneath.
         assert_eq!(needs[1].key, CardKey::Entry(LedgerEntryId::new("2")));

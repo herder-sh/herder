@@ -140,15 +140,16 @@ impl Waiting {
     }
 }
 
-/// What an ask says, in one line: the approval's summary or the question's first line.
+/// What an ask says, in one line of plain text: the approval's summary or the question's first
+/// line, without its Markdown marks.
 pub fn line(ask: &PendingAsk) -> String {
     let text = match &ask.request {
         AskRequest::Approval { summary, .. } => summary,
         AskRequest::Question { text, .. } => text,
     };
-    let line = first_line(text);
+    let line = crate::markdown::plain(first_line(text));
     if !line.is_empty() {
-        return line.to_owned();
+        return line;
     }
     match &ask.request {
         AskRequest::Approval { .. } => "Needs your approval".to_owned(),
@@ -384,6 +385,19 @@ pub(crate) mod tests {
         assert_eq!(line_answers(&pick).map(|a| a.len()), Some(2));
         let long = question("s4", "?", &["A much longer choice than fits"], at);
         assert_eq!(line_answers(&long), None);
+    }
+
+    #[test]
+    fn an_asks_line_is_its_first_line_without_markdown() {
+        let at = "2026-12-28T09:00:00Z";
+        let run = approval("s1", "Run `kubectl rollout undo` on **staging**", at);
+        assert_eq!(line(&run), "Run kubectl rollout undo on staging");
+        let pick = question("s2", "\n_Keep_ the pins?\nClustering hides shops.", &[], at);
+        assert_eq!(line(&pick), "Keep the pins?");
+        assert_eq!(
+            line(&question("s3", " \n ", &[], at)),
+            "Asks you a question"
+        );
     }
 
     #[test]

@@ -74,7 +74,12 @@ pub fn Hub(ctx: Ctx, links: HubLinks) -> impl IntoView {
     let problems = Memo::new(move |_| {
         devices.with(|d| machines.with(|m| hub::found(m, d, Some(hub::RELEASE))))
     });
-    let status = move || problems.with(|p| hub::status(p));
+    // Asks waiting count as needing you: the page never says all is set up above them.
+    let waiting = use_context::<Asks>();
+    let status = move || {
+        let asks = waiting.map_or(0, |asks| asks.list.with(Vec::len));
+        problems.with(|p| hub::status(p, asks))
+    };
     let card_ctx = ctx.clone();
     let hubs = move || {
         structure

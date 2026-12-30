@@ -29,10 +29,6 @@
   gap: 16px;
 }
 
-.section-heading.attention {
-  color: var(--needs-you);
-}
-
 /* The person's agent. */
 
 /* Its mark: filled, where a session's own state is an outline. */
