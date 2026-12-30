@@ -263,9 +263,22 @@ async fn sign_in(root: &Element, daemon: &Daemon) {
     paste(root, daemon.tunnel, daemon.fingerprint).await;
 }
 
+/// The field a link is pasted in: on the welcome page, under "Have a link?"; on Add machine,
+/// at once.
+async fn paste_field(root: &Element) -> Element {
+    if root.query_selector("textarea#paste").unwrap().is_none()
+        && let Some(have_link) = root
+            .query_selector("button[data-action=have-link]")
+            .unwrap()
+    {
+        have_link.unchecked_into::<HtmlElement>().click();
+    }
+    find(root, "textarea#paste").await
+}
+
 /// Signs in to the machine at `address` with `fingerprint`, on the welcome page or Add machine.
 async fn paste(root: &Element, address: &str, fingerprint: &str) {
-    type_into(&find(root, "textarea#paste").await, address);
+    type_into(&paste_field(root).await, address);
     type_into(&find(root, "input#fingerprint").await, fingerprint);
     click(root, "button[data-action=passkey]").await;
 }
@@ -1261,7 +1274,7 @@ async fn a_person_explores_the_demo_and_leaves_it() {
 
     // Leaving it shows the welcome page again.
     click(&root, "button[data-action=leave-demo]").await;
-    find(&root, "textarea#paste").await;
+    find(&root, "button[data-action=sign-in]").await;
     assert!(root.query_selector(".demo-banner").unwrap().is_none());
     drop(handle);
     root.remove();
@@ -2240,7 +2253,7 @@ async fn an_owner_invites_a_member_who_joins_from_another_browser() {
 
     // A browser whose machines know the person offers the passkey they have, not a new one.
     click(&owner, "button[data-action=add-machine]").await;
-    type_into(&find(&owner, "textarea#paste").await, &link);
+    type_into(&paste_field(&owner).await, &link);
     find_text(&owner, "button[data-action=join]", "Join with your passkey").await;
     assert!(owner.query_selector("input#join-name").unwrap().is_none());
 
@@ -2248,7 +2261,7 @@ async fn an_owner_invites_a_member_who_joins_from_another_browser() {
     let name = format!("Lina {stamp}");
     let member_profile = format!("herder-web-member-{stamp}");
     let (member, member_handle) = mount(&member_profile, new_passkeys());
-    type_into(&find(&member, "textarea#paste").await, &link);
+    type_into(&paste_field(&member).await, &link);
     type_into(&find(&member, "input#join-name").await, &name);
     click(&member, "button[data-action=join]").await;
     let row = find(&member, "nav.sidebar .machines button[data-host]").await;
@@ -2594,6 +2607,20 @@ async fn the_hub_area_holds_devices_machines_and_providers_and_old_places_open_i
     );
     click(&root, ".hub-tabs button[data-section=machines]").await;
     find(&root, &selected("machines")).await;
+    // One Add over every section; on Machines it opens on a computer to run agents.
+    click(&root, "button[data-action=hub-add]").await;
+    let sheet = find(&root, "[data-sheet=add-device]").await;
+    find(&sheet, "[data-adding=computer]").await;
+    find_text(
+        &sheet,
+        "[data-help=install-command]",
+        "curl -fsSL https://herder.sh/install | sh",
+    )
+    .await;
+    click(&sheet, "button[data-action=back]").await;
+    find(&sheet, "[data-adding=choices] button[data-device=browser]").await;
+    click(&root, ".sheet-backdrop").await;
+    gone(&root, "[data-sheet=add-device]").await;
     click(&root, ".hub-tabs button[data-section=providers]").await;
     find(&root, &selected("providers")).await;
     find_text(
@@ -2623,7 +2650,7 @@ async fn the_hub_area_holds_devices_machines_and_providers_and_old_places_open_i
         "only the machine's own row is marked"
     );
     click(&root, "nav.sidebar button[data-action=add-machine]").await;
-    find(&root, "textarea#paste").await;
+    paste_field(&root).await;
     find(&root, &selected("machines")).await;
     // And You keeps its own devices too.
     click(&root, "nav.sidebar button[data-action=you]").await;
@@ -2648,7 +2675,7 @@ async fn the_page_starts() {
     herder_web::start();
     let started = js_sys::Date::now();
     while body
-        .query_selector("textarea#paste, nav.sidebar")
+        .query_selector("button[data-action=sign-in], nav.sidebar")
         .unwrap()
         .is_none()
     {
@@ -2669,14 +2696,14 @@ async fn a_broken_link_says_what_is_wrong_and_where_to_get_a_good_one() {
     // No machine needed: the page reads the link before it reaches anything.
     let profile = format!("herder-web-bad-link-{}", js_sys::Date::now());
     let (root, handle) = mount(&profile, passkeys(""));
-    find_text(&root, "[data-help=where-to-get]", "A device of yours").await;
-    let paste = find(&root, "textarea#paste").await;
+    let paste = paste_field(&root).await;
+    find_text(&root, "[data-help=where-to-get]", "A web browser").await;
     type_into(&paste, "herder://fleet?person=Robin");
     let said = find_text(&root, "p.error", "This link is incomplete").await;
     assert!(
         said.text_content()
             .unwrap()
-            .contains("Hub › + › A device of yours › Copy link"),
+            .contains("Hub › Add › A web browser › No herder on that computer?"),
         "{}",
         said.text_content().unwrap()
     );
@@ -2704,7 +2731,7 @@ async fn a_link_to_machines_a_browser_cant_reach_offers_herder_on_this_computer(
              &host=hub%3A%2F%2F&fp={fp}&name=devbox&id=mac-1"
         )
     };
-    let paste = find(&root, "textarea#paste").await;
+    let paste = paste_field(&root).await;
     // The hub only on the LAN, and a machine reached only through it.
     type_into(&paste, &link("10.0.0.2%3A7447"));
     // Signing in tries herder on this computer first, so nothing is said yet.
@@ -2763,7 +2790,7 @@ async fn a_hub_a_browser_cant_reach_is_signed_in_to_through_herder_on_this_compu
         String::from(js_sys::encode_uri_component(hub)),
         daemon.hub_fingerprint
     );
-    type_into(&find(&root, "textarea#paste").await, &link);
+    type_into(&paste_field(&root).await, &link);
     click(&root, "button[data-action=passkey]").await;
     // The daemon on this computer carries the page to its hub.
     find(
@@ -2805,7 +2832,7 @@ async fn a_link_whose_hub_gives_no_pass_signs_in_through_herder_on_this_computer
         daemon.hub_fingerprint,
         daemon.fingerprint
     );
-    type_into(&find(&root, "textarea#paste").await, &link);
+    type_into(&paste_field(&root).await, &link);
     click(&root, "button[data-action=passkey]").await;
     find(
         &root,
@@ -2843,7 +2870,7 @@ async fn a_code_asked_through_herder_on_this_computer_offers_its_app_to_approve_
         String::from(js_sys::encode_uri_component(hub)),
         daemon.hub_fingerprint
     );
-    type_into(&find(&root, "textarea#paste").await, &link);
+    type_into(&paste_field(&root).await, &link);
     click(&root, "button[data-action=code]").await;
     let code = find(&root, ".login-code .code")
         .await
@@ -2873,7 +2900,7 @@ async fn a_hub_herder_on_this_computer_cant_reach_either_is_said_to_be_out_of_re
         "herder://fleet?person=alice&passkey={credential}&host=10.0.0.2%3A7447&fp={}&name=vault",
         "ab".repeat(32)
     );
-    type_into(&find(&root, "textarea#paste").await, &link);
+    type_into(&paste_field(&root).await, &link);
     click(&root, "button[data-action=passkey]").await;
     find_text(
         &root,
@@ -2915,7 +2942,7 @@ async fn a_hub_that_refuses_browsers_or_is_off_says_both_and_what_to_do() {
 }
 
 #[wasm_bindgen_test]
-async fn adding_a_device_says_what_to_do_on_each_kind_and_copies_its_link() {
+async fn adding_a_device_asks_what_and_shows_one_step_for_each() {
     let Some(daemon) = daemon() else {
         wasm_bindgen_test::console_log!("no daemon given: run examples/browser_daemon first");
         return;
@@ -2934,27 +2961,160 @@ async fn adding_a_device_says_what_to_do_on_each_kind_and_copies_its_link() {
     click(&root, "button[data-action=add-device]").await;
     let sheet = find(&root, "[data-sheet=add-device]").await;
 
-    // A browser is what it offers first, with what to do there.
-    find(&sheet, "button[data-device=browser][aria-pressed=true]").await;
+    // What are you adding? Three choices, no link.
+    find_text(&sheet, "h2", "Add to herder").await;
+    find_text(&sheet, "[data-device=phone]", "Your iPhone or iPad").await;
+    find_text(&sheet, "[data-device=computer]", "A computer to run agents").await;
+    assert!(
+        sheet
+            .query_selector("textarea[data-link=fleet]")
+            .unwrap()
+            .is_none()
+    );
+
+    // A browser: the code it shows, looked up on the hub; a code nobody waits with says so.
+    click(&sheet, "button[data-device=browser]").await;
     find_text(
         &sheet,
         "[data-help=instruction]",
-        &format!("Open {} on it and paste this link.", herder_web::WEB_APP),
+        &format!("open {} and click Sign in", herder_web::WEB_APP),
     )
     .await;
-    click(&sheet, "button[data-device=phone]").await;
-    find_text(&sheet, "[data-help=instruction]", "scan this code").await;
-    click(&sheet, "button[data-device=computer]").await;
-    find_text(&sheet, "[data-help=instruction]", "paste this link").await;
+    find_text(&sheet, "[data-help=reach]", "install herder first").await;
+    type_into(&find(&sheet, "input#add-browser-code").await, "ZZZ-ZZZ");
+    click(&sheet, "button[data-action=look-up-code]").await;
+    find_text(
+        &sheet,
+        "[data-help=no-such-code]",
+        "No browser is waiting with this code",
+    )
+    .await;
+    // No herder on that computer: why, and what to do.
+    click(&sheet, "button[data-action=no-herder-there]").await;
+    find_text(&sheet, "[data-help=no-herder-there]", "home network only").await;
+    click(&sheet, "button[data-action=back]").await;
+    find(&sheet, "input#add-browser-code").await;
+    click(&sheet, "button[data-action=back]").await;
 
-    // Copy link is the sheet's main action, beside the code.
+    // A phone scans the link's code.
+    click(&sheet, "button[data-device=phone]").await;
+    find_text(&sheet, "[data-help=instruction]", "Scan").await;
     find(&sheet, ".share .qr").await;
-    find(&sheet, ".share button.primary[data-action=copy-fleet]").await;
-    let link = value_of(&sheet, "textarea[data-link=fleet]").await;
-    assert!(link.starts_with("herder://fleet?"), "{link}");
-    // It says when the link stops working only when the link carries a time.
-    let expires = sheet.query_selector("[data-help=expires]").unwrap();
-    assert_eq!(expires.is_some(), link.contains("until="), "{link}");
+    find(&sheet, ".share button[data-action=copy-fleet]").await;
+    click(&sheet, "button[data-action=back]").await;
+
+    // A computer runs the install command, and its link is pasted here.
+    click(&sheet, "button[data-device=computer]").await;
+    find_text(&sheet, "[data-help=install-command]", "herder.sh/install").await;
+    type_into(&find(&sheet, "textarea[data-link=own]").await, "not a link");
+    click(&sheet, "button[data-action=read-own-link]").await;
+    find_text(&sheet, "p.error", "herder://own").await;
+    drop(handle);
+    root.remove();
+}
+
+/// Signs in on the welcome page with a code through herder on this computer, as a person with
+/// no link: Sign in shows the code, its QR code and the herder app's approval; then, once
+/// `approve` approved it, says so until herder opens.
+#[wasm_bindgen_test]
+async fn a_browser_signs_in_with_a_code_through_herder_on_this_computer_with_no_link() {
+    let Some(daemon) = daemon() else {
+        wasm_bindgen_test::console_log!("no daemon given: run examples/browser_daemon first");
+        return;
+    };
+    let profile = format!("herder-web-code-here-{}", js_sys::Date::now());
+    let (root, handle, client) = mount_holding_loopback(&profile, passkeys(daemon.passkey));
+    find_text(&root, ".welcome-card h1", "Sign in to herder").await;
+    assert!(
+        root.query_selector("textarea#paste").unwrap().is_none(),
+        "no link to paste"
+    );
+    click(&root, "button[data-action=sign-in]").await;
+    // herder on this computer named its hub: the code is the hub's, through the bridge.
+    find_text(&root, ".welcome-card h1", "Approve this browser").await;
+    let code = find(&root, ".login-code .code")
+        .await
+        .text_content()
+        .unwrap();
+    find(&root, ".login-code .qr").await;
+    let app = find(&root, "a[data-action=approve-in-app]").await;
+    let uri: herder_client_core::LoginUri = app.get_attribute("href").unwrap().parse().unwrap();
+    assert_eq!(uri.fingerprint, daemon.hub_fingerprint);
+    assert_eq!(uri.code, code);
+    find_text(&root, "[data-help=waiting]", "left").await;
+
+    // Another device of the person approves it: Hub › Add › A web browser, the code, Approve.
+    let owner_profile = format!("herder-web-code-owner-{}", js_sys::Date::now());
+    let (owner, owner_handle) = mount(&owner_profile, passkeys(daemon.passkey));
+    paste(&owner, daemon.hub_tunnel, daemon.hub_fingerprint).await;
+    find(&owner, "nav.sidebar .machines .reach.online").await;
+    click(&owner, "nav.sidebar button[data-action=hub]").await;
+    click(&owner, "button[data-action=hub-add]").await;
+    let sheet = find(&owner, "[data-sheet=add-device]").await;
+    click(&sheet, "button[data-device=browser]").await;
+    type_into(&find(&sheet, "input#add-browser-code").await, &code);
+    click(&sheet, "button[data-action=look-up-code]").await;
+    find_text(&sheet, ".approval h2", "Sign in a browser to").await;
+    click(&sheet, "button[data-action=approve-request]").await;
+    find_text(&sheet, ".approval.done h2", "The browser is signed in").await;
+    drop(owner_handle);
+    owner.remove();
+
+    // Signed in, it says so until the person opens herder.
+    find_text(&root, ".welcome-card h1", "Signed in").await;
+    find_text(
+        &root,
+        "[data-help=signed-in]",
+        "This browser is signed in to",
+    )
+    .await;
+    let hub = client
+        .machines()
+        .into_iter()
+        .find(|machine| machine.fingerprint == daemon.hub_fingerprint)
+        .expect("the hub, signed in to");
+    // Reached through the bridge, which the browser keeps as the hub's address.
+    let bridge = herder_web::bridge::url(daemon.hub_fingerprint).unwrap();
+    assert!(hub.addresses.contains(&bridge), "{:?}", hub.addresses);
+    click(&root, "button[data-action=open-herder]").await;
+    find(&root, "nav.sidebar").await;
+    drop(handle);
+    root.remove();
+}
+
+/// A sign-in link, `https://app.herder.sh/#join=<the herder://fleet link>`, opens straight
+/// into signing in with it: nothing to paste, and the link leaves the address bar.
+#[wasm_bindgen_test]
+async fn a_sign_in_link_opens_into_signing_in_with_no_paste() {
+    let Some(daemon) = daemon() else {
+        wasm_bindgen_test::console_log!("no daemon given: run examples/browser_daemon first");
+        return;
+    };
+    let credential = daemon.passkey.split('.').next().unwrap();
+    let fleet = format!(
+        "herder://fleet?person=alice&passkey={credential}&host={}&fp={}&name=browser-hub",
+        String::from(js_sys::encode_uri_component(daemon.hub_tunnel)),
+        daemon.hub_fingerprint
+    );
+    let link = herder_web::paste::sign_in_link(&fleet);
+    let location = web_sys::window().unwrap().location();
+    location.set_hash(link.split_once('#').unwrap().1).unwrap();
+    let profile = format!("herder-web-join-{}", js_sys::Date::now());
+    let (root, handle) = mount(&profile, passkeys(daemon.passkey));
+    find_text(&root, ".welcome-card h1", "Sign in to browser-hub").await;
+    find_text(&root, "[data-help=join]", "From your sign-in link").await;
+    assert_eq!(
+        location.hash().unwrap(),
+        "",
+        "the link is out of the address bar"
+    );
+    assert!(root.query_selector("textarea#paste").unwrap().is_none());
+    click(&root, "button[data-action=join-passkey]").await;
+    find(
+        &root,
+        "nav.sidebar .machines button[data-host=\"browser-hub\"]",
+    )
+    .await;
     drop(handle);
     root.remove();
 }

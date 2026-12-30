@@ -42,6 +42,9 @@ pub struct Ctx {
     /// Whether the client holds loopback addresses back, as it does from a page load until the
     /// person lets the page reach herder on this computer (docs/specs/web-local-bridge.md).
     pub loopback_held: RwSignal<bool>,
+    /// Whether the welcome page stays up though the browser is signed in, to say so until the
+    /// person opens herder.
+    pub welcome_held: RwSignal<bool>,
     /// The sessions open now: beside the sidebar, and in the personal agent's chat.
     shown: StoredValue<Vec<Opened>>,
 }
@@ -70,11 +73,11 @@ impl Ctx {
     pub async fn reach_this_computer(
         &self,
         asking: impl FnOnce(),
-    ) -> Result<crate::bridge::Found, String> {
-        let found = crate::bridge::prepare(asking).await?;
+    ) -> Result<crate::bridge::Probed, String> {
+        let probed = crate::bridge::prepare(asking).await?;
         self.client.allow_loopback();
         self.loopback_held.try_set(false);
-        Ok(found)
+        Ok(probed)
     }
 }
 
@@ -154,6 +157,7 @@ fn ctx(client: Client, passkeys: Passkeys, loopback_held: bool) -> Ctx {
         machines,
         workload: histories,
         loopback_held: RwSignal::new(loopback_held),
+        welcome_held: RwSignal::new(false),
         shown: StoredValue::new(Vec::new()),
     }
 }
@@ -170,7 +174,8 @@ pub fn App(
 ) -> impl IntoView {
     let ctx = ctx(client, passkeys, loopback_held);
     let machines = ctx.machines;
-    let signed_in = move || machines.with(|machines| !machines.is_empty());
+    let held = ctx.welcome_held;
+    let signed_in = move || machines.with(|machines| !machines.is_empty()) && !held.get();
     let ready = Signal::derive(move || {
         machines.with(|machines| crate::lists::ready(machines, &crate::fleet::places(machines)))
     });

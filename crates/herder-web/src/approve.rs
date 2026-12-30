@@ -48,6 +48,9 @@ impl Request {
     fn title(&self) -> String {
         match self {
             Self::Machine { name, .. } => format!("Make {name} yours?"),
+            Self::Login {
+                machine, waiting, ..
+            } if waiting.browser() => format!("Sign in a browser to {machine} as you?"),
             Self::Login { machine, .. } => format!("Sign in a terminal on {machine} as you?"),
             Self::Browser(b) => format!("Sign in a browser on {} as you?", b.hostname),
         }
@@ -58,6 +61,10 @@ impl Request {
             Self::Machine { .. } => {
                 "You become its owner. Nobody else gets access unless you add them.".to_owned()
             }
+            Self::Login { waiting, .. } if waiting.browser() => "The browser gets its own sign-in \
+                 under your name, listed with your devices. Your passkey stays with you. Approve \
+                 only a sign-in you just started yourself."
+                .to_owned(),
             Self::Login { .. } => "The terminal gets its own sign-in under your name, listed with \
                                    your devices. Your passkey stays with you."
                 .to_owned(),
@@ -123,6 +130,12 @@ impl Request {
                 format!("{name} is yours"),
                 "Your devices can use it now, no code needed.",
             ),
+            Self::Login {
+                machine, waiting, ..
+            } if waiting.browser() => (
+                format!("The browser is signed in to {machine}"),
+                "Sign it out from your devices in You.",
+            ),
             Self::Login { machine, .. } => (
                 format!("The terminal on {machine} is signed in"),
                 "Sign it out from your devices in You.",
@@ -184,7 +197,9 @@ pub fn ApprovalCard(ctx: Ctx, request: Request, done: Callback<()>) -> impl Into
     } else {
         "Not me"
     };
-    let what = if matches!(request, Request::Browser(_)) {
+    let what = if matches!(&request, Request::Browser(_))
+        || matches!(&request, Request::Login { waiting, .. } if waiting.browser())
+    {
         "browser"
     } else {
         "terminal"

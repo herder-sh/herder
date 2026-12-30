@@ -5,6 +5,7 @@ use herder_protocol::{AccountId, HostId, ProjectId, ScheduleId, Timestamp};
 use leptos::prelude::*;
 
 use crate::activity_view::{ActivityPanel, ActivityRow};
+use crate::add_device::AddDeviceSheet;
 use crate::agent_view::{AgentChat, AgentLine, MyAgent};
 use crate::app::Ctx;
 use crate::approve::{ActionRequests, ApprovePage};
@@ -32,6 +33,7 @@ use crate::providers_view::{AccountPage, Providers};
 use crate::session_view::{Opened, SessionView};
 use crate::shortcuts::Shortcut;
 use crate::shortcuts_view::{CheatSheet, ShortcutSettings, Shortcuts};
+use crate::sign_in_words::NewDevice;
 use crate::skills_view::SkillsPage;
 use crate::tasks_view::{TasksData, TasksPage};
 use crate::welcome::AddMachine;
@@ -118,6 +120,7 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
     let content = RwSignal::new(true);
     let machines = ctx.machines;
     let ctx_full = ctx.clone();
+    let add_ctx = ctx.clone();
     let ctx_sidebar = ctx.clone();
     let ctx_requests = ctx.clone();
     let ctx_chat = ctx.clone();
@@ -434,10 +437,39 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
             HubSection::Providers => Page::Providers,
         })
     });
+    // Hub › Add: one button over every section. On Machines it opens on a computer to run
+    // agents (docs/specs/add-device.md).
+    let adding = RwSignal::new(None::<Option<NewDevice>>);
     let hub_tabs = move || {
-        in_hub
-            .get()
-            .then(|| view! { <HubTabs current=current open=to /> })
+        in_hub.get().then(|| {
+            let add = move |_| {
+                let start = (current.get_untracked() == Some(HubSection::Machines))
+                    .then_some(NewDevice::Computer);
+                adding.set(Some(start));
+            };
+            view! {
+                <div class="hub-bar">
+                    <HubTabs current=current open=to />
+                    <button class="secondary hub-add" data-action="hub-add" on:click=add>
+                        <span aria-hidden="true">"+ "</span>
+                        "Add"
+                    </button>
+                </div>
+            }
+        })
+    };
+
+    let add_sheet = move || {
+        adding.get().map(|start| {
+            let close = Callback::new(move |()| adding.set(None));
+            match start {
+                Some(start) => {
+                    view! { <AddDeviceSheet ctx=add_ctx.clone() close=close start=start /> }
+                        .into_any()
+                }
+                None => view! { <AddDeviceSheet ctx=add_ctx.clone() close=close /> }.into_any(),
+            }
+        })
     };
     let requests = ctx_requests;
     let filled = move || matches!(page.get(), Page::Draft(_) | Page::Session(_));
@@ -477,6 +509,7 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
     view! {
         {cheat}
         {activity_panel}
+        {add_sheet}
         {leave_demo.map(|leave| view! { <DemoBanner leave=leave /> })}
         <div class="shell" node_ref=shell class:content-open=move || content.get() class:demo=leave_demo.is_some()>
             <div class="panes">

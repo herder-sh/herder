@@ -185,7 +185,8 @@ pub fn clock(at: Timestamp) -> String {
         .to_string()
 }
 
-/// What a person adds on Add a device, each with what to do on it.
+/// What a person adds on Hub › Add (P46, `docs/specs/add-device.md`), each with the one step
+/// to take on it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NewDevice {
     Phone,
@@ -198,9 +199,27 @@ impl NewDevice {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Phone => "A phone",
-            Self::Browser => "A browser",
-            Self::Computer => "Another computer",
+            Self::Phone => "Your iPhone or iPad",
+            Self::Browser => "A web browser",
+            Self::Computer => "A computer to run agents",
+        }
+    }
+
+    /// What it is for, under its label.
+    pub fn detail(self) -> String {
+        match self {
+            Self::Phone => "Use herder on your phone".to_owned(),
+            Self::Browser => format!("Use herder at {WEB_APP} on any computer"),
+            Self::Computer => "A Mac or Linux computer".to_owned(),
+        }
+    }
+
+    /// The sheet's title once it is chosen.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Phone => "Add your iPhone or iPad",
+            Self::Browser => "Add a web browser",
+            Self::Computer => "Add a computer to run agents",
         }
     }
 
@@ -213,15 +232,137 @@ impl NewDevice {
         }
     }
 
-    /// What to do on the new device with the link or its code.
+    /// The one step to take on the new device. A browser has no nearby pairing, so a phone
+    /// scans the QR code at once, as on Linux.
     pub fn instruction(self) -> String {
         match self {
-            Self::Phone => "Open herder on it and scan this code with its camera.".to_owned(),
-            Self::Browser => format!("Open {WEB_APP} on it and paste this link."),
-            Self::Computer => format!(
-                "Open herder on it and paste this link. No app there? Open {WEB_APP} instead."
+            Self::Phone => "On your phone, open herder, tap Use a QR code or link instead, then \
+                            Scan."
+                .to_owned(),
+            Self::Browser => format!(
+                "On that computer, open {WEB_APP} and click Sign in. Enter the code it shows:"
             ),
+            Self::Computer => "On that computer, in a terminal or over SSH, run:".to_owned(),
         }
+    }
+}
+
+/// The command that installs herder on a computer, which then prints its `herder://own` link.
+pub const INSTALL_COMMAND: &str = "curl -fsSL https://herder.sh/install | sh";
+
+/// Where to read how to install herder.
+pub const INSTALL_URL: &str = "https://herder.sh/";
+
+/// Which computers' browsers reach `hub` today: the machines of the fleet, which run herder
+/// linked to it. `machines` are their names; none says only what to do elsewhere.
+pub fn reach_words(hub: &str, machines: &[String]) -> String {
+    const ELSEWHERE: &str = "On any other computer, install herder first.";
+    match machines {
+        [] => format!("A browser reaches {hub} through herder on its own computer. {ELSEWHERE}"),
+        [one] => format!("Browsers on {one} reach {hub}: it runs herder. {ELSEWHERE}"),
+        [first @ .., last] => format!(
+            "Browsers on {} and {last} reach {hub}: they run herder. {ELSEWHERE}",
+            first.join(", ")
+        ),
+    }
+}
+
+/// Add › A web browser › No herder on that computer?: why, for `hub`, and what to do.
+pub fn no_herder_there(hub: &str) -> [String; 2] {
+    [
+        format!(
+            "{hub} is on your home network only, so a browser reaches it only through herder on \
+             its own computer."
+        ),
+        format!("Install herder on that computer and sign it in, then open {WEB_APP} there."),
+    ]
+}
+
+/// What a code that no browser waits with on the hub means, with what to do.
+pub const NO_SUCH_CODE: &str = "No browser is waiting with this code. Check it, or click Sign in \
+     again in the browser for a new one.";
+
+/// The welcome page's words (P46.3): signing in through herder on this computer, with a code
+/// another device of the person approves.
+pub mod welcome {
+    use herder_protocol::Timestamp;
+
+    pub const TITLE: &str = "Sign in to herder";
+    pub const LEAD: &str = "This browser signs in through herder on this computer. A device you already use \
+         approves it.";
+    pub const LOOKING: &str = "Looking for herder on this computer…";
+    pub const ASKING_CODE: &str = "Asking your hub for a code…";
+    pub const APPROVE_TITLE: &str = "Approve this browser";
+    pub const APPROVE_STEP: &str =
+        "In herder on your Mac or iPhone: Hub › Add › A web browser. Enter this code, or scan it.";
+    pub const APPROVE_HERE: &str = "Approve in herder on this computer";
+    pub const SIGNED_IN: &str = "Signed in";
+    pub const OPEN: &str = "Open herder";
+    pub const EXPIRED_TITLE: &str = "The code expired";
+    pub const NEW_CODE: &str = "Get a New Code";
+    pub const NO_HERDER_TITLE: &str = "herder isn't running on this computer";
+    pub const NO_HERDER: &str = "A browser reaches your hub through herder on the same computer. \
+         Open herder here, or install it, then try again.";
+    pub const BORROWED: &str = "On someone else's computer? On your Mac or iPhone, choose Hub › \
+         Add › A web browser › No herder on that computer?";
+    /// herder on this computer answered the probe but named nothing: older than P46.1.
+    pub const TOO_OLD: &str = "herder on this computer is too old to sign this browser in. \
+         Update it, then try again.";
+    pub const FAILED_TITLE: &str = "Couldn't sign in";
+    pub const TRY_AGAIN: &str = "Try Again";
+    pub const INSTALL: &str = "Install herder";
+
+    /// The line under the code while it waits: how long it has left, as `m:ss`.
+    pub fn waiting(expires: Timestamp, now: Timestamp) -> String {
+        let left = expires.duration_since(now).as_secs().max(0);
+        format!("Waiting for approval · {}:{:02} left", left / 60, left % 60)
+    }
+
+    /// Why the code expired: nobody approved it in the `minutes` it lasted.
+    pub fn expired(minutes: i64) -> String {
+        match minutes {
+            ..=1 => "Nobody approved it in time.".to_owned(),
+            n => format!("Nobody approved it in {n} minutes."),
+        }
+    }
+
+    /// The title and words when herder on this computer runs but doesn't reach its hub, named
+    /// `hub` when the hub ever said its name.
+    pub fn cant_reach(hub: Option<&str>) -> (String, String) {
+        let (named, remote) = match hub {
+            Some(hub) => (hub.to_owned(), hub.to_owned()),
+            None => ("your hub".to_owned(), "your hub".to_owned()),
+        };
+        (
+            format!("Can't reach {named}"),
+            format!(
+                "herder on this computer runs, but can't reach your hub. Join your home network, \
+                 or turn on Remote access for {remote}, then try again."
+            ),
+        )
+    }
+
+    /// What signing in reached: the hub `hub` and how many machines behind it.
+    pub fn signed_in(hub: &str, machines: usize) -> String {
+        match machines {
+            0 => format!("This browser is signed in to {hub}."),
+            1 => format!("This browser is signed in to {hub} and its machine."),
+            n => format!("This browser is signed in to {hub} and its {n} machines."),
+        }
+    }
+
+    /// A sign-in link's page (`#join=`): its title and what it does, for `hub` with `machines`
+    /// others.
+    pub fn join(hub: &str, machines: usize) -> (String, String) {
+        let reach = match machines {
+            0 => hub.to_owned(),
+            1 => format!("{hub} and its machine"),
+            n => format!("{hub} and its {n} machines"),
+        };
+        (
+            format!("Sign in to {hub}"),
+            format!("From your sign-in link. Your passkey signs this browser in to {reach}."),
+        )
     }
 }
 
@@ -324,7 +465,10 @@ mod tests {
             said.starts_with("Can't reach your hub or machine"),
             "{said}"
         );
-        assert!(said.contains("A device of yours › Copy link"), "{said}");
+        assert!(
+            said.contains("A web browser › No herder on that computer?"),
+            "{said}"
+        );
         // Before it expires, or with no expiry, it is the hub that isn't there.
         assert_eq!(
             describe_link(unreachable(), None, Some(later), at),
@@ -425,13 +569,87 @@ mod tests {
     }
 
     #[test]
-    fn each_new_device_says_what_to_do_on_it() {
+    fn each_new_device_says_the_one_step_to_take_on_it() {
         assert_eq!(
             NewDevice::Browser.instruction(),
-            format!("Open {WEB_APP} on it and paste this link.")
+            format!("On that computer, open {WEB_APP} and click Sign in. Enter the code it shows:")
         );
-        assert!(NewDevice::Phone.instruction().contains("scan"));
-        assert!(NewDevice::Computer.instruction().contains("paste"));
+        assert!(NewDevice::Phone.instruction().contains("Scan"));
+        assert!(NewDevice::Computer.instruction().contains("terminal"));
+        assert_eq!(
+            NewDevice::ALL.map(NewDevice::label),
+            [
+                "Your iPhone or iPad",
+                "A web browser",
+                "A computer to run agents"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_browsers_that_reach_the_hub_are_named() {
+        let names = |n: &[&str]| n.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            reach_words("home-hub", &names(&["build-box", "studio-mac", "mini"])),
+            "Browsers on build-box, studio-mac and mini reach home-hub: they run herder. On any \
+             other computer, install herder first."
+        );
+        assert_eq!(
+            reach_words("home-hub", &names(&["build-box"])),
+            "Browsers on build-box reach home-hub: it runs herder. On any other computer, \
+             install herder first."
+        );
+        assert!(reach_words("home-hub", &[]).starts_with("A browser reaches home-hub through"));
+    }
+
+    #[test]
+    fn the_welcome_page_says_how_long_a_code_has_and_why_it_ended() {
+        let now = Timestamp::from_second(1_800_000_000).expect("a time");
+        let at = |secs: i64| Timestamp::from_second(1_800_000_000 + secs).expect("a time");
+        assert_eq!(
+            welcome::waiting(at(581), now),
+            "Waiting for approval · 9:41 left"
+        );
+        assert_eq!(
+            welcome::waiting(at(-5), now),
+            "Waiting for approval · 0:00 left"
+        );
+        assert_eq!(welcome::expired(10), "Nobody approved it in 10 minutes.");
+        assert_eq!(welcome::expired(0), "Nobody approved it in time.");
+    }
+
+    #[test]
+    fn a_hub_herder_here_cant_reach_is_named_with_its_fix() {
+        let (title, words) = welcome::cant_reach(Some("home-hub"));
+        assert_eq!(title, "Can't reach home-hub");
+        assert_eq!(
+            words,
+            "herder on this computer runs, but can't reach your hub. Join your home network, or \
+             turn on Remote access for home-hub, then try again."
+        );
+        // A hub that never said its name.
+        let (title, words) = welcome::cant_reach(None);
+        assert_eq!(title, "Can't reach your hub");
+        assert!(words.contains("Remote access for your hub"), "{words}");
+    }
+
+    #[test]
+    fn signing_in_says_what_it_reached() {
+        assert_eq!(
+            welcome::signed_in("home-hub", 3),
+            "This browser is signed in to home-hub and its 3 machines."
+        );
+        assert_eq!(
+            welcome::signed_in("home-hub", 0),
+            "This browser is signed in to home-hub."
+        );
+        let (title, words) = welcome::join("home-hub", 3);
+        assert_eq!(title, "Sign in to home-hub");
+        assert_eq!(
+            words,
+            "From your sign-in link. Your passkey signs this browser in to home-hub and its 3 \
+             machines."
+        );
     }
 
     #[test]

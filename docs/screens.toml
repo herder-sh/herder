@@ -788,7 +788,7 @@ id = "add-device"
 name = "Add › A device of yours (waiting for your new device)"
 apple = "AddDeviceSheet"
 linux = "linux/src/add_device.rs:add_device"
-web = "crates/herder-web/src/you.rs:AddDeviceSheet"
+web = "crates/herder-web/src/add_device.rs:AddDeviceSheet"
 
 [[screen]]
 id = "nearby-request"

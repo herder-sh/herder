@@ -1,8 +1,9 @@
-//! Signing in: the welcome page a browser with no machine opens on, and the form that adds a
-//! machine or hub from what the person pastes, then signs in to it with a passkey or a code,
-//! claims it, or joins it with an invite.
+//! Signing in: the welcome page a browser with no machine opens on, which signs in with a code
+//! through herder on this computer or with a sign-in link, and the form that adds a machine or
+//! hub from what the person pastes, then signs in to it with a passkey or a code, claims it, or
+//! joins it with an invite.
 
-use herder_client_core::FleetMachine;
+use herder_client_core::{FleetLink, FleetMachine};
 use herder_protocol::{PersonInfo, Timestamp};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -10,7 +11,9 @@ use leptos::task::spawn_local;
 use crate::app::Ctx;
 use crate::bridge::{self, Failure, Reach};
 use crate::paste::{self, InviteLink, Pasted};
+use crate::sheet::QrCode;
 use crate::sign_in;
+use crate::sign_in_words::{INSTALL_URL, welcome as words};
 
 /// Where signing in stands.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,10 +39,233 @@ enum Step {
     OutOfReach(String),
 }
 
-/// The page a browser with no machine opens on: what herder is here, and the form to sign in.
+/// Where the welcome page's sign-in through herder on this computer stands (P46.3).
+#[derive(Clone, Debug, PartialEq)]
+enum Stage {
+    /// Waiting for the person to press Sign in.
+    Start,
+    /// Signing in; what it is doing.
+    Working(&'static str),
+    /// A code another device of the person approves, until `expires`; with `link`, the
+    /// `herder://login` link the QR code carries and the herder app on this computer opens.
+    Code {
+        code: String,
+        expires: Timestamp,
+        link: Option<String>,
+    },
+    /// Signed in to the hub `hub` and `machines` others; shown until the person opens herder.
+    SignedIn { hub: String, machines: usize },
+    /// Nobody approved the code in the `minutes` it lasted.
+    Expired(i64),
+    /// Nothing answered on herder's port.
+    NoHerder,
+    /// herder on this computer answered and reached no hub, named when it ever said its name.
+    CantReach(Option<String>),
+    /// Anything else, in words that say what to do.
+    Failed(String),
+    /// Opened from a sign-in link (`#join=`): signing in with it and the passkey.
+    Join(FleetLink),
+    /// Signing in with the sign-in link failed, saying why; trying again signs in with it again.
+    JoinFailed(FleetLink, String),
+}
+
+/// The page a browser with no machine opens on: one Sign in, which asks herder on this
+/// computer which hub it is linked to and signs in to it with a code another device approves.
+/// A sign-in link (`#join=`) opens on signing in with it; a pasted link waits under "Have a
+/// link?" (`docs/specs/add-device.md`).
 // screen: welcome
 #[component]
 pub fn Welcome(ctx: Ctx, demo: Callback<()>) -> impl IntoView {
+    let stage = RwSignal::new(Stage::Start);
+    let have_link = RwSignal::new(false);
+    if let Some(link) = take_join_link()
+        && let Ok(Pasted::Fleet(link)) = paste::read(&link)
+    {
+        stage.set(Stage::Join(link));
+    }
+    // The code's time left, by the second.
+    let now = RwSignal::new(Timestamp::now());
+    if let Ok(handle) = set_interval_with_handle(
+        move || {
+            now.try_set(Timestamp::now());
+        },
+        std::time::Duration::from_secs(1),
+    ) {
+        on_cleanup(move || handle.clear());
+    }
+    let sign_in_ctx = ctx.clone();
+    let sign_in = move || {
+        if matches!(
+            stage.get_untracked(),
+            Stage::Working(_) | Stage::Code { .. }
+        ) {
+            return;
+        }
+        stage.set(Stage::Working(words::LOOKING));
+        let ctx = sign_in_ctx.clone();
+        spawn_local(async move {
+            let next = with_code_here(&ctx, stage).await;
+            stage.try_set(next);
+        });
+    };
+    let join_ctx = ctx.clone();
+    let join = move |link: FleetLink| {
+        if matches!(stage.get_untracked(), Stage::Working(_)) {
+            return;
+        }
+        stage.set(Stage::Working("Signing in…"));
+        let ctx = join_ctx.clone();
+        spawn_local(async move {
+            let pasted = Pasted::Fleet(link.clone());
+            let signed = match pasted.sign_in_targets("") {
+                Ok(targets) => {
+                    sign_in::with_passkey(&ctx, targets, pasted.passkeys(), pasted.expires()).await
+                }
+                Err(err) => Err(err),
+            };
+            if let Err(err) = signed {
+                stage.try_set(Stage::JoinFailed(link, err));
+            }
+        });
+    };
+    let open_ctx = ctx.clone();
+    let try_again = sign_in.clone();
+    let body = move || {
+        let try_again = try_again.clone();
+        let again = move |_| try_again();
+        match stage.get() {
+            Stage::Start => view! {
+                <h1>{words::TITLE}</h1>
+                <p class="lead">{words::LEAD}</p>
+                <div class="actions">
+                    <button class="primary" data-action="sign-in" on:click=again>"Sign in"</button>
+                </div>
+            }
+            .into_any(),
+            Stage::Working(doing) => view! {
+                <h1>{words::TITLE}</h1>
+                <p class="status" role="status">
+                    <span class="spinner" aria-hidden="true"></span>
+                    {doing}
+                </p>
+            }
+            .into_any(),
+            Stage::Code { code, expires, link } => view! {
+                <h1>{words::APPROVE_TITLE}</h1>
+                <p class="lead">{words::APPROVE_STEP}</p>
+                <div class="login-code" data-help="code">
+                    <p class="code">{code}</p>
+                    {link.clone().map(|link| view! { <QrCode text=link label="QR code of the sign-in" /> })}
+                </div>
+                {link.map(|link| view! {
+                    <div class="actions">
+                        <a class="button secondary" href=link data-action="approve-in-app">
+                            {words::APPROVE_HERE}
+                        </a>
+                    </div>
+                })}
+                <p class="status" role="status" data-help="waiting">
+                    <span class="spinner" aria-hidden="true"></span>
+                    {move || words::waiting(expires, now.get())}
+                </p>
+            }
+            .into_any(),
+            Stage::SignedIn { hub, machines } => {
+                let ctx = open_ctx.clone();
+                view! {
+                    <h1>{words::SIGNED_IN}</h1>
+                    <p class="check" data-help="signed-in">
+                        <span class="done-mark" aria-hidden="true">"✓"</span>
+                        {words::signed_in(&hub, machines)}
+                    </p>
+                    <div class="actions">
+                        <button class="primary" data-action="open-herder" on:click=move |_| ctx.welcome_held.set(false)>
+                            {words::OPEN}
+                        </button>
+                    </div>
+                }
+                .into_any()
+            }
+            Stage::Expired(minutes) => view! {
+                <h1>{words::EXPIRED_TITLE}</h1>
+                <p class="lead">{words::expired(minutes)}</p>
+                <div class="actions">
+                    <button class="primary" data-action="new-code" on:click=again>{words::NEW_CODE}</button>
+                </div>
+            }
+            .into_any(),
+            Stage::NoHerder => view! {
+                <h1 data-help="no-herder">{words::NO_HERDER_TITLE}</h1>
+                <p class="lead">{words::NO_HERDER}</p>
+                <div class="actions">
+                    <button class="primary" data-action="try-again" on:click=again>{words::TRY_AGAIN}</button>
+                    <a class="button secondary" href=INSTALL_URL target="_blank" rel="noopener" data-action="install">
+                        {words::INSTALL}
+                    </a>
+                </div>
+                <p class="footnote" data-help="borrowed">{words::BORROWED}</p>
+            }
+            .into_any(),
+            Stage::CantReach(hub) => {
+                let (title, why) = words::cant_reach(hub.as_deref());
+                view! {
+                    <h1 data-help="cant-reach">{title}</h1>
+                    <p class="lead">{why}</p>
+                    <div class="actions">
+                        <button class="primary" data-action="try-again" on:click=again>{words::TRY_AGAIN}</button>
+                    </div>
+                }
+                .into_any()
+            }
+            Stage::Failed(why) => view! {
+                <h1>{words::FAILED_TITLE}</h1>
+                <p class="lead" role="alert" data-help="failed">{why}</p>
+                <div class="actions">
+                    <button class="primary" data-action="try-again" on:click=again>{words::TRY_AGAIN}</button>
+                </div>
+            }
+            .into_any(),
+            Stage::Join(link) => {
+                let (hub, others) = join_names(&link);
+                let (title, what) = words::join(&hub, others);
+                let join = join.clone();
+                view! {
+                    <h1>{title}</h1>
+                    <p class="lead" data-help="join">{what}</p>
+                    <div class="actions">
+                        <button class="primary" data-action="join-passkey" on:click=move |_| join(link.clone())>
+                            "Sign in with Passkey"
+                        </button>
+                    </div>
+                }
+                .into_any()
+            }
+            Stage::JoinFailed(link, why) => {
+                let join = join.clone();
+                view! {
+                    <h1>{words::FAILED_TITLE}</h1>
+                    <p class="lead" role="alert" data-help="failed">{why}</p>
+                    <div class="actions">
+                        <button class="primary" data-action="try-again" on:click=move |_| join(link.clone())>
+                            {words::TRY_AGAIN}
+                        </button>
+                    </div>
+                }
+                .into_any()
+            }
+        }
+    };
+    // Waiting for a code, or signed in, the way out to the demo and a link would only distract.
+    let more = move || {
+        matches!(
+            stage.get(),
+            Stage::Start
+                | Stage::NoHerder
+                | Stage::CantReach(_)
+                | Stage::Failed(_)
+                | Stage::JoinFailed(..)
+        )
+    };
     view! {
         <main class="welcome">
             <div class="welcome-card">
@@ -47,29 +273,135 @@ pub fn Welcome(ctx: Ctx, demo: Callback<()>) -> impl IntoView {
                     <span class="brand-mark" aria-hidden="true"></span>
                     "herder"
                 </div>
-                <h1>"Sign in to your machines"</h1>
-                <p class="lead">
-                    "Paste a link from a device you already use herder on. It lets this browser \
-                     sign in to your machines with your passkey."
-                </p>
-                <ol class="where" data-help="where-to-get">
-                    <li>"On your Mac, iPhone or Linux app, open Hub."</li>
-                    <li>"Choose + › A device of yours."</li>
-                    <li>"Copy link, then paste it below."</li>
-                </ol>
-                <AddMachine ctx=ctx done=Callback::new(|()| ()) />
-                <p class="footnote">
-                    "This browser keeps its own key. You can sign it out from any of your devices."
-                </p>
-                <p class="footnote">
-                    "No herder yet? "
-                    <button class="link" data-action="explore-demo" on:click=move |_| demo.run(())>
-                        "Explore the demo"
-                    </button>
-                </p>
+                {body}
+                <Show when=more>
+                    <p class="footnote" data-help="no-herder-yet">
+                        "No herder yet? "
+                        <a href=INSTALL_URL target="_blank" rel="noopener">"Install it"</a>
+                        " or "
+                        <button class="link" data-action="explore-demo" on:click=move |_| demo.run(())>
+                            "explore the demo"
+                        </button>
+                        ". "
+                        <button class="link" data-action="have-link" on:click=move |_| have_link.update(|on| *on = !*on)>
+                            "Have a link?"
+                        </button>
+                    </p>
+                </Show>
+                <Show when=move || have_link.get() && more()>
+                    <section class="sub-form have-link">
+                        <p class="secondary-text" data-help="where-to-get">
+                            "Paste a sign-in link, or a link from an older herder app. "
+                            {paste::WHERE_TO_GET}
+                        </p>
+                        <AddMachine ctx=ctx.clone() done=Callback::new(|()| ()) />
+                    </section>
+                </Show>
             </div>
         </main>
     }
+}
+
+/// How many seconds before a code's end a failed wait counts as the code expiring: the hub's
+/// clock, which sets the end, and the browser's may differ by that much.
+const EXPIRY_SLACK: i64 = 30;
+
+/// Signs in with a code through herder on this computer, from the click: probes it for the hub
+/// it is linked to (or itself, linked to none), asks that machine for a code through its
+/// bridge, shows it on `stage` and waits for another device to approve it. What the page shows
+/// next.
+async fn with_code_here(ctx: &Ctx, stage: RwSignal<Stage>) -> Stage {
+    let asking = || {
+        stage.try_set(Stage::Working(bridge::ASKING));
+    };
+    let probed = match ctx.reach_this_computer(asking).await {
+        Ok(probed) => probed,
+        Err(why) => return Stage::Failed(why),
+    };
+    let Some(hello) = probed.hello else {
+        // A herder that answered but named nothing is older than the probe's hello.
+        return if probed.answered {
+            Stage::Failed(words::TOO_OLD.to_owned())
+        } else {
+            Stage::NoHerder
+        };
+    };
+    let Some(target) = bridge::target(&hello) else {
+        return Stage::Failed(words::TOO_OLD.to_owned());
+    };
+    stage.try_set(Stage::Working(words::ASKING_CODE));
+    // Signed in, the page says so before the window replaces it.
+    ctx.welcome_held.set(true);
+    let (named, fingerprint) = (target.name.clone(), target.fingerprint.clone());
+    let started = Timestamp::now();
+    let shown_target = target.clone();
+    let shown = move |code: String, expires: Timestamp| {
+        let link = bridge::login_link(&shown_target, &code);
+        stage.try_set(Stage::Code {
+            code,
+            expires,
+            link,
+        });
+    };
+    match sign_in::with_code(ctx, target, None, shown).await {
+        Ok(()) => {
+            let machines = ctx.client.machines();
+            let hub = machines
+                .iter()
+                .find(|machine| machine.fingerprint.eq_ignore_ascii_case(&fingerprint))
+                .map(|machine| machine.name.clone())
+                .or(named)
+                .unwrap_or_else(|| "your hub".to_owned());
+            Stage::SignedIn {
+                hub,
+                machines: machines.len().saturating_sub(1),
+            }
+        }
+        Err(err) => {
+            ctx.welcome_held.set(false);
+            match stage.get_untracked() {
+                // Within half a minute of the end: the hub's clock and the browser's may differ.
+                Stage::Code { expires, .. }
+                    if expires.duration_since(Timestamp::now()).as_secs() <= EXPIRY_SLACK =>
+                {
+                    let minutes = (expires.duration_since(started).as_secs() + 30) / 60;
+                    Stage::Expired(minutes)
+                }
+                _ if bridge::reached_nothing(&err) => Stage::CantReach(named),
+                _ => Stage::Failed(err),
+            }
+        }
+    }
+}
+
+/// The hub a sign-in link names, the machine a browser reaches at an address of its own, and
+/// how many machines it signs in to besides.
+fn join_names(link: &FleetLink) -> (String, usize) {
+    let hub = link
+        .machines
+        .iter()
+        .find(|machine| !machine.hosts.iter().all(|host| host.starts_with("hub://")))
+        .or(link.machines.first())
+        .and_then(|machine| machine.name.clone())
+        .unwrap_or_else(|| "your hub".to_owned());
+    (hub, link.machines.len().saturating_sub(1))
+}
+
+/// The `herder://fleet` link the page was opened with as a sign-in link (`#join=`), taken
+/// out of the address bar so it isn't kept in the history or reloaded.
+fn take_join_link() -> Option<String> {
+    let window = web_sys::window()?;
+    let location = window.location();
+    let link = paste::join_link(&location.hash().ok()?)?;
+    let rest = format!(
+        "{}{}",
+        location.pathname().unwrap_or_default(),
+        location.search().unwrap_or_default()
+    );
+    if let Ok(history) = window.history() {
+        let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&rest));
+    }
+    Some(link)
 }
 
 /// The form that adds a machine or hub: paste its link or address, then sign in, claim it or
@@ -128,10 +460,12 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
     let bridged = move |ctx: Ctx, reach: Reach, targets: Vec<FleetMachine>, doing: &'static str| async move {
         let found = match &reach {
             Reach::Itself => return Ok((targets, None)),
-            _ => ctx
-                .reach_this_computer(|| step.set(Step::Working(bridge::ASKING)))
-                .await
-                .map_err(Step::Failed)?,
+            _ => {
+                ctx.reach_this_computer(|| step.set(Step::Working(bridge::ASKING)))
+                    .await
+                    .map_err(Step::Failed)?
+                    .found
+            }
         };
         step.set(Step::Working(doing));
         Ok(match reach {

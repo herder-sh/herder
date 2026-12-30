@@ -9,7 +9,7 @@
 //! `WebSocket` constructor throwing.
 
 use herder_client_core::{FleetMachine, LoginUri};
-use herder_protocol::{BRIDGE_PORT, bridge_path};
+use herder_protocol::{BRIDGE_PORT, BridgeHello, bridge_path};
 
 use crate::sign_in_words::UNREACHABLE;
 
@@ -65,8 +65,9 @@ pub fn url(fingerprint: &str) -> Option<String> {
     ))
 }
 
-/// The bridge's address with no machine, which it refuses without dialling anything: what the
-/// page opens first, inside the click, so the browser asks the person, or Safari throws.
+/// The bridge's address with no machine, which it answers without dialling anything, saying
+/// which machine and hub it reaches, then closes: what the page opens first, inside the click,
+/// so the browser asks the person, or Safari throws.
 pub fn probe_url() -> String {
     format!("ws://127.0.0.1:{BRIDGE_PORT}/bridge/")
 }
@@ -123,6 +124,52 @@ pub fn app_link(target: &FleetMachine, code: &str) -> Option<String> {
 /// computer didn't carry it either, so the page says the link is out of reach, as P40.30 does.
 pub fn reached_nothing(err: &str) -> bool {
     err == UNREACHABLE
+}
+
+/// What the page's probe of herder on this computer found: whether its bridge answered, and
+/// what it said of the machine it runs on and that machine's hub (P46.1). A bridge from before
+/// P46.1 says nothing; a page on this computer itself probes only to hear that.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Probed {
+    pub found: Found,
+    pub hello: Option<BridgeHello>,
+    /// Whether herder on this computer answered the probe, also on a page on this computer.
+    pub answered: bool,
+}
+
+/// The machine a page signs in to through herder on this computer, as its probe named it: the
+/// hub that computer is linked to, or the computer itself when it is linked to none. Reached at
+/// the bridge only; `None` for a fingerprint that is no fingerprint.
+pub fn target(hello: &BridgeHello) -> Option<FleetMachine> {
+    let (fingerprint, name, host_id) = match &hello.hub {
+        Some(hub) => (&hub.fingerprint, hub.name.clone(), hub.host_id.clone()),
+        None => (
+            &hello.machine.fingerprint,
+            Some(hello.machine.name.clone()),
+            Some(hello.machine.host_id.clone()),
+        ),
+    };
+    let mut machine = FleetMachine::at(vec![url(fingerprint)?], fingerprint.to_ascii_lowercase());
+    machine.name = name;
+    machine.host_id = host_id;
+    Some(machine)
+}
+
+/// The `herder://login` link of `code`, a login to `target` ([`target`]) through the bridge:
+/// what the page shows as a QR code for a phone, and what opens the herder app on this
+/// computer at its approval. The page knows no address of the hub, only its host id, so the
+/// link names it `hub://<host id>`: an app finds the machine by its fingerprint among its own.
+/// `None` without a host id.
+pub fn login_link(target: &FleetMachine, code: &str) -> Option<String> {
+    let host_id = target.host_id.as_ref()?;
+    Some(
+        LoginUri {
+            hosts: vec![format!("hub://{host_id}")],
+            fingerprint: target.fingerprint.to_ascii_lowercase(),
+            code: code.to_owned(),
+        }
+        .to_string(),
+    )
 }
 
 /// What the page's probe of herder on this computer found: whether its bridge answered. A
@@ -306,9 +353,11 @@ mod browser {
 
     use futures_util::future::{Either, select};
 
+    use herder_protocol::BridgeHello;
+
     use super::{
-        DENIED, Found, NO_ANSWER, Permission, UNANSWERED, local_page, probe_timeout, probe_url,
-        refused,
+        DENIED, Found, NO_ANSWER, Permission, Probed, UNANSWERED, local_page, probe_timeout,
+        probe_url, refused,
     };
 
     /// The page's `loopback-network` permission, read so that an unknown name counts as
@@ -351,11 +400,20 @@ mod browser {
 
     /// Readies the page to reach herder on this computer, from a click: reads the permission,
     /// then opens the bridge with no machine so the browser asks the person (`asking` runs
-    /// first), and waits until it closes, noting whether it opened first: herder answered.
-    /// Fails, saying what to do, when the browser refuses or is Safari.
-    pub async fn prepare(asking: impl FnOnce()) -> Result<Found, String> {
+    /// first), and waits until it closes, noting whether it opened first (herder answered) and
+    /// what it said. Fails, saying what to do, when the browser refuses or is Safari. A page on
+    /// this computer itself asks nothing, and only hears what the bridge says, if one answers.
+    pub async fn prepare(asking: impl FnOnce()) -> Result<Probed, String> {
         if on_this_computer() {
-            return Ok(Found::Unprobed);
+            let (answered, hello) = match web_sys::WebSocket::new(&probe_url()) {
+                Ok(probe) => probe_settles(&probe, false).await.unwrap_or((false, None)),
+                Err(_) => (false, None),
+            };
+            return Ok(Probed {
+                found: Found::Unprobed,
+                hello,
+                answered,
+            });
         }
         let before = permission().await;
         if before == Permission::Denied {
@@ -369,6 +427,33 @@ mod browser {
         if before == Permission::Prompt {
             asking();
         }
+        let Some((opened, hello)) = probe_settles(&probe, before.may_ask()).await else {
+            return Err(NO_ANSWER.to_owned());
+        };
+        // Allowed only once the browser asks nothing more: a question closed unanswered would
+        // come back with the client's next dial, outside any click.
+        match permission().await {
+            Permission::Denied => Err(DENIED.to_owned()),
+            Permission::Prompt => Err(UNANSWERED.to_owned()),
+            Permission::Granted | Permission::Unknown => Ok(Probed {
+                found: if opened {
+                    Found::Herder
+                } else {
+                    Found::Nothing
+                },
+                hello,
+                answered: opened,
+            }),
+        }
+    }
+
+    /// Waits until `probe` closes, as the bridge closes it once it said hello: whether it
+    /// opened first, and what it said. `None` when it doesn't close in time, after closing it
+    /// itself: whatever holds the port may never close it, and the person can try again.
+    async fn probe_settles(
+        probe: &web_sys::WebSocket,
+        asks: bool,
+    ) -> Option<(bool, Option<BridgeHello>)> {
         let (closed, wait) = futures_channel::oneshot::channel::<()>();
         let closed = Rc::new(RefCell::new(Some(closed)));
         let on_close = Closure::<dyn FnMut()>::new(move || {
@@ -383,34 +468,105 @@ mod browser {
             Closure::<dyn FnMut()>::new(move || opened.set(true))
         };
         probe.set_onopen(Some(on_open.as_ref().unchecked_ref()));
-        // Whatever holds the port may never close it: the page stops waiting, so the person
-        // can try again.
-        let timeout = gloo_timers::future::sleep(probe_timeout(before.may_ask()));
+        let said = Rc::new(RefCell::new(None::<String>));
+        let on_message = {
+            let said = Rc::clone(&said);
+            Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |event: web_sys::MessageEvent| {
+                if let Some(text) = event.data().as_string() {
+                    said.borrow_mut().get_or_insert(text);
+                }
+            })
+        };
+        probe.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+        let timeout = gloo_timers::future::sleep(probe_timeout(asks));
         let closed = matches!(select(wait, std::pin::pin!(timeout)).await, Either::Left(_));
         probe.set_onclose(None);
         probe.set_onopen(None);
-        drop(on_close);
-        drop(on_open);
+        probe.set_onmessage(None);
+        drop((on_close, on_open, on_message));
         if !closed {
             let _ = probe.close();
-            return Err(NO_ANSWER.to_owned());
+            return None;
         }
-        // Allowed only once the browser asks nothing more: a question closed unanswered would
-        // come back with the client's next dial, outside any click.
-        match permission().await {
-            Permission::Denied => Err(DENIED.to_owned()),
-            Permission::Prompt => Err(UNANSWERED.to_owned()),
-            Permission::Granted | Permission::Unknown if opened.get() => Ok(Found::Herder),
-            Permission::Granted | Permission::Unknown => Ok(Found::Nothing),
-        }
+        let hello = said
+            .borrow()
+            .as_deref()
+            .and_then(|text| serde_json::from_str::<BridgeHello>(text).ok());
+        Some((opened.get(), hello))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use herder_protocol::{BridgeHub, BridgeMachine, HostId};
+
     use super::*;
 
     const HUB: &str = "AB12000000000000000000000000000000000000000000000000000000000000";
+
+    fn hello(hub: Option<BridgeHub>) -> BridgeHello {
+        BridgeHello {
+            machine: BridgeMachine {
+                host_id: HostId::new("01J9MAC"),
+                name: "studio-mac".into(),
+                fingerprint: "cd".repeat(32),
+            },
+            hub,
+        }
+    }
+
+    #[test]
+    fn the_probe_names_what_the_page_signs_in_to_through_the_bridge() {
+        // Linked: the hub, at the bridge, by the name and id it gave.
+        let linked = hello(Some(BridgeHub {
+            fingerprint: HUB.into(),
+            name: Some("home-hub".into()),
+            host_id: Some(HostId::new("01J9HUB")),
+        }));
+        let hub = target(&linked).unwrap();
+        assert_eq!(hub.hosts, [url(HUB).unwrap()]);
+        assert_eq!(hub.fingerprint, HUB.to_ascii_lowercase());
+        assert_eq!(hub.name.as_deref(), Some("home-hub"));
+        assert_eq!(hub.host_id, Some(HostId::new("01J9HUB")));
+        // Linked to none: the machine itself.
+        let alone = target(&hello(None)).unwrap();
+        assert_eq!(alone.hosts, [url(&"cd".repeat(32)).unwrap()]);
+        assert_eq!(alone.name.as_deref(), Some("studio-mac"));
+        // A hub that never said its name is still signed in to, by its fingerprint.
+        let unnamed = hello(Some(BridgeHub {
+            fingerprint: HUB.into(),
+            name: None,
+            host_id: None,
+        }));
+        assert_eq!(target(&unnamed).unwrap().name, None);
+        // What is no fingerprint goes nowhere.
+        let bogus = hello(Some(BridgeHub {
+            fingerprint: "../x".into(),
+            name: None,
+            host_id: None,
+        }));
+        assert_eq!(target(&bogus), None);
+    }
+
+    #[test]
+    fn the_login_link_names_the_hub_by_its_id_never_the_bridge() {
+        let linked = hello(Some(BridgeHub {
+            fingerprint: HUB.into(),
+            name: Some("home-hub".into()),
+            host_id: Some(HostId::new("01J9HUB")),
+        }));
+        let hub = target(&linked).unwrap();
+        let link = login_link(&hub, "K7Q-4PD").unwrap();
+        let uri: LoginUri = link.parse().unwrap();
+        assert_eq!(uri.hosts, ["hub://01J9HUB"]);
+        assert_eq!(uri.fingerprint, HUB.to_ascii_lowercase());
+        assert_eq!(uri.code, "K7Q-4PD");
+        assert!(!link.contains("127.0.0.1"), "{link}");
+        // With no id to name it by, there is no link: the code alone is typed.
+        let mut unnamed = hub;
+        unnamed.host_id = None;
+        assert_eq!(login_link(&unnamed, "K7Q-4PD"), None);
+    }
 
     #[test]
     fn a_hub_on_the_home_network_only_is_named_by_its_address() {
