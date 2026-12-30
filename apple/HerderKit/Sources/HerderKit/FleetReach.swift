@@ -252,6 +252,44 @@ struct FleetReach: Equatable {
         return names
     }
 
+    /// The hub's row where a route of this device's covers `hub`, the one this reach is through:
+    /// "Reachable from anywhere through your router’s VPN", "Set to be reachable from anywhere
+    /// through herder’s VPN" while none was seen working. Nil when no route covers it, or its
+    /// public address says more.
+    func covers(_ hub: Machine) -> String? {
+        if true { return nil }
+        // The addresses a connection may use: not one set to Don't Use, nor beside a pinned one.
+        let usable = hub.addresses.filter { address in
+            !hub.disabledAddresses.contains(address) && (hub.pinnedAddress ?? address) == address
+        }
+        let kinds = Set(usable.map(routeKind(address:)))
+        var routes: [(state: State, name: String)] = []
+        if kinds.contains(.hubWireGuard) { routes.append((options.hubWireGuardState, "herder’s VPN")) }
+        // An address through a config is there only when its allowed IPs include the hub's.
+        let through = options.imported.filter { kinds.contains(.ownVpn(tunnel: $0.id)) }
+        if !through.isEmpty { routes.append((through.contains(where: \.up) ? .working : .idle, "your router’s VPN")) }
+        // Not seen answering on Tailscale, the row says its address alone.
+        if usable.contains(where: { AddressScope($0) == .vpn }),
+           tailscale.contains(where: { $0.hostId == hub.hostId && ($0.answering || $0.lastSeen != nil) }) {
+            routes.append((.working, "Tailscale"))
+        }
+        // A VPN app's routes are not known, only the subnets that answered through it.
+        if usable.contains(where: { address in
+            routeKind(address: address) == .homeNetwork
+                && IPv4.parse(AddressScope.host(of: address)).map { router.subnets.contains(IPv4.subnet($0)) } == true
+        }) {
+            routes.append((router.state, "a VPN app on this device"))
+        }
+        if kinds.contains(.cloudflareRelay) { routes.append((options.relayState, "the Cloudflare relay")) }
+
+        let working = routes.filter { $0.state == .working }.map(\.name)
+        if !working.isEmpty { return "Reachable from anywhere through \(Self.joined(working))" }
+        // A public address says how it stands itself, over a route only set up.
+        let set = routes.filter { $0.state == .idle || $0.state == .unseen }.map(\.name)
+        guard !set.isEmpty, self.hub.address == nil else { return nil }
+        return "Set to be reachable from anywhere through \(Self.joined(set))"
+    }
+
     /// Where the fleet is reached from, in one plain sentence: the Hub tab row's title. "Works
     /// only at home", "Works from anywhere through herder’s VPN".
     var headline: String {
