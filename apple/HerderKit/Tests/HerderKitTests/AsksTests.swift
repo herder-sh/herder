@@ -204,6 +204,15 @@ struct AsksTests {
         #expect(ProjectSessions.asks(asks, projectId: nil, query: "").isEmpty)
     }
 
+    @Test func aSessionWithAnAsksRowLeavesTheTasksBelow() {
+        let lists = Lists(machines: [machine("devbox", name: "devbox", sessions: ["01A", "01B"])], sessions: [:])
+        let live = lists.projects.flatMap(\.live)
+        #expect(live.count == 2)
+        let asked = SessionKey(hostId: "devbox", sessionId: "01A")
+        #expect(ProjectSessions.open(live, query: "", asked: [asked]).map(\.lead.key.sessionId) == ["01B"])
+        #expect(ProjectSessions.open(live, query: "", asked: []).count == 2)
+    }
+
     @MainActor @Test func theAgentsLineNamesTheOldestAskWhileItHasNoneOfItsOwn() throws {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
             throw CancellationError()

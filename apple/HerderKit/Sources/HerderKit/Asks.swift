@@ -288,10 +288,10 @@ struct AskRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            // As a task row's glyph: the one mark of colour on the row.
-            Image(systemName: ask.isQuestion ? "questionmark.circle.fill" : "hand.raised.fill")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.attention)
+            // In a task row's glyph column, quiet as on a task's card.
+            Image(systemName: ask.symbol)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.secondary)
                 .frame(width: 16, height: 16)
                 .padding(.top, 1)
                 .accessibilityHidden(true)
