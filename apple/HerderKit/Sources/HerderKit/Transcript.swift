@@ -43,7 +43,8 @@ enum TranscriptBlock: Hashable, Identifiable {
     case reasoning(id: String, text: String, streaming: Bool)
     case tools(id: String, calls: [ToolCall])
     /// What the agent published with `publish`, in its own card.
-    case artifact(Artifact)
+    /// An artifact, with every version of it, oldest first.
+    case artifact(Artifact, versions: [Artifact])
     case children(id: String, [ChildRef])
     /// A child's report in full: one the owner has to see, as a failed or interrupted turn's.
     case report(ChildReport)
@@ -68,7 +69,7 @@ enum TranscriptBlock: Hashable, Identifiable {
         case .user(let id, _, _, _, _, _), .assistant(let id, _, _), .reasoning(let id, _, _), .tools(let id, _),
              .children(let id, _): id
         case .agents(let id, _), .reports(let id, _), .note(let id, _, _): id
-        case .artifact(let artifact): "artifact-\(artifact.id)"
+        case .artifact(let artifact, _): "artifact-\(artifact.id)"
         case .working: "working"
         case .notice(let notice): "notice-\(notice.id)"
         case .failure(let failure): "failure-\(failure.id)"
@@ -325,7 +326,7 @@ enum Transcript {
             case .artifact(let artifact):
                 guard parent == nil else { continue }
                 flushCalls(); flushChildren(); flushAgents()
-                append(.artifact(artifact))
+                append(.artifact(artifact, versions: model.versions(of: artifact)))
             case .child(let sessionId, let task):
                 guard parent == nil else { continue }
                 flushCalls(); flushAgents()

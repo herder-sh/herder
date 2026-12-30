@@ -107,6 +107,16 @@ struct SessionModel {
     var updatedAt: Date?
     /// The transcript: completed items, events worth a line, and spawned children, in order.
     var log: [LogEntry] = []
+    /// The artifacts `log` holds, every version of each, oldest first: kept as they come, so
+    /// nothing passes over the log to find them.
+    private(set) var artifacts: [Artifact] = []
+    /// The versions of each artifact published as versions, oldest first, by its artifact id.
+    private var artifactVersions: [String: [Artifact]] = [:]
+
+    /// The versions of `artifact`, oldest first: only itself when it was published once.
+    func versions(of artifact: Artifact) -> [Artifact] {
+        artifact.version.flatMap { artifactVersions[$0.artifactId] } ?? [artifact]
+    }
     /// What each tool result in `log` shows on its call's line, by turn, parent call and call:
     /// read as it is folded, not on each of the transcript's builds, which come with every round
     /// a turn streams.
@@ -427,9 +437,12 @@ struct SessionModel {
             } else {
                 log.append(.handoff(handoff))
             }
-        case .artifactPublished(let title, let attachment, _, let url, let expiresAt):
-            log.append(.artifact(Artifact(id: event.seq, title: title, attachment: attachment, url: url,
-                                          expiresAt: expiresAt)))
+        case .artifactPublished(let title, let attachment, let version, let url, let expiresAt):
+            let artifact = Artifact(id: event.seq, title: title, attachment: attachment, url: url,
+                                    expiresAt: expiresAt, version: version)
+            log.append(.artifact(artifact))
+            artifacts.append(artifact)
+            if let version { artifactVersions[version.artifactId, default: []].append(artifact) }
         case .permissionModeChanged(let mode): notice("Permission mode set to \(mode.label.lowercased())")
         case .prLinked(let pr): notice("Pull request #\(pr.number) linked: \(pr.title)")
         case .prUnlinked(let number): notice("Pull request #\(number) unlinked")
