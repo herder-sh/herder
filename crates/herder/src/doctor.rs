@@ -13,9 +13,11 @@ use std::process::{Command, ExitCode, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use herder_daemon::Config;
+use herder_daemon::auth::control::{self, NoAnswer, Request, Response};
 use herder_daemon::config::HubConfig;
 use herder_daemon::hub::cliproxyapi;
 use herder_daemon::hub::install::cliproxyapi as local_cliproxyapi;
+use herder_daemon::hub::route::{LinkState, Way};
 use herder_daemon::login::{self, LoginProgram};
 use herder_daemon::providers::{self, Target};
 use herder_daemon::session::AccountConfig;
@@ -114,7 +116,12 @@ fn checks(explicit: Option<&Path>, tools: &Tools, service: Option<service::State
     checks.push(service_check(service));
     if let Some(config) = &config {
         checks.extend(config.listen.iter().map(|&address| listen_check(address)));
-        checks.extend(config.hub.as_ref().map(hub_check));
+        checks.extend(
+            config
+                .hub
+                .as_ref()
+                .map(|hub| hub_check(hub, &config.data_dir)),
+        );
         checks.extend(config.cliproxyapi.as_deref().map(|url| {
             cliproxyapi_check(url, local_cliproxyapi::management(url, &config.data_dir))
         }));
@@ -525,20 +532,28 @@ fn service_check(state: Option<service::State>) -> Check {
         Check::fail(
             SUBJECT,
             "installed and enabled but not running",
-            stopped_hint(cfg!(target_os = "macos")).into(),
+            stopped_hint(cfg!(target_os = "macos")),
         )
     } else {
         Check::pass(SUBJECT, "installed, enabled and running")
     }
 }
 
-/// How to start a stopped service and find out why it stopped: launchd logs the daemon to a
-/// file on macOS, systemd to the journal on Linux.
-fn stopped_hint(macos: bool) -> &'static str {
+/// How to start a stopped service and find out why it stopped.
+fn stopped_hint(macos: bool) -> String {
+    format!(
+        "run: herder service restart; see why it stopped {}",
+        daemon_log(macos)
+    )
+}
+
+/// Where to read the daemon's log: launchd logs it to a file on macOS, systemd to the journal
+/// on Linux.
+fn daemon_log(macos: bool) -> &'static str {
     if macos {
-        "run: herder service restart; see why it stopped in ~/Library/Logs/herder/daemon.log"
+        "in ~/Library/Logs/herder/daemon.log"
     } else {
-        "run: herder service restart; see why it stopped with: journalctl --user -u herder.service"
+        "with: journalctl --user -u herder.service"
     }
 }
 
@@ -563,17 +578,118 @@ fn listen_check(address: SocketAddr) -> Check {
     }
 }
 
-/// The hub this host replicates to accepts TCP connections.
-fn hub_check(hub: &HubConfig) -> Check {
-    let subject = format!("hub {}", hub.address);
-    let hint = || {
-        "check the hub's daemon runs and that this machine can reach its address (network, \
-         firewall)"
-            .to_owned()
+/// The daemon is linked to the hub this host replicates to, as the running daemon on
+/// `data_dir` says: by any of its ways there, the hub's address or a WireGuard
+/// (`herder_daemon::hub::route`). Without a daemon to ask, whether the hub's address accepts
+/// TCP connections from here.
+fn hub_check(hub: &HubConfig, data_dir: &Path) -> Check {
+    let why = match control::request_within(data_dir, &Request::HubLink, CONNECT_TIMEOUT) {
+        Ok(Response::HubLink { connects, link }) => {
+            return link_check(hub, connects, link, cfg!(target_os = "macos"));
+        }
+        Ok(Response::Error { message }) => format!("the daemon did not say: {message}"),
+        Ok(_) => "the daemon gave another answer".to_owned(),
+        Err(err) if not_running(&err) => "the daemon is not running".to_owned(),
+        Err(err) if err.is::<NoAnswer>() => "the daemon did not answer".to_owned(),
+        Err(err) => format!("the daemon did not answer: {err:#}"),
     };
+    direct_hub_check(hub, &why)
+}
+
+/// Whether the control request failed with `err` because no daemon listens on the socket.
+fn not_running(err: &anyhow::Error) -> bool {
+    err.downcast_ref::<io::Error>().is_some_and(|err| {
+        matches!(
+            err.kind(),
+            ErrorKind::NotFound | ErrorKind::ConnectionRefused
+        )
+    })
+}
+
+/// What the daemon says of its `link` to `hub`, and whether it `connects` to it at all.
+fn link_check(hub: &HubConfig, connects: bool, link: Option<LinkState>, macos: bool) -> Check {
+    let subject = format!("hub {}", hub.address);
+    if !connects {
+        return Check::warn(
+            subject,
+            "the daemon does not connect to it: it links to no hub, or with backup and secrets \
+             both off",
+            "turn backup or secrets on to connect; after changing the config, run: herder \
+             service restart"
+                .into(),
+        );
+    }
+    let Some(link) = link else {
+        return Check::warn(
+            subject,
+            "the daemon has not tried to connect yet",
+            format!(
+                "run herder doctor again in a moment; if this stays, see why {}",
+                daemon_log(macos)
+            ),
+        );
+    };
+    match link.connected {
+        Some(Way::Address) => Check::pass(subject, "connected at its address"),
+        Some(way) => Check::pass(
+            subject,
+            format!(
+                "connected {} (its address did not answer from this network when last tried)",
+                way_name(&way)
+            ),
+        ),
+        None if link.tried.is_empty() => Check::fail(
+            subject,
+            format!(
+                "not connected: {}",
+                link.error.as_deref().unwrap_or("no reason given")
+            ),
+            format!("see why {}", daemon_log(macos)),
+        ),
+        None => {
+            let tried: Vec<String> = link
+                .tried
+                .iter()
+                .map(|tried| format!("{}: {}", way_name(&tried.way), tried.error))
+                .collect();
+            Check::fail(
+                subject,
+                format!("not connected; tried {}", tried.join("; ")),
+                "check the hub's daemon runs and that this machine can reach it: its address \
+                 on its network (firewall), the hub's WireGuard, or a WireGuard imported with \
+                 herder vpn import"
+                    .to_owned(),
+            )
+        }
+    }
+}
+
+/// How `way` reads in a check.
+fn way_name(way: &Way) -> String {
+    match way {
+        Way::Address => "at its address".to_owned(),
+        Way::HubWireguard => "through the hub's WireGuard".to_owned(),
+        Way::Imported { name: Some(name) } => format!("through the imported WireGuard {name}"),
+        Way::Imported { name: None } => "through an imported WireGuard".to_owned(),
+    }
+}
+
+/// Whether `hub`'s address accepts TCP connections from here, which is all doctor can tell
+/// without the daemon, and `why` it is all.
+fn direct_hub_check(hub: &HubConfig, why: &str) -> Check {
+    let subject = format!("hub {}", hub.address);
     match connect(hub.address.as_str()) {
-        Ok(()) => Check::pass(subject, "reachable"),
-        Err(detail) => Check::fail(subject, detail, hint()),
+        Ok(()) => Check::pass(
+            subject,
+            format!("reachable at its address (a direct check only, as {why})"),
+        ),
+        Err(detail) => Check::fail(
+            subject,
+            format!("{detail} (a direct check only, as {why})"),
+            "check the hub's daemon runs and that this machine can reach its address (network, \
+             firewall); the daemon can also reach it through WireGuard"
+                .to_owned(),
+        ),
     }
 }
 
@@ -655,6 +771,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
+    use herder_daemon::hub::route::Tried;
 
     /// Installs `script` as the executable `to` through `cp`, so no file this process holds
     /// open for writing is run (see `tests/release.rs`: that fails with "Text file busy").
@@ -1094,11 +1211,174 @@ binary = "{codex}"
         assert_eq!(listen_check(closed).status, Status::Fail);
         let every = SocketAddr::from(([0, 0, 0, 0], open.port()));
         assert_eq!(listen_check(every).status, Status::Pass);
+        // No daemon runs on this data dir: only the hub's address is checked, and says so.
+        let data_dir = tempfile::tempdir().unwrap();
         let hub = |address: SocketAddr| {
-            hub_check(&HubConfig::new(address.to_string(), "ab".into(), None))
+            hub_check(
+                &HubConfig::new(address.to_string(), "ab".into(), None),
+                data_dir.path(),
+            )
         };
-        assert_eq!(hub(open).status, Status::Pass);
-        assert_eq!(hub(closed).status, Status::Fail);
+        let reachable = hub(open);
+        assert_eq!(reachable.status, Status::Pass);
+        assert_eq!(
+            reachable.detail,
+            "reachable at its address (a direct check only, as the daemon is not running)"
+        );
+        let unreachable = hub(closed);
+        assert_eq!(unreachable.status, Status::Fail);
+        assert!(
+            unreachable
+                .detail
+                .ends_with("(a direct check only, as the daemon is not running)"),
+            "{}",
+            unreachable.detail
+        );
+    }
+
+    /// A daemon on `data_dir`'s control socket that answers one request with `response`.
+    fn fake_daemon(data_dir: &Path, response: &Response) -> std::thread::JoinHandle<Request> {
+        use std::io::{BufRead, Write};
+        let listener =
+            std::os::unix::net::UnixListener::bind(data_dir.join(control::SOCKET)).unwrap();
+        let mut answer = serde_json::to_string(response).unwrap();
+        answer.push('\n');
+        std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            io::BufReader::new(&stream).read_line(&mut line).unwrap();
+            (&stream).write_all(answer.as_bytes()).unwrap();
+            serde_json::from_str(&line).unwrap()
+        })
+    }
+
+    /// The hub's address does not answer from here, but the daemon is connected through
+    /// WireGuard: the hub passes, saying how, and its address is never tried.
+    #[test]
+    fn the_hub_is_checked_by_asking_the_daemon_how_it_is_connected() {
+        let data_dir = tempfile::tempdir().unwrap();
+        let daemon = fake_daemon(
+            data_dir.path(),
+            &Response::HubLink {
+                connects: true,
+                link: Some(LinkState {
+                    connected: Some(Way::HubWireguard),
+                    tried: Vec::new(),
+                    error: None,
+                }),
+            },
+        );
+        // Port 0 never answers.
+        let hub = HubConfig::new("127.0.0.1:0".into(), "ab".into(), None);
+        let check = hub_check(&hub, data_dir.path());
+        assert_eq!(daemon.join().unwrap(), Request::HubLink);
+        assert_eq!(
+            check,
+            Check::pass(
+                "hub 127.0.0.1:0",
+                "connected through the hub's WireGuard (its address did not answer from this \
+                 network when last tried)"
+            )
+        );
+    }
+
+    #[test]
+    fn a_hub_link_fails_only_when_no_way_connects_and_names_each_way_tried() {
+        let hub = HubConfig::new("172.20.40.200:7447".into(), "ab".into(), None);
+        let link = |connected, tried, error: Option<&str>| {
+            Some(LinkState {
+                connected,
+                tried,
+                error: error.map(str::to_owned),
+            })
+        };
+        let at_address = link_check(
+            &hub,
+            true,
+            link(Some(Way::Address), Vec::new(), None),
+            false,
+        );
+        assert_eq!(
+            at_address,
+            Check::pass("hub 172.20.40.200:7447", "connected at its address")
+        );
+        let imported = Way::Imported {
+            name: Some("Home".into()),
+        };
+        let through_imported =
+            link_check(&hub, true, link(Some(imported), Vec::new(), None), false);
+        assert_eq!(through_imported.status, Status::Pass);
+        assert!(
+            through_imported
+                .detail
+                .starts_with("connected through the imported WireGuard Home")
+        );
+
+        let tried = vec![
+            Tried {
+                way: Way::Address,
+                error: "no answer in 5s".into(),
+            },
+            Tried {
+                way: Way::HubWireguard,
+                error: "not enrolled with this hub".into(),
+            },
+            Tried {
+                way: Way::Imported { name: None },
+                error: "none imported on this machine".into(),
+            },
+        ];
+        let down = link_check(
+            &hub,
+            true,
+            link(None, tried, Some("no answer in 5s")),
+            false,
+        );
+        assert_eq!(down.status, Status::Fail);
+        assert_eq!(
+            down.detail,
+            "not connected; tried at its address: no answer in 5s; through the hub's \
+             WireGuard: not enrolled with this hub; through an imported WireGuard: none \
+             imported on this machine"
+        );
+        // Connected, then refused: no way failed, the hub did.
+        let refused = link_check(
+            &hub,
+            true,
+            link(None, Vec::new(), Some("the hub refused: unknown device")),
+            true,
+        );
+        assert_eq!(refused.status, Status::Fail);
+        assert_eq!(
+            refused.detail,
+            "not connected: the hub refused: unknown device"
+        );
+        assert_eq!(
+            refused.hint.as_deref(),
+            Some("see why in ~/Library/Logs/herder/daemon.log")
+        );
+
+        // Not tried yet: each system's log.
+        let mac = link_check(&hub, true, None, true);
+        assert_eq!(mac.status, Status::Warn);
+        assert!(
+            mac.hint
+                .unwrap()
+                .ends_with("in ~/Library/Logs/herder/daemon.log")
+        );
+        let linux = link_check(&hub, true, None, false).hint.unwrap();
+        assert!(linux.ends_with("with: journalctl --user -u herder.service"));
+
+        // Linked with backup and secrets off, the daemon never connects, and says so rather
+        // than what it last heard.
+        let off = link_check(
+            &hub,
+            false,
+            link(Some(Way::Address), Vec::new(), None),
+            false,
+        );
+        assert_eq!(off.status, Status::Warn);
+        assert!(off.detail.contains("backup and secrets"), "{}", off.detail);
     }
 
     /// A CLIProxyAPI management API answering every request with `answer`, a status line and

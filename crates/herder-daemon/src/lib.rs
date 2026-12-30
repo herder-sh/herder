@@ -363,6 +363,7 @@ pub async fn serve(
             public: settings.public_addresses(),
             hub: None,
             remote_access: None,
+            link: Some(Arc::clone(&link)),
         },
         shutdown.clone(),
     ));

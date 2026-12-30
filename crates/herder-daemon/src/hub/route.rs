@@ -53,9 +53,46 @@ struct State {
     imported: Option<String>,
     /// When the hub's address last failed, while it has not answered since.
     direct_failed: Option<Instant>,
-    /// The way the last connection went, for the log: `false` at the hub's address, `hub`
-    /// through the hub's WireGuard, `imported:<name>` through an imported config.
-    used: String,
+    /// The way the last connection went.
+    used: Option<Way>,
+    /// The host's control link to the hub, once it has tried to connect.
+    link: Option<LinkState>,
+}
+
+/// A way to the hub.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Way {
+    /// At the hub's address.
+    Address,
+    /// Through the hub's own WireGuard, with the host's enrollment (`hub-wireguard.json`).
+    HubWireguard,
+    /// Through a WireGuard config imported on this machine (`herder vpn import`); its name
+    /// when known.
+    Imported {
+        /// The config's name.
+        name: Option<String>,
+    },
+}
+
+/// A way a connection to the hub tried that failed, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tried {
+    /// The way.
+    pub way: Way,
+    /// Why it failed.
+    pub error: String,
+}
+
+/// The host's control link to its hub, as `herder doctor` reports it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkState {
+    /// The way the link is connected; `None` while it is not.
+    pub connected: Option<Way>,
+    /// While not connected, the ways the last attempt tried and why each failed.
+    pub tried: Vec<Tried>,
+    /// While not connected, why the link last failed or dropped.
+    pub error: Option<String>,
 }
 
 /// The tunnel while it is open.
@@ -160,44 +197,87 @@ impl HubRoute {
         hub: &str,
         address: &str,
     ) -> Result<Option<(TcpStream, SocketAddr)>> {
+        let connected = self.connect_trying(hub, address, &mut Vec::new()).await?;
+        Ok(connected.map(|(stream, remote, _)| (stream, remote)))
+    }
+
+    /// [`Self::connect`], also the way it went; adds to `tried` each way that failed or was
+    /// not there, and why.
+    pub(super) async fn connect_trying(
+        &self,
+        hub: &str,
+        address: &str,
+        tried: &mut Vec<Tried>,
+    ) -> Result<Option<(TcpStream, SocketAddr, Way)>> {
         let hub_failed = match self.through_hub(hub).await {
-            Ok(Some(connected)) => {
-                self.lock().used = "hub".to_owned();
-                return Ok(Some(connected));
+            Ok(Some((stream, remote))) => {
+                self.lock().used = Some(Way::HubWireguard);
+                return Ok(Some((stream, remote, Way::HubWireguard)));
             }
-            Ok(None) => None,
-            Err(err) => Some(err),
+            Ok(None) => {
+                tried.push(Tried {
+                    way: Way::HubWireguard,
+                    error: "not enrolled with this hub".to_owned(),
+                });
+                None
+            }
+            Err(err) => {
+                tried.push(Tried {
+                    way: Way::HubWireguard,
+                    error: format!("{err:#}"),
+                });
+                Some(err)
+            }
         };
         match self.through_imported(address).await {
-            Ok(Some(connected)) => Ok(Some(connected)),
-            Ok(None) => hub_failed.map_or(Ok(None), Err),
-            Err(err) => Err(match hub_failed {
-                Some(hub_failed) => hub_failed.context(format!("{err:#}")),
-                None => err,
-            }),
+            Ok(Ok(connected)) => Ok(Some(connected)),
+            Ok(Err(absent)) => {
+                tried.push(Tried {
+                    way: Way::Imported { name: None },
+                    error: absent,
+                });
+                hub_failed.map_or(Ok(None), Err)
+            }
+            Err(err) => {
+                tried.push(Tried {
+                    way: Way::Imported { name: None },
+                    error: format!("{err:#}"),
+                });
+                Err(match hub_failed {
+                    Some(hub_failed) => hub_failed.context(format!("{err:#}")),
+                    None => err,
+                })
+            }
         }
     }
 
     /// A connection to `address` through the first WireGuard config imported on this machine
-    /// whose `AllowedIPs` cover it; `None` when none does, or `address` is not an IP address.
-    async fn through_imported(&self, address: &str) -> Result<Option<(TcpStream, SocketAddr)>> {
+    /// whose `AllowedIPs` cover it; why there is none, when none does or `address` is not an
+    /// IP address.
+    async fn through_imported(
+        &self,
+        address: &str,
+    ) -> Result<Result<(TcpStream, SocketAddr, Way), String>> {
         let Some(own_vpn) = &self.own_vpn else {
-            return Ok(None);
+            return Ok(Err("none imported on this machine".to_owned()));
         };
         let Ok(remote) = address.parse::<SocketAddr>() else {
-            return Ok(None);
+            return Ok(Err(format!("{address} is not an IP address")));
         };
         let Some((id, name, stream)) = own_vpn
             .connect_covering(address)
             .await
             .context("through the imported WireGuard")?
         else {
-            return Ok(None);
+            return Ok(Err(format!(
+                "none imported on this machine covers {address}"
+            )));
         };
+        let way = Way::Imported { name: Some(name) };
         let mut state = self.lock();
-        state.used = format!("imported:{name}");
+        state.used = Some(way.clone());
         state.imported = Some(id);
-        Ok(Some((stream, remote)))
+        Ok(Ok((stream, remote, way)))
     }
 
     /// A connection to the herder port of the hub pinned to `hub` through its WireGuard, and
@@ -261,7 +341,7 @@ impl HubRoute {
     pub(super) fn reached_directly(&self) {
         let mut state = self.lock();
         state.direct_failed = None;
-        "false".clone_into(&mut state.used);
+        state.used = Some(Way::Address);
         if state
             .up
             .as_ref()
@@ -285,15 +365,44 @@ impl HubRoute {
             .is_some_and(|since| since.elapsed() < PREFER_TUNNEL)
     }
 
-    /// The way the last connection to the hub went: `false` at its address, `hub` through its
-    /// WireGuard, `imported:<name>` through the config imported as `<name>`.
+    /// The way the last connection to the hub went, for the log: `false` at its address,
+    /// `hub` through its WireGuard, `imported:<name>` through the config imported as `<name>`.
     pub fn used(&self) -> String {
-        let used = &self.lock().used;
-        if used.is_empty() {
-            "false".to_owned()
-        } else {
-            used.clone()
+        match &self.lock().used {
+            None | Some(Way::Address) => "false".to_owned(),
+            Some(Way::HubWireguard) => "hub".to_owned(),
+            Some(Way::Imported { name }) => format!("imported:{}", name.as_deref().unwrap_or("")),
         }
+    }
+
+    /// The host's control link connected, by `way`.
+    pub(super) fn link_connected(&self, way: Way) {
+        self.lock().link = Some(LinkState {
+            connected: Some(way),
+            tried: Vec::new(),
+            error: None,
+        });
+    }
+
+    /// The host's control link failed or dropped, with `error`, after trying the ways in
+    /// `tried`: none when it dropped once connected.
+    pub(super) fn link_failed(&self, error: String, tried: Vec<Tried>) {
+        self.lock().link = Some(LinkState {
+            connected: None,
+            tried,
+            error: Some(error),
+        });
+    }
+
+    /// The host's control link is to start afresh, as it links anew: what the last one heard
+    /// no longer holds.
+    pub(super) fn link_reset(&self) {
+        self.lock().link = None;
+    }
+
+    /// The host's control link to the hub; `None` before it first tried.
+    pub fn link(&self) -> Option<LinkState> {
+        self.lock().link.clone()
     }
 
     /// Whether a tunnel is open.
@@ -379,6 +488,27 @@ mod tests {
                 .is_none()
         );
         assert!(!route.is_up());
+    }
+
+    /// What the control link heard holds until it links anew.
+    #[test]
+    fn the_link_state_is_what_the_control_link_last_heard_until_it_links_anew() {
+        let dir = tempfile::tempdir().unwrap();
+        let route = HubRoute::new(dir.path().to_owned(), None);
+        assert_eq!(route.link(), None);
+        route.link_connected(Way::HubWireguard);
+        assert_eq!(route.link().unwrap().connected, Some(Way::HubWireguard));
+        let tried = vec![Tried {
+            way: Way::Address,
+            error: "no answer in 5s".into(),
+        }];
+        route.link_failed("no answer in 5s".into(), tried.clone());
+        let link = route.link().unwrap();
+        assert_eq!(link.connected, None);
+        assert_eq!(link.tried, tried);
+        assert_eq!(link.error.as_deref(), Some("no answer in 5s"));
+        route.link_reset();
+        assert_eq!(route.link(), None);
     }
 
     /// Two connections at once, as the host's link and the web app's when the hub's address

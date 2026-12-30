@@ -104,6 +104,17 @@ impl Link {
         Ok(link)
     }
 
+    /// The host's control link to its hub, for `herder doctor`; `None` before it first
+    /// tried.
+    pub fn link_state(&self) -> Option<super::route::LinkState> {
+        self.route.link()
+    }
+
+    /// Whether the daemon connects to a hub: it links to one, with backup or secrets on.
+    pub fn connects(&self) -> bool {
+        self.lock().replicating.is_some()
+    }
+
     /// Has `relayed` serve the clients the hub relays to this host; once.
     /// A replicator that started before connects again, so its hello names the daemon's
     /// certificate and addresses, which come with `relayed`.
@@ -441,6 +452,8 @@ impl Link {
         if let Some(previous) = std::mem::replace(&mut state.replicating, stop) {
             previous.cancel();
         }
+        // What the previous link heard no longer holds.
+        self.route.link_reset();
         Ok(())
     }
 

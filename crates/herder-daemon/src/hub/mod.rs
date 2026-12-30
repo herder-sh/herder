@@ -687,6 +687,7 @@ async fn serve_with(
             public,
             hub: Some(server.admin()),
             remote_access: Some(remote_access),
+            link: None,
         },
         shutdown.clone(),
     ));
@@ -969,7 +970,9 @@ mod tests {
                 herder_client_core::auth::client_config(fingerprint, &device).unwrap(),
             ));
             let route = route::HubRoute::new(dir.to_path_buf(), None);
-            let mut ws = client::dial(&config, &connector, &route).await.unwrap();
+            let (mut ws, _) = client::dial(&config, &connector, &route, &mut Vec::new())
+                .await
+                .unwrap();
             let hello = herder_protocol::HostMessage::Hello(herder_protocol::HostHello {
                 backup_only: false,
                 addresses: Vec::new(),
@@ -1254,7 +1257,24 @@ mod tests {
         ));
 
         let without = route::HubRoute::new(host_dir.clone(), None);
-        assert!(client::dial(&config, &connector, &without).await.is_err());
+        // Each way that was tried is named, with why it failed, for `herder doctor`.
+        let mut tried = Vec::new();
+        assert!(
+            client::dial(&config, &connector, &without, &mut tried)
+                .await
+                .is_err()
+        );
+        let ways: Vec<_> = tried.iter().map(|tried| tried.way.clone()).collect();
+        assert_eq!(
+            ways,
+            [
+                route::Way::Address,
+                route::Way::HubWireguard,
+                route::Way::Imported { name: None }
+            ]
+        );
+        assert_eq!(tried[1].error, "not enrolled with this hub");
+        assert_eq!(tried[2].error, "none imported on this machine");
 
         let route = route::HubRoute::new(
             host_dir.clone(),
@@ -1262,7 +1282,15 @@ mod tests {
                 profile,
             ))),
         );
-        client::dial(&config, &connector, &route).await.unwrap();
+        let (_, way) = client::dial(&config, &connector, &route, &mut Vec::new())
+            .await
+            .unwrap();
+        assert_eq!(
+            way,
+            route::Way::Imported {
+                name: Some("Home".into())
+            }
+        );
         assert_eq!(route.used(), "imported:Home");
         assert!(route.is_up());
         stop.cancel();
@@ -2013,6 +2041,8 @@ mod tests {
         sessions.set_projects(&projects).await;
         let mut link = crate::config::HubConfig::new(addr.to_string(), fingerprint, Some(code));
         link.relay = false;
+        let hub_route = route::HubRoute::new(root.to_path_buf(), None);
+        assert_eq!(hub_route.link(), None);
         let host_task = tokio::spawn(
             Replicator {
                 hub: link,
@@ -2026,7 +2056,7 @@ mod tests {
                 secrets: Arc::new(HostSecrets::default()),
                 commands: Arc::default(),
                 relayed: Arc::default(),
-                route: route::HubRoute::new(root.to_path_buf(), None),
+                route: Arc::clone(&hub_route),
             }
             .run(stop_host.clone()),
         );
@@ -2046,6 +2076,11 @@ mod tests {
         })
         .await
         .unwrap();
+        // `herder doctor` hears the link is up, at the hub's address.
+        assert_eq!(
+            hub_route.link().unwrap().connected,
+            Some(route::Way::Address)
+        );
         // An owner turns publication on while the host is connected: it reconnects to hear so.
         assert!(!sessions.hub_publications().connected());
         web_state
