@@ -291,7 +291,6 @@ async fn serve<B: Backend>(
 
 /// What the probe says: this machine, and the hub it is linked to, `hub`.
 fn hello<B: Backend>(shared: &Shared<B>, hub: Option<&HubConfig>) -> BridgeHello {
-    let named = shared.link.get().and_then(|link| link.hub_named());
     BridgeHello {
         machine: BridgeMachine {
             host_id: shared.host.id.clone(),
@@ -299,6 +298,10 @@ fn hello<B: Backend>(shared: &Shared<B>, hub: Option<&HubConfig>) -> BridgeHello
             fingerprint: shared.tls.fingerprint().to_owned(),
         },
         hub: hub.map(|hub| {
+            let named = shared
+                .link
+                .get()
+                .and_then(|link| link.hub_named(&hub.fingerprint));
             let (host_id, name) = named.unzip();
             BridgeHub {
                 fingerprint: hub.fingerprint.clone(),

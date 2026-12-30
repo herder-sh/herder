@@ -204,9 +204,9 @@ impl Link {
         self.commands.personal_agent(person, command).await
     }
 
-    /// The id and name the hub this host replicates to now said it has, once it said so.
-    pub fn hub_named(&self) -> Option<(herder_protocol::HostId, String)> {
-        self.named.named(&self.hub()?.fingerprint)
+    /// The id and name the hub pinned to `fingerprint` said it has, once it said so.
+    pub fn hub_named(&self, fingerprint: &str) -> Option<(herder_protocol::HostId, String)> {
+        self.named.named(fingerprint)
     }
 
     /// The hub this host replicates to now.

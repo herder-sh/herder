@@ -1413,6 +1413,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_hub_is_named_only_by_its_own_hello_and_only_once_it_names_itself() {
+        let hello = |id: Option<&str>, name: Option<&str>| HubHello {
+            summary_hashes: Default::default(),
+            artifact_publication: false,
+            task_checks: false,
+            replication_version: REPLICATION_VERSION,
+            build: "herder/0.0.0".into(),
+            acked: Vec::new(),
+            cliproxyapi: None,
+            cliproxyapi_relay: false,
+            relay_grant: None,
+            wireguard: None,
+            host_id: id.map(HostId::new),
+            host_name: name.map(str::to_owned),
+        };
+        let (hub, other) = ("ab".repeat(32), "cd".repeat(32));
+        let named = HubNamed::default();
+        // An older hub, or one that said only half, names nothing.
+        named.heard(&hub, &hello(None, None));
+        named.heard(&hub, &hello(Some("01J9HUB"), None));
+        named.heard(&hub, &hello(None, Some("vault · Hub")));
+        assert_eq!(named.named(&hub), None);
+        named.heard(&hub, &hello(Some("01J9HUB"), Some("vault · Hub")));
+        assert_eq!(
+            named.named(&hub),
+            Some((HostId::new("01J9HUB"), "vault · Hub".to_owned()))
+        );
+        // Another hub, linked since, isn't named by this one's hello.
+        assert_eq!(named.named(&other), None);
+        // A later hello without the fields keeps what the hub said before.
+        named.heard(&hub, &hello(None, None));
+        assert!(named.named(&hub).is_some());
+    }
+
+    #[test]
     fn ten_thousand_unchanged_summaries_need_no_replay_but_a_rename_does() {
         let mut backup = Backup::default();
         let mut summary = SessionSummary {
