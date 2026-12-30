@@ -1,6 +1,15 @@
 import Herder
 import SwiftUI
 
+/// The board's view choices this device keeps.
+enum TaskBoardView {
+    /// Whether the board shows to-dos assigned to the person in Basecamp projects no herder
+    /// project is linked to; off by default.
+    static let unlinkedKey = "tasksShowUnlinked"
+
+    static var showsUnlinked: Bool { UserDefaults.standard.bool(forKey: unlinkedKey) }
+}
+
 /// What the Tasks screens read together: the board's cards, the projects' areas and the
 /// sessions the tasks name, as the hubs last listed them.
 @MainActor struct TaskLookup {
@@ -11,7 +20,9 @@ import SwiftUI
     /// The sessions of the fleet's lists, by id: a task's main session and its activity.
     let sessions: [SessionId: SessionSummary]
 
-    init(fleet: Fleet, model: FleetTasks) {
+    /// `showsUnlinked`: whether the board shows to-dos from tracker projects no herder project
+    /// is linked to, as this device chose (`TaskBoardView.unlinkedKey`).
+    init(fleet: Fleet, model: FleetTasks, showsUnlinked: Bool = TaskBoardView.showsUnlinked) {
         self.fleet = fleet
         self.model = model
         hubs = fleet.knownTaskHubs
@@ -23,7 +34,8 @@ import SwiftUI
         }
         self.sessions = sessions
         cards = TaskBoard.cards(entries: model.entries(hubs: ids), items: model.tasks(hubs: ids), areas: model.areas,
-                                asks: fleet.pendingAsks, facts: model.facts(for:)) { sessions[$0]?.projectId }
+                                asks: fleet.pendingAsks, showsUnlinked: showsUnlinked,
+                                facts: model.facts(for:)) { sessions[$0]?.projectId }
     }
 
     func card(_ id: String) -> BoardCard? { cards.first { $0.id == id } }
@@ -118,6 +130,7 @@ struct TasksView: View {
     @State private var areasSheet: AreaKey?
     @State private var newArea: AreaKey?
     @State private var refusal: String?
+    @AppStorage(TaskBoardView.unlinkedKey) private var showsUnlinked = false
     @FocusState private var boardFocused: Bool
     /// Cards move within it: a card that changes column or lane slides there.
     @Namespace private var cardSpace
@@ -173,7 +186,7 @@ struct TasksView: View {
     }
 
     var body: some View {
-        let lookup = TaskLookup(fleet: fleet, model: model)
+        let lookup = TaskLookup(fleet: fleet, model: model, showsUnlinked: showsUnlinked)
         let board = TaskBoard(lookup.cards, projectId: project, areaId: area, query: query, allDone: showsAllDone,
                               names: names(lookup))
         Group {
@@ -236,14 +249,28 @@ struct TasksView: View {
                           message: "Their tasks show once herder reaches them again.")
     }
 
-    /// The project menu, then the offline hubs' note unless the header shows it.
+    /// The project menu, then the offline hubs' note unless the header shows it; on iPhone,
+    /// the View menu at its end.
     private func projectRow(_ lookup: TaskLookup) -> some View {
         HStack(spacing: Space.p8) {
             projectMenu(lookup)
             if !noteInHeader, let note = Self.offlineNote(lookup) {
                 HeaderNoteView(note: note).lineLimit(1)
             }
+            if compact {
+                Spacer(minLength: Space.p8)
+                viewMenu
+            }
         }
+    }
+
+    /// The board's view choices: whether it shows to-dos from Basecamp projects no herder
+    /// project is linked to.
+    private var viewMenu: some View {
+        MoreMenu(help: "View", symbol: "line.3.horizontal.decrease.circle") {
+            Toggle("Show to-dos from unlinked Basecamp projects", isOn: $showsUnlinked)
+        }
+        .accessibilityIdentifier("tasks-view")
     }
 
     private func projectMenu(_ lookup: TaskLookup) -> some View {
@@ -387,6 +414,7 @@ struct TasksView: View {
                 .labelsHidden()
                 .fixedSize()
                 .help(project == nil ? "A lane per project" : "A lane per area")
+                viewMenu
                 SearchBox(text: $query).frame(width: 180)
             }
             areaBar(lookup, board)

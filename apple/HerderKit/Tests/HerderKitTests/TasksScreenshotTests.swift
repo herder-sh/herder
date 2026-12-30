@@ -58,6 +58,20 @@ import Testing
         try await shoot(page, size: CGSize(width: 393, height: 852), named: "tasks-iphone-page-\(appearance).png", appearance)
     }
 
+    @Test(arguments: appearances) func drawsUnlinkedBasecampToDosOnlyWithTheToggle(appearance: String) async throws {
+        let unlinked = [
+            TaskFixtures.task(.basecamp, "7101", "Order the team lunch", .assignedToMe, project: nil, .new),
+            TaskFixtures.task(.basecamp, "7102", "Renew the domain", .assignedToMe, project: nil, .new),
+        ]
+        let (fleet, model) = try await sample(extraItems: unlinked)
+        defer { UserDefaults.standard.removeObject(forKey: TaskBoardView.unlinkedKey) }
+        for on in [false, true] {
+            UserDefaults.standard.set(on, forKey: TaskBoardView.unlinkedKey)
+            try await shoot(mac(fleet, TasksView(fleet: fleet, model: model)), size: CGSize(width: 1440, height: 900),
+                            named: "tasks-mac-unlinked-\(on ? "on" : "off")-\(appearance).png", appearance)
+        }
+    }
+
     @Test(arguments: appearances) func drawsAnOfflineHubAsANote(appearance: String) async throws {
         let (fleet, model) = try await sample(offlineHub: true)
         try await shoot(mac(fleet, TasksView(fleet: fleet, model: model)),
@@ -86,7 +100,7 @@ import Testing
 
     /// A hub the person owns with acme/web and acme/api, its tasks and items, and the sessions
     /// the tasks name; with `offlineHub`, also a second hub, draugelis, herder doesn't reach.
-    private func sample(offlineHub: Bool = false) async throws -> (Fleet, FleetTasks) {
+    private func sample(offlineHub: Bool = false, extraItems: [TrackerTask] = []) async throws -> (Fleet, FleetTasks) {
         guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
             throw CancellationError()
         }
@@ -113,7 +127,7 @@ import Testing
         }
         _ = await eventually { fleet.lists.projects.contains { $0.projectId == TaskFixtures.web } }
         let model = FleetTasks()
-        model.setForTesting(hub: "h-hub", entries: TaskFixtures.entries(), tasks: TaskFixtures.items(),
+        model.setForTesting(hub: "h-hub", entries: TaskFixtures.entries(), tasks: TaskFixtures.items() + extraItems,
                             areas: [TaskFixtures.web: TaskFixtures.areas])
         return (fleet, model)
     }

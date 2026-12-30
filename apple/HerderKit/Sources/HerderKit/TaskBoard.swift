@@ -129,9 +129,10 @@ struct TaskBoard {
     /// that isn't dropped completes (one a task completes shows only as that task's reference).
     /// A native task's project is its area's, else its main session's. Each of `asks` goes on
     /// the card of the task it names, one ask a card, else on a card of its own for the session
-    /// that asks.
+    /// that asks. An item assigned to the person in a Basecamp project no herder project is
+    /// linked to shows only with `showsUnlinked` (`TaskBoardView.unlinkedKey`).
     static func cards(entries: [HubEntry], items: [HubTask], areas: [AreaKey: [ProjectArea]],
-                      asks: [HubAsk] = [],
+                      asks: [HubAsk] = [], showsUnlinked: Bool = false,
                       facts: (HubEntry) -> TaskFacts = { TaskFacts($0.entry) },
                       sessionProject: (SessionId) -> ProjectId?) -> [BoardCard] {
         var areaProject: [AreaId: ProjectId] = [:]
@@ -155,7 +156,8 @@ struct TaskBoard {
         let liveIds = Set(live.map { $0.entry.entryId })
         let completed = live.flatMap { completes($0.entry) }
         let shown = items.filter { item in
-            !(item.task.entryId.map(liveIds.contains) ?? false)
+            (showsUnlinked || !isUnlinked(item.task))
+                && !(item.task.entryId.map(liveIds.contains) ?? false)
                 && !completed.contains { $0.tracker == item.task.task.tracker && $0.taskId == item.task.task.taskId }
         }
         var own: [BoardCard] = []
@@ -176,6 +178,12 @@ struct TaskBoard {
                       needsYou: nil, projectId: item.task.projectId, areaId: item.task.areaId, checks: nil,
                       tracker: item.task.task.tracker, updatedAt: nil)
         }
+    }
+
+    /// Whether `task` is assigned to the person in a Basecamp project no herder project is
+    /// linked to (docs/specs/agent-todos.md, "Decided in P43.9"). Jira's are never hidden.
+    static func isUnlinked(_ task: TrackerTask) -> Bool {
+        task.task.tracker == .basecamp && task.section == .assignedToMe && task.projectId == nil
     }
 
     /// The tracker items a native task completes.
