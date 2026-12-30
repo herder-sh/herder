@@ -278,6 +278,47 @@ final class TranscriptScrollTests {
         #expect(abs(top - scroll.top - 50) <= 1, "\(scroll.position)\n\(transcriptLog())")
     }
 
+    /// A text selection dragged past the top scrolls with no wheel and no scroll phase: the
+    /// transcript took it for its own content's move, and went back to the end under the drag.
+    @Test func aSelectionDraggedUpFromTheEndLeavesTheReaderWhereItTookThem() async throws {
+        load()
+        let scroll = try await open()
+        let text = try #require(Self.textView(in: scroll))
+        let start = scroll.top
+        try Self.dragSelection(from: text, pastTheTopOf: scroll, by: 600)
+        let top = scroll.top
+        #expect(start - top >= 600, "\(scroll.position)\n\(transcriptLog())")
+        await expectKept(scroll, at: top)
+    }
+
+    /// Page Up scrolls as a selection's drag does: it was undone the same way.
+    @Test func aPageUpFromTheEndLeavesTheReaderWhereItTookThem() async throws {
+        load()
+        let scroll = try await open()
+        let text = try #require(Self.textView(in: scroll))
+        try #require(window.makeFirstResponder(text))
+        let start = scroll.top
+        let pageUp = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.function], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: "\u{F72C}", charactersIgnoringModifiers: "\u{F72C}",
+            isARepeat: false, keyCode: 116))
+        text.keyDown(with: pageUp)
+        await Self.settle(scroll)
+        let top = scroll.top
+        #expect(start - top > scroll.contentView.bounds.height / 2, "\(scroll.position)\n\(transcriptLog())")
+        await expectKept(scroll, at: top)
+    }
+
+    /// The view stays at `top` as a reply comes and another streams.
+    private func expectKept(_ scroll: NSScrollView, at top: CGFloat) async {
+        await Self.settle(scroll)
+        #expect(scroll.top == top, "\(scroll.position)\n\(transcriptLog())")
+        await reply(turn: "n1", words: 200)
+        #expect(scroll.top == top, "a reply came: \(scroll.position)\n\(transcriptLog())")
+        for words in stride(from: 0, to: 200, by: 40) { await stream(turn: "n2", words: words) }
+        #expect(scroll.top == top, "a reply streamed: \(scroll.position)\n\(transcriptLog())")
+    }
+
     /// Drawing a page more each time the reader neared the top of what was drawn put them back
     /// at the top of it, which drew another: one scroll up went all the way to the start.
     @Test func scrollingUpMovesAsFarAsScrolled() async throws {
@@ -723,6 +764,41 @@ final class TranscriptScrollTests {
             await Self.wheel(scroll, 100)
         }
         throw CocoaError(.fileNoSuchFile)
+    }
+
+    /// The first message in view that a reader can select in.
+    private static func textView(in scroll: NSScrollView) -> NSTextView? {
+        func walk(_ view: NSView) -> [NSTextView] {
+            view.subviews.flatMap { ($0 as? CodeCopyTextView).map { [$0] } ?? walk($0) }
+        }
+        return walk(scroll).first { !$0.visibleRect.isEmpty && !$0.string.isEmpty }
+    }
+
+    /// Presses on `text` and drags past the top of the view, until that has moved `points` up or
+    /// for 5 seconds. The text view follows the drag in a loop of its own until the button is up,
+    /// so a timer sends what comes meanwhile.
+    private static func dragSelection(from text: NSTextView, pastTheTopOf scroll: NSScrollView, by points: CGFloat) throws {
+        let window = try #require(text.window)
+        func event(_ type: NSEvent.EventType, _ location: NSPoint) -> NSEvent? {
+            NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        }
+        let visible = text.visibleRect
+        let press = text.convert(NSPoint(x: visible.minX + 20, y: visible.midY), to: nil)
+        let clip = scroll.contentView
+        let above = NSPoint(x: press.x, y: clip.convert(clip.bounds, to: nil).maxY + 30)
+        let start = scroll.top
+        let deadline = Date().addingTimeInterval(5)
+        let timer = Timer(timeInterval: 0.02, repeats: true) { timer in
+            MainActor.assumeIsolated {
+                let done = start - scroll.top >= points || Date() > deadline
+                if let next = event(done ? .leftMouseUp : .leftMouseDragged, above) { window.postEvent(next, atStart: false) }
+                if done { timer.invalidate() }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        text.mouseDown(with: try #require(event(.leftMouseDown, press)))
+        timer.invalidate()
     }
 
     /// Where the text `text` is drawn, from the top of the transcript's view; `nil` out of view.
