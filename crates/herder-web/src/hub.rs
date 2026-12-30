@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 
 use herder_client_core::{ConnectionState, FleetMachine, Machine, catalog_entry};
 use herder_protocol::{
-    HostId, HostNeed, PersonInfo, ProjectId, Provider, ProviderLogin, ProviderLoginState, Role,
-    SessionStatus, Timestamp,
+    HostId, HostNeed, HostStats, PersonInfo, ProjectId, Provider, ProviderLogin,
+    ProviderLoginState, Role, SessionStatus, Timestamp,
 };
 
 /// A provider's name, as the catalog gives it.
@@ -35,7 +35,7 @@ pub fn is_hub(machine: &Machine) -> bool {
 
 /// The Hub's structure: each hub with the machines that sync to it, then the machines that
 /// sync to none.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Structure {
     pub hubs: Vec<HubEntry>,
     /// The machines that sync to no hub.
@@ -43,7 +43,7 @@ pub struct Structure {
 }
 
 /// A hub: its name, this browser's connection to it and what it keeps.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct HubEntry {
     pub host_id: HostId,
     pub name: String,
@@ -59,20 +59,25 @@ pub struct HubEntry {
 }
 
 /// A machine that runs sessions: its name, how it stands, whether you are a member there,
-/// and how many sessions run on it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// how many sessions run on it and, while its hub hears from it, its latest figures.
+#[derive(Clone, Debug, PartialEq)]
 pub struct MachineRow {
     pub host_id: HostId,
     pub name: String,
     pub reach: String,
     pub online: bool,
+    /// Neither this browser nor a hub reaches it: its row says when it was last seen, and
+    /// nothing more.
+    pub offline: bool,
     pub member: bool,
     pub running: usize,
-    /// "CPU 34% · 12.1 / 32 GB · 3 agents": its figures while its hub sees it online, and
-    /// the agents running on it; `None` when it has neither.
-    pub workload: Option<String>,
-    /// What overloads it, while its hub sees it online: "High load · Low memory".
-    pub warning: Option<String>,
+    /// Its latest figures while its hub hears from it; `None` otherwise, or when its daemon
+    /// sends none.
+    pub stats: Option<HostStats>,
+    /// Why it is overloaded, while its hub hears from it: its first reason, "High load".
+    pub warning: Option<&'static str>,
+    /// When its hub last heard from it.
+    pub last_seen: Option<Timestamp>,
 }
 
 impl Structure {
@@ -94,27 +99,31 @@ impl Structure {
                     .count();
                 // Figures of a machine its hub sees offline would be stale: its page has them,
                 // labelled as last known.
-                let stats = crate::workload::heard(machines, &machine.host_id)
+                let listing = crate::workload::heard(machines, &machine.host_id);
+                let stats = listing
+                    .as_ref()
                     .filter(|heard| heard.online)
-                    .and_then(|heard| heard.stats);
+                    .and_then(|heard| heard.stats.clone());
+                let offline = matches!(machine.connection, ConnectionState::Disconnected { .. })
+                    && !heard.contains(&&machine.host_id);
                 MachineRow {
                     host_id: machine.host_id.clone(),
                     name: machine.name.clone(),
                     reach: match &machine.connection {
                         ConnectionState::Connected => "Connected".to_owned(),
                         ConnectionState::Connecting => "Connecting…".to_owned(),
-                        ConnectionState::Disconnected { .. }
-                            if heard.contains(&&machine.host_id) =>
-                        {
+                        ConnectionState::Disconnected { .. } if !offline => {
                             "On another network".to_owned()
                         }
                         ConnectionState::Disconnected { .. } => "Offline".to_owned(),
                     },
                     online: machine.connection == ConnectionState::Connected,
+                    offline,
                     member: machine.role == Some(Role::Member),
                     running,
-                    workload: crate::workload::row_line(stats.as_ref(), running),
-                    warning: stats.as_ref().and_then(crate::workload::warnings),
+                    warning: stats.as_ref().and_then(crate::workload::reason),
+                    stats,
+                    last_seen: listing.map(|listing| listing.last_seen),
                 }
             })
             .collect();

@@ -3,10 +3,12 @@
 //! signed in to yet, then the machines that sync to none; the updates that are out; and your
 //! devices. A hub's page and a machine's are a click away.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use herder_client_core::{ConnectionState, FleetMachine};
-use herder_protocol::{CommandBody, CommandResult, HostId, PersonInfo, UpdateWhen};
+use herder_protocol::{
+    CommandBody, CommandResult, HostId, HostWarning, PersonInfo, Timestamp, UpdateWhen,
+};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
@@ -14,6 +16,8 @@ use crate::app::Ctx;
 use crate::asks_view::{AskRow, Asks, ask_to_notify, may_ask_to_notify};
 use crate::hub::{self, Device, Fix, HubEntry, MachineRow, Problem, Structure};
 use crate::sign_in;
+use crate::sparkline::Sparkline;
+use crate::workload::{self, History, Sample};
 
 /// Where the Hub's rows lead.
 #[derive(Clone, Copy)]
@@ -30,7 +34,7 @@ pub struct HubLinks {
 // screen: hub
 #[component]
 pub fn Hub(ctx: Ctx, links: HubLinks) -> impl IntoView {
-    let machines = ctx.machines;
+    let (machines, histories) = (ctx.machines, ctx.workload);
     let structure = Memo::new(move |_| machines.with(|m| Structure::new(m)));
     let people = RwSignal::new(BTreeMap::<HostId, Vec<PersonInfo>>::new());
     // Each connected machine that knows this browser as a person is asked for its people once
@@ -92,7 +96,7 @@ pub fn Hub(ctx: Ctx, links: HubLinks) -> impl IntoView {
                 <section class="page-section other-machines">
                     <h2 class="section-heading">{heading}</h2>
                     <ul class="sessions card">
-                        {others.into_iter().map(|row| view! { <MachineLine row=row open=links.machine /> }).collect_view()}
+                        {others.into_iter().map(|row| view! { <MachineLine row=row histories=histories open=links.machine /> }).collect_view()}
                     </ul>
                 </section>
             }
@@ -257,10 +261,11 @@ fn HubCard(ctx: Ctx, entry: HubEntry, links: HubLinks) -> impl IntoView {
     let host_id = entry.host_id.clone();
     let attr = host_id.to_string();
     let open = links.hub;
+    let histories = ctx.workload;
     let machines = entry
         .machines
         .into_iter()
-        .map(|row| view! { <MachineLine row=row open=links.machine /> })
+        .map(|row| view! { <MachineLine row=row histories=histories open=links.machine /> })
         .collect_view();
     let unsigned = entry
         .unsigned
@@ -293,23 +298,59 @@ fn HubCard(ctx: Ctx, entry: HubEntry, links: HubLinks) -> impl IntoView {
     }
 }
 
-/// A machine that runs sessions: how it stands; then its workload, its CPU, memory and the
-/// agents running there, and what overloads it.
+/// A machine that runs sessions: its name, then how this browser reaches it, after why it is
+/// overloaded in the warning colour. At the trailing edge, while its hub hears from it, its CPU
+/// and memory over the last ten minutes as two small lines with the share now under each, then
+/// the agents working there. An offline machine says when it was last seen, and nothing more.
 #[component]
-fn MachineLine(row: MachineRow, open: Callback<HostId>) -> impl IntoView {
+fn MachineLine(
+    row: MachineRow,
+    histories: RwSignal<HashMap<HostId, History>>,
+    open: Callback<HostId>,
+) -> impl IntoView {
     let host_id = row.host_id.clone();
-    let mut line = vec![row.reach.clone()];
-    if row.member {
-        line.push("Member".to_owned());
+    let mut route = vec![row.reach.clone()];
+    if row.offline
+        && let Some(seen) = row.last_seen
+    {
+        route.push(workload::seen_ago(seen, Timestamp::now()));
     }
-    let workload = row.workload.clone().map(
-        |workload| view! { <span class="task-line secondary-text workload">{workload}</span> },
-    );
-    let warning = row.warning.clone().map(|warning| {
+    if row.member {
+        route.push("Member".to_owned());
+    }
+    let warning = row.warning.map(|warning| {
+        view! { <span class="workload-warning">{warning}</span>" · " }
+    });
+    let figures = (!row.offline && (row.stats.is_some() || row.running > 0)).then(|| {
+        let history = {
+            let host_id = row.host_id.clone();
+            move || histories.with(|h| h.get(&host_id).cloned().unwrap_or_default())
+        };
+        let metrics = row.stats.clone().map(|stats| {
+            let memory = (stats.memory_total_bytes > 0).then(|| workload::memory_percent(&stats));
+            let warns = |warning| stats.warnings.contains(&warning);
+            let (cpu_warns, memory_warns) = (warns(HostWarning::Load), warns(HostWarning::Swap));
+            let cpu = stats.cpu_percent;
+            let cpu_history = history.clone();
+            view! {
+                {move || metric("CPU", "CPU", cpu, |s| s.cpu, &cpu_history(), cpu_warns)}
+                {move || match memory {
+                    Some(value) => metric("Mem", "Memory", value, |s| s.memory, &history(), memory_warns).into_any(),
+                    None => view! { <span class="figure"></span> }.into_any(),
+                }}
+            }
+        });
+        let agents = (row.running > 0).then(|| {
+            let word = if row.running == 1 { "agent" } else { "agents" };
+            view! {
+                <span class="agents-count">{row.running}</span>
+                <span class="figure-value">{word}</span>
+            }
+        });
         view! {
-            <span class="task-line workload-warning">
-                <span class="glyph warning" aria-hidden="true"></span>
-                {warning}
+            <span class="machine-figures">
+                {metrics}
+                <span class="figure agents">{agents}</span>
             </span>
         }
     });
@@ -319,13 +360,39 @@ fn MachineLine(row: MachineRow, open: Callback<HostId>) -> impl IntoView {
                 <span class=if row.online { "reach online" } else { "reach offline" } aria-hidden="true"></span>
                 <span class="task-text">
                     <span class="session-title">{row.name.clone()}</span>
-                    <span class="task-line secondary-text">{line.join(" · ")}</span>
-                    {workload}
-                    {warning}
+                    <span class="task-line secondary-text">{warning}{route.join(" · ")}</span>
                 </span>
+                {figures}
                 <span class="chevron" aria-hidden="true">"›"</span>
             </button>
         </li>
+    }
+}
+
+/// A share on a machine's row: its line over the last ten minutes, then "CPU 34%" under it,
+/// both in the warning colour while the host warns of it. Only the figure until two samples
+/// are in.
+fn metric(
+    short: &'static str,
+    name: &'static str,
+    value: f64,
+    of: fn(&Sample) -> f64,
+    history: &History,
+    warns: bool,
+) -> impl IntoView + use<> {
+    let now = workload::percent(value);
+    let line = if history.drawable() {
+        let label = format!("{name} over the last 10 minutes, now {now}");
+        view! { <Sparkline samples=history.samples().to_vec() value=of width=44 height=20 label=label /> }
+            .into_any()
+    } else {
+        view! { <span class="sparkline-space" aria-hidden="true"></span> }.into_any()
+    };
+    view! {
+        <span class="figure" class:warn=warns>
+            {line}
+            <span class="figure-value">{format!("{short} {now}")}</span>
+        </span>
     }
 }
 

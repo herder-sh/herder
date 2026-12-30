@@ -4,6 +4,8 @@
 //! them shows none, never zeros. Unit tests cover the words; the views are `hub_view` and
 //! `machine_view`.
 
+use std::collections::{BTreeSet, HashMap};
+
 use herder_client_core::Machine;
 use herder_protocol::{HostId, HostStats, HostWarning, SessionHead, SessionStatus, Timestamp};
 
@@ -11,14 +13,21 @@ use crate::fleet::{self, SessionRow};
 use crate::hub::{self, provider_name};
 
 /// What the hubs of `machines` say of the host `host_id`: whether it is online, when they
-/// last heard from it and its latest stats. The hub that sees it online wins, then the one
-/// that heard from it last. `None` while no hub lists it.
+/// last heard from it and its latest stats, from one hub's listing taken whole. The hub that
+/// sees it online wins, then the one with the newest sample, then the one that heard from it
+/// last, as Linux and the Apple apps choose. `None` while no hub lists it.
 pub fn heard(machines: &[Machine], host_id: &HostId) -> Option<Heard> {
     let hosts = machines
         .iter()
         .filter(|m| hub::is_hub(m))
         .flat_map(|hub| hub.hosts.iter().filter(|h| &h.host_id == host_id));
-    let best = hosts.max_by_key(|h| (h.online, h.last_seen))?;
+    let best = hosts.max_by_key(|h| {
+        (
+            h.online,
+            h.stats.as_ref().map(|s| s.sampled_at),
+            h.last_seen,
+        )
+    })?;
     Some(Heard {
         online: best.online,
         last_seen: best.last_seen,
@@ -44,6 +53,17 @@ pub fn warning_text(warning: HostWarning) -> &'static str {
     }
 }
 
+/// Why the host is overloaded as its Machines row says it: its first reason, as the host
+/// orders them; the page says every one. `None` with none.
+pub fn reason(stats: &HostStats) -> Option<&'static str> {
+    stats.warnings.first().map(|w| warning_text(*w))
+}
+
+/// The share of memory in use and how much: "92% · 58.8 / 64 GB".
+pub fn memory_share(stats: &HostStats) -> String {
+    format!("{} · {}", percent(memory_percent(stats)), memory(stats))
+}
+
 /// The warnings of `stats`, joined: "High load · Disk almost full"; `None` while there are
 /// none. Each says once, however many newer warnings read as overloaded.
 pub fn warnings(stats: &HostStats) -> Option<String> {
@@ -62,20 +82,6 @@ pub fn agents(count: usize) -> String {
         1 => "1 agent".to_owned(),
         n => format!("{n} agents"),
     }
-}
-
-/// A Machines row's workload line: "CPU 34% · 12.1 / 32 GB · 3 agents". Without stats only
-/// the agents, and nothing when none run either.
-pub fn row_line(stats: Option<&HostStats>, running: usize) -> Option<String> {
-    let mut parts = Vec::new();
-    if let Some(stats) = stats {
-        parts.push(format!("CPU {}", percent(stats.cpu_percent)));
-        parts.push(memory(stats));
-    }
-    if running > 0 {
-        parts.push(agents(running));
-    }
-    (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
 /// "34%".
@@ -137,16 +143,12 @@ pub fn uptime(seconds: u64) -> String {
     }
 }
 
-/// Memory used as a share of its total, from 0 to 1, for its meter.
-pub fn memory_share(stats: &HostStats) -> f64 {
-    share(stats.memory_used_bytes, stats.memory_total_bytes)
-}
-
-fn share(part: u64, whole: u64) -> f64 {
-    if whole == 0 {
+/// Memory in use, from 0 to 100.
+pub fn memory_percent(stats: &HostStats) -> f64 {
+    if stats.memory_total_bytes == 0 {
         0.0
     } else {
-        (part as f64 / whole as f64).clamp(0.0, 1.0)
+        (100.0 * stats.memory_used_bytes as f64 / stats.memory_total_bytes as f64).clamp(0.0, 100.0)
     }
 }
 
@@ -186,17 +188,137 @@ fn number(value: f64) -> String {
     }
 }
 
-/// The figures of `stats` taken while the host was online, as of `now`: "Last known, 2 h ago".
+/// Under an offline machine's last known figures: "Figures from 2 h ago, the last its hub
+/// heard from it."
 pub fn last_known(stats: &HostStats, now: Timestamp) -> String {
     format!(
-        "Last known figures, from {}",
+        "Figures from {}, the last its hub heard from it.",
         hub::ago(stats.sampled_at, now)
     )
 }
 
-/// "Last seen 2 h ago", "Last seen now".
-pub fn last_seen(at: Timestamp, now: Timestamp) -> String {
-    format!("Last seen {}", hub::ago(at, now))
+/// How long ago an offline machine was last seen, as its row says it: "12m ago", "3h ago",
+/// "2d ago", "just now".
+pub fn seen_ago(at: Timestamp, now: Timestamp) -> String {
+    let seconds = (now.as_second() - at.as_second()).max(0);
+    match seconds {
+        ..60 => "just now".to_owned(),
+        60..3600 => format!("{}m ago", seconds / 60),
+        3600..86_400 => format!("{}h ago", seconds / 3600),
+        _ => format!("{}d ago", seconds / 86_400),
+    }
+}
+
+/// A machine's CPU and memory over the last ten minutes, kept in the app as its hub's samples
+/// arrive: the hub sends only the latest, every 15 seconds. Oldest first, each sample once,
+/// only those within `SPAN` of the newest, at most `CAPACITY` of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct History {
+    samples: Vec<Sample>,
+}
+
+/// A sample a [`History`] keeps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sample {
+    pub at: Timestamp,
+    /// CPU in use, 0 to 100.
+    pub cpu: f64,
+    /// Memory in use, 0 to 100.
+    pub memory: f64,
+}
+
+impl History {
+    /// How far back the lines go, in seconds: ten minutes.
+    pub const SPAN: i64 = 600;
+    /// Ten minutes of samples, one every 15 seconds.
+    pub const CAPACITY: usize = 40;
+    /// A wait between samples longer than this, in seconds, breaks the line.
+    pub const GAP: i64 = 60;
+    /// How far back a line's left edge is, in seconds: what a full history spans, its
+    /// `CAPACITY` samples 15 seconds apart, so that a full line fills its width.
+    pub const AXIS: i64 = (Self::CAPACITY as i64 - 1) * 15;
+
+    /// Adds `stats` when it was sampled after the newest kept, and drops what falls out of the
+    /// last ten minutes; `false` when it adds nothing.
+    pub fn append(&mut self, stats: &HostStats) -> bool {
+        let at = stats.sampled_at;
+        if self.samples.last().is_some_and(|last| at <= last.at) {
+            return false;
+        }
+        self.samples.push(Sample {
+            at,
+            cpu: stats.cpu_percent.clamp(0.0, 100.0),
+            memory: memory_percent(stats),
+        });
+        self.samples
+            .retain(|sample| at.as_second() - sample.at.as_second() < Self::SPAN);
+        let over = self.samples.len().saturating_sub(Self::CAPACITY);
+        self.samples.drain(..over);
+        true
+    }
+
+    /// The samples kept, oldest first.
+    pub fn samples(&self) -> &[Sample] {
+        &self.samples
+    }
+
+    /// Whether there is a line to draw: two samples at least.
+    pub fn drawable(&self) -> bool {
+        self.samples.len() >= 2
+    }
+}
+
+/// Adds to `histories` each sample the hubs among `machines` give now of a machine they hear
+/// from (`heard`); `false` when none is new.
+pub fn record(machines: &[Machine], histories: &mut HashMap<HostId, History>) -> bool {
+    let listed: BTreeSet<&HostId> = machines
+        .iter()
+        .filter(|m| hub::is_hub(m))
+        .flat_map(|hub| hub.hosts.iter().map(|h| &h.host_id))
+        .collect();
+    let mut added = false;
+    for host_id in listed {
+        let Some(stats) = heard(machines, host_id)
+            .filter(|heard| heard.online)
+            .and_then(|heard| heard.stats)
+        else {
+            continue;
+        };
+        added |= histories.entry(host_id.clone()).or_default().append(&stats);
+    }
+    added
+}
+
+/// A share over the last ten minutes as the `points` of SVG polylines, one for each run of
+/// samples without a gap over `History::GAP`, in a box `width` by `height`: 0 to 100% bottom
+/// to top, the newest sample at the right edge and `History::AXIS` across.
+pub fn polylines(
+    samples: &[Sample],
+    value: impl Fn(&Sample) -> f64,
+    width: f64,
+    height: f64,
+) -> Vec<String> {
+    let Some(newest) = samples.last().map(|s| s.at.as_second()) else {
+        return Vec::new();
+    };
+    let mut lines: Vec<Vec<String>> = Vec::new();
+    let mut previous: Option<i64> = None;
+    for sample in samples {
+        let at = sample.at.as_second();
+        let x = (width - (newest - at) as f64 / History::AXIS as f64 * width).max(0.0);
+        let y = height - value(sample).clamp(0.0, 100.0) / 100.0 * height;
+        let point = format!("{x:.2},{y:.2}");
+        match (previous, lines.last_mut()) {
+            (Some(before), Some(line)) if at - before <= History::GAP => line.push(point),
+            _ => lines.push(vec![point]),
+        }
+        previous = Some(at);
+    }
+    lines
+        .into_iter()
+        .filter(|line| line.len() >= 2)
+        .map(|line| line.join(" "))
+        .collect()
 }
 
 /// A session running on a machine, as Agents working lists it.
@@ -312,29 +434,6 @@ mod tests {
     }
 
     #[test]
-    fn a_row_says_cpu_memory_and_agents() {
-        let stats = stats(json!({}));
-        assert_eq!(
-            row_line(Some(&stats), 3).as_deref(),
-            Some("CPU 34% · 12.1 / 32 GB · 3 agents")
-        );
-        assert_eq!(
-            row_line(Some(&stats), 1).as_deref(),
-            Some("CPU 34% · 12.1 / 32 GB · 1 agent")
-        );
-        assert_eq!(
-            row_line(Some(&stats), 0).as_deref(),
-            Some("CPU 34% · 12.1 / 32 GB")
-        );
-    }
-
-    #[test]
-    fn without_stats_a_row_has_no_figures_but_its_agents() {
-        assert_eq!(row_line(None, 2).as_deref(), Some("2 agents"));
-        assert_eq!(row_line(None, 0), None);
-    }
-
-    #[test]
     fn warnings_say_why_in_order_once_each() {
         assert_eq!(warnings(&stats(json!({}))), None);
         let overloaded = stats(json!({"warnings": ["load", "disk"]}));
@@ -345,6 +444,9 @@ mod tests {
         let newer = stats(json!({"warnings": ["swap", "thermal", "fans"]}));
         assert_eq!(newer.warnings[1], HostWarning::Unknown);
         assert_eq!(warnings(&newer).as_deref(), Some("Low memory · Overloaded"));
+        assert_eq!(reason(&overloaded), Some("High load"));
+        assert_eq!(reason(&newer), Some("Low memory"));
+        assert_eq!(reason(&stats(json!({}))), None);
     }
 
     #[test]
@@ -370,7 +472,11 @@ mod tests {
         assert_eq!(disk(&busy), "9 GB free of 1.8 TB");
         let grown = stats(json!({"swap_used_bytes": 512 * (1u64 << 20)}));
         assert_eq!(swap(&grown), "512 MB");
-        assert!((memory_share(&normal) - 13e9 / (32.0 * GIB as f64)).abs() < 1e-9);
+        assert!((memory_percent(&normal) - 100.0 * 13e9 / (32.0 * GIB as f64)).abs() < 1e-9);
+        assert_eq!(
+            memory_percent(&stats(json!({"memory_total_bytes": 0}))),
+            0.0
+        );
     }
 
     #[test]
@@ -396,49 +502,160 @@ mod tests {
         assert!(!offline.online);
         let stats = offline.stats.unwrap_or_else(|| panic!("last known stats"));
         let now = at("2026-12-29T11:00:00Z");
-        assert_eq!(last_seen(offline.last_seen, now), "Last seen 2 h ago");
-        assert_eq!(last_known(&stats, now), "Last known figures, from 2 h ago");
+        assert_eq!(seen_ago(offline.last_seen, now), "2h ago");
+        assert_eq!(
+            last_known(&stats, now),
+            "Figures from 2 h ago, the last its hub heard from it."
+        );
         assert_eq!(heard(&[machine(json!({}))], &HostId::new("devbox")), None);
     }
 
     #[test]
-    fn the_machines_rows_of_a_fleet_say_each_ones_workload() {
+    fn two_hubs_online_give_the_newer_sample() {
+        let host = |sampled: &str, seen: &str| {
+            json!({"host_id": "devbox", "host_name": "devbox", "online": true, "last_seen": seen,
+                "stats": stats(json!({"sampled_at": sampled}))})
+        };
+        let older = machine(json!({"host_id": "hub-a", "name": "a",
+            "hosts": [host("2026-12-29T10:00:00Z", "2026-12-29T10:05:00Z")]}));
+        let newer = machine(json!({"host_id": "hub-b", "name": "b",
+            "hosts": [host("2026-12-29T10:00:15Z", "2026-12-29T10:00:15Z")]}));
+        for machines in [[older.clone(), newer.clone()], [newer, older]] {
+            let heard = heard(&machines, &HostId::new("devbox")).unwrap_or_else(|| panic!("heard"));
+            let sampled = heard.stats.map(|s| s.sampled_at);
+            assert_eq!(sampled, Some(at("2026-12-29T10:00:15Z")));
+        }
+    }
+
+    #[test]
+    fn the_machines_rows_of_a_fleet_carry_each_ones_workload() {
         let demo: herder_client_core::Demo =
             serde_json::from_str(include_str!("../tests/workload_demo.json"))
                 .unwrap_or_else(|err| panic!("the fixture: {err}"));
         let machines: Vec<Machine> = demo.machines.into_iter().map(|m| m.machine).collect();
         let structure = hub::Structure::new(&machines);
-        let said: Vec<(&str, Option<&str>, Option<&str>)> = structure.hubs[0]
+        let said: Vec<_> = structure.hubs[0]
             .machines
             .iter()
             .map(|row| {
                 (
                     row.name.as_str(),
-                    row.workload.as_deref(),
-                    row.warning.as_deref(),
+                    row.offline,
+                    row.stats.as_ref().map(|s| percent(s.cpu_percent)),
+                    row.warning,
+                    row.running,
                 )
             })
             .collect();
         assert_eq!(
             said,
             [
-                (
-                    "devbox",
-                    Some("CPU 100% · 61.2 / 64 GB · 3 agents"),
-                    Some("High load · Low memory · Disk almost full")
-                ),
+                ("devbox", false, Some("34%".to_owned()), None, 1),
+                // Its hub sends no stats: no figures, never zeros, but its agents.
+                ("mac-mini", false, None, None, 1),
                 // Offline: its figures are stale, and its page says them as last known.
-                ("laptop", None, None),
-                // Its hub sends no stats: no figures, never zeros.
-                ("mini", None, None),
-                ("studio", Some("CPU 34% · 11.4 / 32 GB"), None),
+                ("macbook-air", true, None, None, 0),
+                (
+                    "trash-can-01",
+                    false,
+                    Some("95%".to_owned()),
+                    Some("High load"),
+                    3
+                ),
             ]
         );
-        let devbox = machines
+        let air = &structure.hubs[0].machines[2];
+        let seen = air.last_seen.unwrap_or_else(|| panic!("last seen"));
+        assert_eq!(seen_ago(seen, at("2026-12-29T13:40:00Z")), "12m ago");
+        let trash = machines
             .iter()
-            .find(|m| m.host_id.as_str() == "devbox")
-            .unwrap_or_else(|| panic!("devbox"));
-        assert_eq!(working(devbox).len(), 3);
+            .find(|m| m.host_id.as_str() == "trash-can-01")
+            .unwrap_or_else(|| panic!("trash-can-01"));
+        assert_eq!(working(trash).len(), 3);
+    }
+
+    fn sample_at(seconds: i64, cpu: f64) -> HostStats {
+        let at = at("2026-12-29T10:00:00Z")
+            .checked_add(jiff::SignedDuration::from_secs(seconds))
+            .unwrap_or_else(|err| panic!("{err}"));
+        stats(json!({"sampled_at": at.to_string(), "cpu_percent": cpu}))
+    }
+
+    #[test]
+    fn a_history_keeps_each_newer_sample_once_in_order() {
+        let mut history = History::default();
+        assert!(!history.drawable());
+        assert!(history.append(&sample_at(0, 10.0)));
+        assert!(!history.drawable());
+        // The same sample again, and an older one, add nothing.
+        assert!(!history.append(&sample_at(0, 10.0)));
+        assert!(history.append(&sample_at(15, 20.0)));
+        assert!(!history.append(&sample_at(5, 99.0)));
+        assert!(history.drawable());
+        let cpu: Vec<f64> = history.samples().iter().map(|s| s.cpu).collect();
+        assert_eq!(cpu, [10.0, 20.0]);
+        let memory = history.samples()[0].memory;
+        assert!((memory - 100.0 * 13e9 / (32.0 * GIB as f64)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_history_keeps_ten_minutes_and_forty_samples_at_most() {
+        let mut history = History::default();
+        // Every ten seconds for twenty minutes: ten minutes is 60 samples, capped at 40.
+        for step in 0..120 {
+            history.append(&sample_at(step * 10, step as f64));
+        }
+        assert_eq!(history.samples().len(), History::CAPACITY);
+        assert_eq!(
+            history.samples().last().map(|s| s.cpu),
+            Some(119.0_f64.min(100.0))
+        );
+        // Every 30 seconds: what is ten minutes old or older goes.
+        let mut sparse = History::default();
+        for step in 0..30 {
+            sparse.append(&sample_at(step * 30, 50.0));
+        }
+        let span = sparse
+            .samples()
+            .last()
+            .map(|s| s.at.as_second())
+            .unwrap_or_default()
+            - sparse.samples()[0].at.as_second();
+        assert_eq!(sparse.samples().len(), 20);
+        assert_eq!(span, 570);
+    }
+
+    #[test]
+    fn the_app_records_only_what_a_hub_hears_now() {
+        let demo: herder_client_core::Demo =
+            serde_json::from_str(include_str!("../tests/workload_demo.json"))
+                .unwrap_or_else(|err| panic!("the fixture: {err}"));
+        let machines: Vec<Machine> = demo.machines.into_iter().map(|m| m.machine).collect();
+        let mut histories = HashMap::new();
+        assert!(record(&machines, &mut histories));
+        let mut kept: Vec<&str> = histories.keys().map(HostId::as_str).collect();
+        kept.sort_unstable();
+        // Not the offline macbook-air's last known figures, nor mac-mini's, which sends none.
+        assert_eq!(kept, ["devbox", "trash-can-01"]);
+        assert!(!record(&machines, &mut histories));
+    }
+
+    #[test]
+    fn a_line_breaks_across_a_gap_with_the_newest_at_the_right() {
+        let mut history = History::default();
+        for (seconds, cpu) in [(0, 0.0), (15, 50.0), (30, 100.0), (200, 25.0), (215, 75.0)] {
+            history.append(&sample_at(seconds, cpu));
+        }
+        // A box as wide as the axis is long: a pixel a second.
+        let lines = polylines(history.samples(), |s| s.cpu, History::AXIS as f64, 20.0);
+        assert_eq!(
+            lines,
+            [
+                "370.00,20.00 385.00,10.00 400.00,0.00",
+                "570.00,15.00 585.00,5.00"
+            ]
+        );
+        assert!(polylines(&[], |s| s.cpu, 44.0, 20.0).is_empty());
     }
 
     #[test]
