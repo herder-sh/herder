@@ -927,6 +927,7 @@ private struct FollowsEnd: ViewModifier {
         #if os(iOS)
         near.moved(place.frames, visible: whereItIs(state).visible)
         #endif
+        if follows { fillWindow(state.container.height) }
         let readerMoves = scrolling || moving.now || handJustMoved || wheeled
         guard !follows, !readerMoves || place.cameAbove else {
             let now = whereItIs(state)
@@ -971,6 +972,17 @@ private struct FollowsEnd: ViewModifier {
             log.kept(drift: nil, key: key)
             proxy.scrollTo(id, anchor: .top)
         }
+    }
+
+    /// At the end, lays out more above where the rows laid out are short for a view `height` tall.
+    /// By the rows' own frames: the content's height can be from before they were there.
+    private func fillWindow(_ height: CGFloat) {
+        let shown = latest.blocks[window.range(in: latest.blocks)]
+        guard let first = shown.first.flatMap({ place.frames[$0.id] }),
+              let last = shown.last.flatMap({ place.frames[$0.id] }) else { return }
+        var filled = window
+        filled.fill(last.maxY - first.minY, view: height, in: latest.blocks)
+        if filled != window { window = filled }
     }
 
     /// Lays out the rows ahead once the view has stood still for half a second. By the view, not

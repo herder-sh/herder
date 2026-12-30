@@ -9,12 +9,31 @@ struct TranscriptWindowTests {
     @Test func atTheEndOnlyTheLastBlocksAreLaidOut() {
         let window = TranscriptWindow()
         #expect(window.range(in: []) == 0..<0)
-        #expect(window.range(in: blocks(0..<89)) == 0..<89)
-        #expect(window.range(in: blocks(0..<90)) == 30..<90)
-        // A block that comes takes none away above it, but for one time in a page.
-        #expect(window.range(in: blocks(0..<91)) == 30..<91)
-        #expect(window.range(in: blocks(0..<3000)) == 2940..<3000)
+        #expect(window.range(in: blocks(0..<39)) == 0..<39)
+        #expect(window.range(in: blocks(0..<40)) == 10..<40)
+        // A block that comes takes none away above it, but for one time in ten.
+        #expect(window.range(in: blocks(0..<49)) == 10..<49)
+        #expect(window.range(in: blocks(0..<3000)) == 2970..<3000)
         #expect(window.reachesEnd(in: blocks(0..<3000)))
+    }
+
+    @Test func shortRowsInATallWindowGetMoreAbove() {
+        let all = blocks(0..<3000)
+        var window = TranscriptWindow()
+        window.fill(2000, view: 1000, in: all)
+        #expect(window == TranscriptWindow())
+        window.fill(1999, view: 1000, in: all)
+        #expect(window.range(in: all) == 2940..<3000)
+        // As many again when the reader is back at the end.
+        window.hold(in: all)
+        window.followEnd()
+        #expect(window.range(in: all) == 2940..<3000)
+        // Not where the session starts, nor up the transcript.
+        window.fill(10, view: 1000, in: blocks(0..<20))
+        window.hold(in: all)
+        window.fill(10, view: 1000, in: all)
+        window.followEnd()
+        #expect(window.range(in: all) == 2940..<3000)
     }
 
     @Test func heldNothingThatComesChangesWhatIsLaidOut() {
