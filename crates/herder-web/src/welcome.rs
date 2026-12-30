@@ -560,6 +560,11 @@ fn StepView(step: RwSignal<Step>) -> impl IntoView {
                 .into_any(),
             )
         }
+        // Reaching no machine is said calmly: nothing is wrong with what was pasted.
+        Step::Failed(err) if crate::sign_in_words::unreached(&err) => Some(
+            view! { <p class="secondary-text" role="alert" data-help="unreached">{err}</p> }
+                .into_any(),
+        ),
         Step::Failed(err) => Some(view! { <p class="error" role="alert">{err}</p> }.into_any()),
         Step::OutOfReach(why) => Some(out_of_reach_view(why).into_any()),
     }

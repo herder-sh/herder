@@ -374,12 +374,21 @@ impl<S> Upgrading<S> {
         if body.len() < length && !eof {
             return Ok(None);
         }
-        let reason = serde_json::from_slice::<RelayError>(&body[..body.len().min(length)])
-            .map(|error| error.message)
-            .unwrap_or_else(|_| format!("{status} {}", response.reason.unwrap_or_default()));
+        // The refusal's code goes in its words, `refused (host_offline): …`, which the web
+        // app's sign-in reads to say why (`herder-web` sign_in_words).
+        let reason = match serde_json::from_slice::<RelayError>(&body[..body.len().min(length)]) {
+            Ok(error) => {
+                let code = serde_json::to_value(error.code)
+                    .ok()
+                    .and_then(|code| code.as_str().map(str::to_owned))
+                    .unwrap_or_default();
+                format!(" ({code}): {}", error.message)
+            }
+            Err(_) => format!(": {status} {}", response.reason.unwrap_or_default()),
+        };
         Err(io::Error::new(
             io::ErrorKind::ConnectionRefused,
-            format!("the hub {} refused: {reason}", self.hub),
+            format!("the hub {} refused{reason}", self.hub),
         ))
     }
 }
@@ -507,7 +516,7 @@ mod tests {
         assert_eq!(err.kind(), io::ErrorKind::ConnectionRefused);
         assert_eq!(
             err.to_string(),
-            "the hub home refused: the host h is not connected"
+            "the hub home refused (host_offline): the host h is not connected"
         );
 
         // Something in front of the hub refused, with no reason of the hub's.

@@ -12,8 +12,53 @@ use crate::paste::WHERE_TO_GET;
 /// WebSocket failed, so a hub that is off and one that refuses browsers (403 on the upgrade, as
 /// hubs before herder v0.32.0 do) look the same to it.
 pub const UNREACHABLE: &str = "Can't reach your hub or machine. Check that it's on and online, \
-     then try again. If it runs herder older than v0.32.0, it turns browsers away: update it \
-     first.";
+     then try again. herder older than v0.32.0 turns browsers away: update it first.";
+
+/// What a hub that has as many streams open to a machine, or from this browser, as it allows
+/// means.
+pub const BUSY: &str = "Your hub is busy: too many connections are open through it. Try again \
+     in a moment.";
+
+/// What the hub saying `machine` isn't connected to it means, with what to do.
+pub fn not_connected(machine: &str) -> String {
+    format!("{machine}{NOT_CONNECTED}")
+}
+
+const NOT_CONNECTED: &str = " isn't connected to your hub. Wake it, or open herder on it, then \
+     try again.";
+
+/// How a hub turned away a stream to a machine it relays to, as the browser reached it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HubSaid {
+    /// The machine isn't connected to the hub.
+    HostOffline,
+    /// The hub has as many streams open as it allows.
+    Busy,
+}
+
+/// What the hub said in `message`, a failure to reach a machine: `herder-client-core`'s relay
+/// puts a refusal's code in its words, `the hub … refused (host_offline): …`. One that names
+/// the machine offline wins over the other routes' failures, which it explains.
+fn hub_said(message: &str) -> Option<HubSaid> {
+    if message.contains(" refused (host_offline)") {
+        Some(HubSaid::HostOffline)
+    } else if message.contains(" refused (busy)") {
+        Some(HubSaid::Busy)
+    } else {
+        None
+    }
+}
+
+/// Whether `said`, as [`describe`] and [`describe_link`] word a failure, is only that a
+/// machine wasn't reached, which the page says calmly rather than as an error.
+pub fn unreached(said: &str) -> bool {
+    said == UNREACHABLE
+        || said == BUSY
+        || said.ends_with(NOT_CONNECTED)
+        || said.starts_with(EXPIRED)
+}
+
+const EXPIRED: &str = "Can't reach your hub or machine, and this link's time ran out at ";
 
 /// What a machine refusing a claim code means.
 pub const CLAIM_REFUSED: &str = "The machine didn't take that claim code: it's wrong, expired or \
@@ -61,6 +106,12 @@ fn not_the_machine(message: &str) -> bool {
 
 /// What went wrong, in words that say what to do.
 pub fn describe(err: Error) -> String {
+    describe_machine(err, None)
+}
+
+/// [`describe`], naming the machine signed in to `machine` when the hub says it isn't
+/// connected; "This machine" with no name.
+fn describe_machine(err: Error, machine: Option<&str>) -> String {
     match err {
         Error::SignInRefused { refusal, .. } => match refusal {
             SignInRefusal::OtherPasskey { passkeys } => {
@@ -82,24 +133,32 @@ pub fn describe(err: Error) -> String {
                 .to_owned(),
         },
         Error::Unreachable { message } if not_the_machine(&message) => NOT_THE_MACHINE.to_owned(),
-        Error::Unreachable { .. } => UNREACHABLE.to_owned(),
+        Error::Unreachable { message } => match hub_said(&message) {
+            Some(HubSaid::HostOffline) => not_connected(machine.unwrap_or("This machine")),
+            Some(HubSaid::Busy) => BUSY.to_owned(),
+            None => UNREACHABLE.to_owned(),
+        },
         other => other.to_string(),
     }
 }
 
-/// [`describe`], for a sign-in from a pasted link whose hub pass ran out at `expires`, if it
-/// has one. Past then, reaching nothing may be the pass having run out, or the hub being off:
-/// the browser can't tell, so it says both.
-pub fn describe_link(err: Error, expires: Option<Timestamp>, now: Timestamp) -> String {
+/// [`describe`], for a sign-in from a pasted link to `machine`, named as the link names it,
+/// whose hub pass ran out at `expires`, if it has one. Past then, reaching nothing may be the
+/// pass having run out, or the hub being off: the browser can't tell, so it says both. A hub
+/// that answered with why is no pass that ran out.
+pub fn describe_link(
+    err: Error,
+    machine: Option<&str>,
+    expires: Option<Timestamp>,
+    now: Timestamp,
+) -> String {
     match (&err, expires) {
-        (Error::Unreachable { message }, Some(at)) if at <= now && !not_the_machine(message) => {
-            format!(
-                "Can't reach your hub or machine, and this link's time ran out at {}. Make a \
-                 new one. {WHERE_TO_GET}",
-                clock(at)
-            )
+        (Error::Unreachable { message }, Some(at))
+            if at <= now && !not_the_machine(message) && hub_said(message).is_none() =>
+        {
+            format!("{EXPIRED}{}. Make a new one. {WHERE_TO_GET}", clock(at))
         }
-        _ => describe(err),
+        _ => describe_machine(err, machine),
     }
 }
 
@@ -193,11 +252,73 @@ mod tests {
         assert!(!said.contains("WebSocket"), "{said}");
     }
 
+    /// A failure to reach a machine through its hub, which refused with `code`, as
+    /// `herder-client-core`'s relay words it, beside another route's failure.
+    fn hub_refused(code: &str) -> Error {
+        Error::Unreachable {
+            message: format!(
+                "wss://box.example.com: no answer in 10s; hub://h-hub: the hub vault refused \
+                 ({code}): the host h-1 is not connected to this hub, or did not answer"
+            ),
+        }
+    }
+
+    #[test]
+    fn a_machine_the_hub_says_isnt_connected_is_named_with_what_to_do() {
+        let at = Timestamp::from_second(1_800_000_000).expect("a time");
+        let later = Timestamp::from_second(1_800_000_060).expect("a time");
+        assert_eq!(
+            describe_link(hub_refused("host_offline"), Some("studio"), None, at),
+            "studio isn't connected to your hub. Wake it, or open herder on it, then try again."
+        );
+        // The hub answered, so the link's time running out is not why.
+        assert_eq!(
+            describe_link(hub_refused("host_offline"), Some("studio"), Some(at), later),
+            not_connected("studio")
+        );
+        // A link that names no machine, and the words outside sign-in.
+        assert_eq!(
+            describe(hub_refused("host_offline")),
+            not_connected("This machine")
+        );
+        assert!(unreached(&not_connected("studio")));
+    }
+
+    #[test]
+    fn a_busy_hub_says_so() {
+        assert_eq!(describe(hub_refused("busy")), BUSY);
+        assert_eq!(
+            describe_link(hub_refused("busy"), Some("studio"), None, Timestamp::now()),
+            BUSY
+        );
+        assert!(unreached(BUSY));
+        // Any other refusal leaves the browser where it was: it can't tell why.
+        assert_eq!(describe(hub_refused("unknown_host")), UNREACHABLE);
+    }
+
+    #[test]
+    fn only_not_reaching_a_machine_is_said_calmly() {
+        let at = Timestamp::from_second(1_800_000_000).expect("a time");
+        let later = Timestamp::from_second(1_800_000_060).expect("a time");
+        assert!(unreached(UNREACHABLE));
+        assert!(unreached(&describe_link(
+            unreachable(),
+            None,
+            Some(at),
+            later
+        )));
+        assert!(!unreached(NOT_THE_MACHINE));
+        assert!(!unreached(CLAIM_REFUSED));
+        assert!(!unreached(
+            "The machine refused: the passkey's signature does not verify."
+        ));
+    }
+
     #[test]
     fn a_link_past_its_expiry_says_it_expired_and_where_to_get_another() {
         let at = Timestamp::from_second(1_800_000_000).expect("a time");
         let later = Timestamp::from_second(1_800_000_060).expect("a time");
-        let said = describe_link(unreachable(), Some(at), later);
+        let said = describe_link(unreachable(), None, Some(at), later);
         assert!(said.contains("this link's time ran out at "), "{said}");
         assert!(
             said.starts_with("Can't reach your hub or machine"),
@@ -205,8 +326,11 @@ mod tests {
         );
         assert!(said.contains("A device of yours › Copy link"), "{said}");
         // Before it expires, or with no expiry, it is the hub that isn't there.
-        assert_eq!(describe_link(unreachable(), Some(later), at), UNREACHABLE);
-        assert_eq!(describe_link(unreachable(), None, later), UNREACHABLE);
+        assert_eq!(
+            describe_link(unreachable(), None, Some(later), at),
+            UNREACHABLE
+        );
+        assert_eq!(describe_link(unreachable(), None, None, later), UNREACHABLE);
         // Anything but reaching nothing says what it is, expired link or not.
         let refused = Error::SignInRefused {
             refusal: SignInRefusal::UnknownPerson {
@@ -214,7 +338,7 @@ mod tests {
             },
             message: String::new(),
         };
-        assert!(describe_link(refused, Some(at), later).contains("Ask Ada to invite you"));
+        assert!(describe_link(refused, None, Some(at), later).contains("Ask Ada to invite you"));
     }
 
     #[test]
@@ -273,7 +397,10 @@ mod tests {
         // Nor is it called an expired link once the link's time ran out.
         let at = Timestamp::from_second(1_800_000_000).expect("a time");
         let later = Timestamp::from_second(1_800_000_060).expect("a time");
-        assert_eq!(describe_link(mismatch, Some(at), later), NOT_THE_MACHINE);
+        assert_eq!(
+            describe_link(mismatch, None, Some(at), later),
+            NOT_THE_MACHINE
+        );
     }
 
     #[test]

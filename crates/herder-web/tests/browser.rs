@@ -2853,9 +2853,10 @@ async fn a_hub_that_refuses_browsers_or_is_off_says_both_and_what_to_do() {
     let profile = format!("herder-web-refused-{}", js_sys::Date::now());
     let (root, handle) = mount(&profile, passkeys(daemon.passkey));
     // A listener that answers the upgrade with 403, as a hub before v0.32.0 does: the browser
-    // hears only that the WebSocket failed, so it names both causes.
+    // hears only that the WebSocket failed, so it names both causes, calmly.
     paste(&root, refusing, daemon.fingerprint).await;
-    let said = find_text(&root, "p.error[role=alert]", "v0.32.0").await;
+    let said = find_text(&root, "[data-help=unreached]", "v0.32.0").await;
+    assert_eq!(said.class_name(), "secondary-text");
     let said = said.text_content().unwrap();
     assert!(said.contains("Can't reach your hub or machine"), "{said}");
     assert!(!said.contains("WebSocket"), "{said}");
@@ -2863,7 +2864,7 @@ async fn a_hub_that_refuses_browsers_or_is_off_says_both_and_what_to_do() {
     paste(&root, "ws://127.0.0.1:9", daemon.fingerprint).await;
     find_text(
         &root,
-        "p.error[role=alert]",
+        "[data-help=unreached]",
         "Check that it's on and online",
     )
     .await;
