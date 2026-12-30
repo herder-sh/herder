@@ -24,7 +24,8 @@ use tracing::{debug, warn};
 
 use super::{Auth, DeviceRole, PAIRING_TTL, Pairing};
 use crate::hub::remote_access::RemoteAccessHub;
-use crate::hub::{Admin, Forgot};
+use crate::hub::route::LinkState;
+use crate::hub::{Admin, Forgot, Link};
 use crate::settings::PublicAddresses;
 
 /// File name of the socket in the data dir.
@@ -81,6 +82,8 @@ pub enum Request {
     TunnelRemove,
     /// Show the hub's managed tunnel (`herder hub tunnel status`).
     TunnelStatus,
+    /// The host's link to its hub (`herder doctor`).
+    HubLink,
 }
 
 /// The daemon's answer.
@@ -111,6 +114,13 @@ pub enum Response {
     Tunnel {
         /// `None` when there is none.
         tunnel: Option<RouteStatus>,
+    },
+    /// The host's link to its hub.
+    HubLink {
+        /// Whether the daemon connects to a hub: it links to one, with backup or secrets on.
+        connects: bool,
+        /// `None` before the daemon first tried to connect.
+        link: Option<LinkState>,
     },
     /// The request failed.
     Error {
@@ -165,6 +175,8 @@ pub struct Daemon {
     pub hub: Option<Admin>,
     /// How a hub is reached from outside.
     pub remote_access: Option<Arc<RemoteAccessHub>>,
+    /// The host's link to its hub; `None` on a hub.
+    pub link: Option<Arc<Link>>,
 }
 
 impl Daemon {
@@ -288,6 +300,10 @@ async fn handle(request: Request, auth: &Auth, daemon: &Daemon) -> Response {
             None => Response::Error {
                 message: "only a hub forgets hosts; run this on the hub".to_owned(),
             },
+        },
+        Request::HubLink => Response::HubLink {
+            connects: daemon.link.as_ref().is_some_and(|link| link.connects()),
+            link: daemon.link.as_ref().and_then(|link| link.link_state()),
         },
         request @ (Request::TunnelSetUp { .. } | Request::TunnelRemove | Request::TunnelStatus) => {
             match &daemon.remote_access {
@@ -590,6 +606,7 @@ mod tests {
             public: Arc::default(),
             hub: None,
             remote_access: None,
+            link: None,
         };
         let shutdown = CancellationToken::new();
         let server = tokio::spawn(serve(listener, auth, daemon, shutdown.clone()));
@@ -609,6 +626,13 @@ mod tests {
         assert_eq!(
             ask(Request::Users).await.unwrap(),
             Response::Users { users: Vec::new() }
+        );
+        assert_eq!(
+            ask(Request::HubLink).await.unwrap(),
+            Response::HubLink {
+                connects: false,
+                link: None
+            }
         );
         let host = Request::PairHost {
             host: "devbox".into(),
@@ -648,6 +672,7 @@ mod tests {
             public: Arc::default(),
             hub: None,
             remote_access: None,
+            link: None,
         };
         auth.legacy_user("alice", Role::Owner, "fp-a");
         let Response::Error { message } = handle(Request::Own, &auth, &daemon).await else {
@@ -673,6 +698,7 @@ mod tests {
             public: Arc::new(public),
             hub: None,
             remote_access: None,
+            link: None,
         };
         let Response::Own(info) = handle(Request::Own, &auth, &daemon).await else {
             panic!("a daemon with no owner opens the window");
@@ -695,6 +721,7 @@ mod tests {
             public: Arc::default(),
             hub: Some(hub_admin(tmp.path(), &auth)),
             remote_access: None,
+            link: None,
         };
         let pair_host = Request::PairHost {
             host: "devbox".into(),
@@ -753,6 +780,7 @@ mod tests {
             public: Arc::default(),
             hub: None,
             remote_access: None,
+            link: None,
         };
         let forget = || Request::ForgetHost {
             host: "devbox".into(),

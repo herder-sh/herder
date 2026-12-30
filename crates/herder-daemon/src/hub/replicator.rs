@@ -47,7 +47,7 @@ use super::host_skills::{self, FromHub};
 use super::host_stats;
 use super::hub_commands::{self, HubCommands};
 use super::pin;
-use super::route::HubRoute;
+use super::route::{HubRoute, Tried, Way};
 use super::store::SecretUse;
 use super::{BUILD, cloudflare_relay};
 use crate::auth::LoginOrigin;
@@ -141,6 +141,15 @@ pub struct Replicator {
     pub route: Arc<HubRoute>,
 }
 
+/// How far one attempt of the control connection got.
+#[derive(Default)]
+struct Tries {
+    /// Whether it connected.
+    connected: bool,
+    /// Until it connected, each way to the hub that failed, and why.
+    tried: Vec<Tried>,
+}
+
 impl Replicator {
     /// The device key in `data_dir`, created the first time.
     pub fn device_key(data_dir: &Path) -> Result<DeviceKey> {
@@ -200,26 +209,20 @@ impl Replicator {
     ) {
         let mut attempt = 0;
         loop {
-            let mut connected = false;
+            let mut tries = Tries::default();
             let result = self
-                .connection(
-                    connector,
-                    &mut connected,
-                    grants,
-                    ready,
-                    child_messages,
-                    stats,
-                )
+                .connection(connector, &mut tries, grants, ready, child_messages, stats)
                 .await;
-            if connected {
+            if tries.connected {
                 attempt = 0;
             }
             let wait = backoff(attempt);
             let err = result
                 .err()
                 .unwrap_or_else(|| anyhow!("the hub closed the connection"));
-            // Sessions missing their hub accounts say why.
+            // Sessions missing their hub accounts say why, and so does `herder doctor`.
             self.secrets.hub_failed(format!("{err:#}"));
+            self.route.link_failed(format!("{err:#}"), tries.tried);
             if attempt == 0 {
                 warn!(hub = %self.hub.address, "hub control paused, retrying in {wait:?}: {err:#}");
             } else {
@@ -235,26 +238,34 @@ impl Replicator {
     pub(super) async fn check(&self) -> Result<()> {
         let config = client_config(&self.hub.fingerprint, &self.device)?;
         let connector = TlsConnector::from(Arc::new(config));
-        let (mut ws, _) = tokio::time::timeout(CONNECT_TIMEOUT, self.connect(&connector, false))
+        let mut tried = Vec::new();
+        let connect = self.connect(&connector, false, &mut tried);
+        let (mut ws, ..) = tokio::time::timeout(CONNECT_TIMEOUT, connect)
             .await
             .map_err(|_| anyhow!("no answer in {CONNECT_TIMEOUT:?}"))??;
         let _ = ws.close(None).await;
         Ok(())
     }
 
-    /// Control is ready as soon as the authenticated hello completes.
+    /// Control is ready as soon as the authenticated hello completes; `tries` says how far
+    /// it got.
     async fn connection(
         &self,
         connector: &TlsConnector,
-        connected: &mut bool,
+        tries: &mut Tries,
         grants: &tokio::sync::watch::Sender<Option<RelayGrant>>,
         ready: &Notify,
         child_messages: &UnboundedSender<HubMessage>,
         stats: &watch::Receiver<Option<HostStats>>,
     ) -> Result<()> {
-        let (mut ws, hello) =
-            tokio::time::timeout(CONNECT_TIMEOUT, self.connect(connector, false)).await??;
-        *connected = true;
+        let (mut ws, hello, way) = tokio::time::timeout(
+            CONNECT_TIMEOUT,
+            self.connect(connector, false, &mut tries.tried),
+        )
+        .await??;
+        tries.connected = true;
+        tries.tried.clear();
+        self.route.link_connected(way);
         ready.notify_one();
         grants.send_replace(hello.relay_grant);
         info!(hub = %self.hub.address, wireguard = %self.route.used(), "hub control connected");
@@ -617,8 +628,17 @@ impl Replicator {
     }
 
     /// Backups reuse the paired identity but never install or clear control state.
-    async fn connect(&self, connector: &TlsConnector, backup_only: bool) -> Result<(Ws, HubHello)> {
-        let mut ws = client::dial(&self.hub, connector, &self.route).await?;
+    /// Connects and exchanges hellos; also the way it went. Adds to `tried` each way that
+    /// failed, and why.
+    async fn connect(
+        &self,
+        connector: &TlsConnector,
+        backup_only: bool,
+        tried: &mut Vec<Tried>,
+    ) -> Result<(Ws, HubHello, Way)> {
+        let (mut ws, way) = client::dial(&self.hub, connector, &self.route, tried).await?;
+        // The hub was reached: what fails from here is the hub's, not a way's.
+        tried.clear();
         let (fingerprint, addresses) = self.relayed.get().map_or((None, Vec::new()), |relayed| {
             let (fingerprint, addresses) = relayed.card();
             (Some(fingerprint), addresses)
@@ -659,7 +679,7 @@ impl Replicator {
                     if hello.replication_version == REPLICATION_VERSION =>
                 {
                     if backup_only {
-                        return Ok((ws, hello));
+                        return Ok((ws, hello, way));
                     }
                     let through = hello.cliproxyapi_relay.then(|| {
                         pin::Through::new(
@@ -676,7 +696,7 @@ impl Replicator {
                     {
                         warn!("cannot keep the hub's WireGuard enrollment: {err:#}");
                     }
-                    Ok((ws, hello))
+                    Ok((ws, hello, way))
                 }
                 HubMessage::Hello(hello) => Err(anyhow!(
                     "the hub speaks replication {}, this host {REPLICATION_VERSION}",
@@ -706,8 +726,11 @@ impl Replicator {
     }
 
     async fn backup(&self, connector: &TlsConnector, refused: &mut bool) -> Result<()> {
-        let (mut ws, hello) =
-            tokio::time::timeout(CONNECT_TIMEOUT, self.connect(connector, true)).await??;
+        let (mut ws, hello, _) = tokio::time::timeout(
+            CONNECT_TIMEOUT,
+            self.connect(connector, true, &mut Vec::new()),
+        )
+        .await??;
         let mut backup = Backup::new(hello);
         let mut released = self.release_recovered(refused).await;
         let mut retry = tokio::time::interval_at(Instant::now() + RELEASE_RETRY, RELEASE_RETRY);

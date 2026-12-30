@@ -32,7 +32,7 @@ use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_tungstenite::tungstenite::{self, Message};
 
 use super::BUILD;
-use super::route::HubRoute;
+use super::route::{HubRoute, Tried, Way};
 use crate::config::HubConfig;
 use crate::ws::tunnel::{self, Frames, Io};
 
@@ -131,29 +131,35 @@ const READ_TIMEOUT: Duration = Duration::from_secs(120);
 /// system has no route to may not fail for over a minute.
 const DIRECT_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Opens a WebSocket to the hub over TLS, pinned through `connector`.
+/// Opens a WebSocket to the hub over TLS, pinned through `connector`; also the way it went.
+/// Adds to `tried` each way that failed on the way, and why.
 pub(super) async fn dial(
     hub: &HubConfig,
     connector: &TlsConnector,
     route: &HubRoute,
-) -> Result<Ws> {
-    Ok(dial_with(hub, connector, route, "/", None).await?.0)
+    tried: &mut Vec<Tried>,
+) -> Result<(Ws, Way)> {
+    let (ws, _, way) = dial_with(hub, connector, route, "/", None, tried).await?;
+    Ok((ws, way))
 }
 
 /// [`dial`] to `path`, with the WebSocket configured as `config` says; also the address of
 /// the socket's peer: the hub, the edge of the tunnel to it, or the hub inside its own
 /// WireGuard or one imported on this machine. The hub's address goes first, and the WireGuard
 /// when it fails, unless it failed a short while ago ([`HubRoute::prefers_tunnel`]). A refused
-/// upgrade fails with the hub's reason.
+/// upgrade fails with the hub's reason. Also the way it went; adds to `tried` each way that
+/// failed, and why.
 async fn dial_with(
     hub: &HubConfig,
     connector: &TlsConnector,
     route: &HubRoute,
     path: &str,
     config: Option<WebSocketConfig>,
-) -> Result<(Ws, SocketAddr)> {
+    tried: &mut Vec<Tried>,
+) -> Result<(Ws, SocketAddr, Way)> {
     if route.prefers_tunnel()
-        && let Ok(Some(dialled)) = through_wireguard(hub, connector, route, path, config).await
+        && let Ok(Some(dialled)) =
+            through_wireguard(hub, connector, route, path, config, &mut Vec::new()).await
     {
         return Ok(dialled);
     }
@@ -162,15 +168,19 @@ async fn dial_with(
         upgrade(stream, peer, connector, path, config).await
     };
     let failed = match tokio::time::timeout(DIRECT_TIMEOUT, direct).await {
-        Ok(Ok(dialled)) => {
+        Ok(Ok((ws, peer))) => {
             route.reached_directly();
-            return Ok(dialled);
+            return Ok((ws, peer, Way::Address));
         }
         Ok(Err(err)) => err,
         Err(_) => anyhow!("no answer in {DIRECT_TIMEOUT:?}"),
     };
     route.direct_failed();
-    match through_wireguard(hub, connector, route, path, config).await {
+    tried.push(Tried {
+        way: Way::Address,
+        error: format!("{failed:#}"),
+    });
+    match through_wireguard(hub, connector, route, path, config, tried).await {
         Ok(Some(dialled)) => Ok(dialled),
         Ok(None) => Err(failed),
         Err(err) => Err(failed.context(format!("{err:#}; at {}", hub.address))),
@@ -240,14 +250,27 @@ async fn through_wireguard(
     route: &HubRoute,
     path: &str,
     config: Option<WebSocketConfig>,
-) -> Result<Option<(Ws, SocketAddr)>> {
-    let Some((stream, peer)) = route.connect(&hub.fingerprint, &hub.address).await? else {
+    tried: &mut Vec<Tried>,
+) -> Result<Option<(Ws, SocketAddr, Way)>> {
+    let Some((stream, peer, way)) = route
+        .connect_trying(&hub.fingerprint, &hub.address, tried)
+        .await?
+    else {
         return Ok(None);
     };
-    let dialled = upgrade(Box::new(stream), peer, connector, path, config)
+    match upgrade(Box::new(stream), peer, connector, path, config)
         .await
-        .context("through WireGuard")?;
-    Ok(Some(dialled))
+        .context("through WireGuard")
+    {
+        Ok((ws, peer)) => Ok(Some((ws, peer, way))),
+        Err(err) => {
+            tried.push(Tried {
+                way,
+                error: format!("{err:#}"),
+            });
+            Err(err)
+        }
+    }
 }
 
 /// The WebSocket to `path` over `stream`, inside TLS pinned through `connector`.
@@ -402,8 +425,15 @@ async fn open_relay(
     relay: &RelayRoute,
 ) -> Result<(Box<dyn Io>, SocketAddr)> {
     // Each frame goes out as written: what runs inside decides what to batch.
-    let (ws, peer) =
-        dial_with(hub, connector, route, &relay.path(), Some(tunnel::config())).await?;
+    let (ws, peer, _) = dial_with(
+        hub,
+        connector,
+        route,
+        &relay.path(),
+        Some(tunnel::config()),
+        &mut Vec::new(),
+    )
+    .await?;
     Ok((Box::new(Frames::new(ws)), peer))
 }
 
@@ -462,7 +492,7 @@ async fn read_sessions(
 
 /// A connection to the hub through `connector`, its hello sent.
 async fn said_hello(hub: &HubConfig, connector: &TlsConnector, route: &HubRoute) -> Result<Ws> {
-    let mut ws = dial(hub, connector, route).await?;
+    let (mut ws, _) = dial(hub, connector, route, &mut Vec::new()).await?;
     let hello = ClientMessage::Hello(ClientHello {
         protocol_version: PROTOCOL_VERSION,
         client: BUILD.to_owned(),
