@@ -4207,25 +4207,25 @@ fn an_artifact_is_a_card_whose_viewer_steps_through_them_and_zooms() {
     let texts = view.transcript_texts();
     // One quiet line under each: its title, type and size.
     for wanted in [
-        "Inspector stats after the change · PNG · 96 KB",
-        "Test run · LOG · 170 B",
+        "Inspector stats after the change · PNG · 96 KB · Public link",
+        "Test run · LOG · 170 B · No public link",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
-    // Open in browser is each line's button; the rest are in its menu, and the private log
-    // has no link to copy.
+    // Open is each line's button; the rest are in its menu, and the private log has no link
+    // to copy.
     assert!(!has(&texts, "Download"), "Download in {texts:?}");
     assert_eq!(
-        view.transcript_button("Open in browser")
-            .action_name()
+        view.transcript_button("Open in the viewer")
+            .label()
             .as_deref(),
-        Some("artifact.browse")
+        Some("Open")
     );
     assert_eq!(
         view.transcript_menus(),
         [
-            vec!["Open", "Download", "Copy link"],
-            vec!["Open", "Download"]
+            vec!["Open in browser", "Download", "Copy link"],
+            vec!["Open in browser", "Download"]
         ]
     );
     // Each is fetched once, the log's first lines shown on its card.
@@ -4284,11 +4284,11 @@ fn an_artifact_published_again_shows_at_its_newest_and_earlier_ones_as_lines() {
     let texts = view.transcript_texts();
     let screens = "Sign-up screens: desktop, phone and form";
     for wanted in [
-        format!("{screens} · version 1 of 3, updated below"),
-        format!("{screens} · version 2 of 3, updated below"),
-        format!("{screens} · PNG · 83 KB"),
-        "Version 3 of 3".to_owned(),
-        "p95 latency · PNG · 83 KB".to_owned(),
+        format!("{screens} · Version 1, updated below"),
+        format!("{screens} · Version 2, updated below"),
+        format!("{screens} · PNG · 83 KB · Public link"),
+        "· Version 3 of 3".to_owned(),
+        "p95 latency · PNG · 83 KB · Public link".to_owned(),
     ] {
         assert!(has(&texts, &wanted), "{wanted} in {texts:?}");
     }
@@ -4302,10 +4302,27 @@ fn an_artifact_published_again_shows_at_its_newest_and_earlier_ones_as_lines() {
         ]),
         "{menus:?}"
     );
+    // Picking version 1 in the line shows it in place of version 3.
+    let mut menus: Vec<gtk::MenuButton> = Vec::new();
+    crate::window::find_all_for_test(view.transcript_box().upcast_ref(), &mut menus);
+    let versions = menus
+        .iter()
+        .find(|m| m.label().is_some_and(|l| l.starts_with("· Version")))
+        .expect("the versions menu");
+    versions
+        .activate_action(
+            "artifact.version",
+            Some(&crate::screenshots::SCREENS_V1.to_variant()),
+        )
+        .expect("the version action");
+    until("version 1 in place", || {
+        has(&view.transcript_texts(), "· Version 1 of 3")
+    });
     view.open_artifact(AttachmentId::new(crate::screenshots::SCREENS_V1));
     until("the viewer", || view.viewer().is_some());
     let viewer = view.viewer().expect("the viewer");
     assert_eq!(viewer.versions_label().as_deref(), Some("Version 1 of 3"));
+    assert_eq!(viewer.title().1, "PNG · 83 KB · Version 1 of 3");
     // It steps through the artifacts once each: the screens, the tall and the small picture.
     assert_eq!(viewer.buttons(), (false, true, true));
     viewer.step(1);

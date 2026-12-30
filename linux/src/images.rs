@@ -263,22 +263,31 @@ impl Thumb {
     }
 }
 
-/// How tall an inline picture grows at most; a taller one shows narrower.
-pub const INLINE_MAX_HEIGHT: i32 = 560;
+/// How tall an inline picture grows at most.
+pub const INLINE_MAX_HEIGHT: f64 = 480.0;
+/// How narrow a very tall picture gets at least, cropped from its top instead.
+pub const INLINE_MIN_WIDTH: f64 = 192.0;
 
-/// The size an inline `width` × `height` picture shows at, given `room` across: as wide as the
-/// room, never enlarged, never taller than [`INLINE_MAX_HEIGHT`], at its own aspect.
+/// The size an inline `width` × `height` picture shows at, given `room` across: its own size,
+/// never wider than the room nor taller than [`INLINE_MAX_HEIGHT`]. A picture taller than
+/// 2.5:1 keeps at least [`INLINE_MIN_WIDTH`] (never more than its own) and is cropped from
+/// the top: it is drawn as wide as this, at its own aspect, and cut at this height.
 pub fn inline_size(width: i32, height: i32, room: i32) -> (i32, i32) {
     if width <= 0 || height <= 0 {
         return (0, 0);
     }
     let (w, h) = (f64::from(width), f64::from(height));
-    let scale = (f64::from(room.max(1)) / w)
-        .min(f64::from(INLINE_MAX_HEIGHT) / h)
-        .min(1.0);
+    let (shown_w, shown_h) = if h / w > 2.5 {
+        let shown = (w * INLINE_MAX_HEIGHT / h).max(INLINE_MIN_WIDTH).min(w);
+        (shown, (shown * h / w).min(INLINE_MAX_HEIGHT))
+    } else {
+        let scale = (INLINE_MAX_HEIGHT / h).min(1.0);
+        (w * scale, h * scale)
+    };
+    let fit = (f64::from(room.max(1)) / shown_w).min(1.0);
     (
-        ((w * scale).round() as i32).max(1),
-        ((h * scale).round() as i32).max(1),
+        ((shown_w * fit).round() as i32).max(1),
+        ((shown_h * fit).round() as i32).max(1),
     )
 }
 
@@ -337,8 +346,14 @@ mod inline_imp {
             let (w, h) = (w.min(widget.width()) as f32, h.min(widget.height()) as f32);
             let bounds = graphene::Rect::new(0.0, 0.0, w, h);
             let clip = gsk::RoundedRect::from_rect(bounds, RADIUS);
+            // A very tall picture is drawn at its own aspect and cut from its top.
+            let drawn = w * texture.height() as f32 / texture.width().max(1) as f32;
             snapshot.push_rounded_clip(&clip);
-            snapshot.append_scaled_texture(&texture, gsk::ScalingFilter::Trilinear, &bounds);
+            snapshot.append_scaled_texture(
+                &texture,
+                gsk::ScalingFilter::Trilinear,
+                &graphene::Rect::new(0.0, 0.0, w, drawn.max(h)),
+            );
             snapshot.pop();
             let mut line = widget.color();
             line.set_alpha(0.12);

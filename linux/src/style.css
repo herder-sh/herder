@@ -1232,7 +1232,22 @@ button.pill-small {
 }
 
 .artifact-caption {
-  min-height: 28px;
+  min-height: 24px;
+}
+
+.artifact-caption label.caption {
+  font-size: 0.85em;
+}
+
+.artifact-video {
+  border-radius: 8px;
+  border: 1px solid alpha(currentColor, 0.12);
+}
+
+.artifact-caption button.artifact-open {
+  min-height: 24px;
+  padding: 0 8px;
+  font-weight: normal;
 }
 
 .artifact-caption button.artifact-action,
@@ -1250,7 +1265,7 @@ button.artifact-line {
 }
 
 button.artifact-line {
-  padding: 0;
+  padding: 0 2px;
 }
 
 .artifact-source {
