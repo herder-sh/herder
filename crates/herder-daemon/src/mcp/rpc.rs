@@ -30,10 +30,10 @@ const DEFAULT_VERSION: &str = "2025-06-18";
 /// The `initialize` result's `instructions`, which clients such as Claude Code show the model
 /// up front, so it delegates through `spawn` before trying a built-in subagent that the Claude
 /// adapter's PreToolUse hook would deny, proves its work with `publish` unasked, keeps one
-/// artifact per subject, and knows
-/// `publish` delivers the file itself into a chat that drives the session, and reads how to
-/// style a page before writing it, since a client may load `publish`'s description only later. A chat bot's session
-/// is told what the bot knows after them, a personal agent its rules ([`super::ToolHandler::brief`]).
+/// artifact per subject, knows `publish` delivers the file itself into a chat that drives the
+/// session, and reads how to style a page before writing it, since a client may load
+/// `publish`'s description only later. A chat bot's session is told what the bot knows after
+/// them, a personal agent its rules ([`super::ToolHandler::brief`]).
 const INSTRUCTIONS: &str = "herder runs this session. To delegate work that edits files, \
 builds, or opens pull requests, call `spawn`: one child per independent piece of work, each \
 with a complete prompt, then collect results with `wait_for`. Use `send_session` for \

@@ -290,15 +290,15 @@ impl SessionManager {
 }
 
 /// The artifact id `artifact` names: the id itself, or the id in its public link,
-/// `https://…/a/<id>` or a version's `https://…/a/<id>/v/<version>`, which an agent keeps in
-/// its replies longer than the id.
+/// `https://…/a/<id>` or a version's `https://…/a/<id>/v/<version>`, with or without its
+/// scheme, which an agent keeps in its replies longer than the id.
 fn artifact_id(artifact: &str) -> &str {
     let artifact = artifact.trim();
-    match artifact.rsplit_once("/a/") {
-        Some((_, rest)) if artifact.contains("://") => {
-            rest.split(['/', '?', '#']).next().unwrap_or(rest)
-        }
-        _ => artifact,
+    // `split` yields at least one piece, so `unwrap_or` never falls back.
+    let path = artifact.split(['?', '#']).next().unwrap_or(artifact);
+    match path.rsplit_once("/a/") {
+        Some((_, rest)) => rest.split('/').next().unwrap_or(rest),
+        None => artifact,
     }
 }
 
@@ -385,6 +385,12 @@ mod tests {
             "01JABC"
         );
         assert_eq!(artifact_id("https://krowk.com/a/01JABC#top"), "01JABC");
+        assert_eq!(
+            artifact_id("https://krowk.com/a/01JABC?from=/a/X"),
+            "01JABC"
+        );
+        assert_eq!(artifact_id("krowk.com/a/01JABC"), "01JABC");
+        assert_eq!(artifact_id("krowk.com/a/01JABC/v/01JV2"), "01JABC");
     }
 
     #[test]
