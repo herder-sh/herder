@@ -15,8 +15,8 @@ import Testing
 @MainActor struct WorkloadScreenshotTests {
     @Test func drawsTheMachinesList() async throws {
         let fleet = try await sampleFleet()
-        try await shoot(MachinesView(fleet: fleet, sheet: .constant(nil)).padding(24), named: "workload-machines",
-                        height: 400, iphoneHeight: 440)
+        try await shoot(MachinesView(fleet: fleet, sheet: .constant(nil)), named: "workload-machines",
+                        height: 400, iphoneHeight: 440, margin: true)
     }
 
     @Test func drawsAnOverloadedMachinesPage() async throws {
@@ -131,12 +131,15 @@ import Testing
     }
 
     /// Draws `view` at a Mac's width and, in the touch layout, at an iPhone's, each dark and light.
-    private func shoot(_ view: some View, named name: String, height: CGFloat, iphoneHeight: CGFloat) async throws {
+    /// With `margin`, inside a page's margins: 24 on the Mac, 16 on the iPhone.
+    private func shoot(_ view: some View, named name: String, height: CGFloat, iphoneHeight: CGFloat,
+                       margin: Bool = false) async throws {
         for scheme in [ColorScheme.dark, .light] {
             let suffix = scheme == .dark ? "" : "-light"
-            try await shoot(view, scheme: scheme, touch: false, size: CGSize(width: 1040, height: height),
-                            named: "\(name)-mac\(suffix).png")
-            try await shoot(view, scheme: scheme, touch: true, size: CGSize(width: 393, height: iphoneHeight),
+            try await shoot(view.padding(margin ? 24 : 0), scheme: scheme, touch: false,
+                            size: CGSize(width: 1040, height: height), named: "\(name)-mac\(suffix).png")
+            try await shoot(view.padding(.horizontal, margin ? 16 : 0).padding(.vertical, margin ? 24 : 0),
+                            scheme: scheme, touch: true, size: CGSize(width: 393, height: iphoneHeight),
                             named: "\(name)-iphone\(suffix).png")
         }
     }

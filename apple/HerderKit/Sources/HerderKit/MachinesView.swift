@@ -599,7 +599,7 @@ private struct HubLine: View {
 }
 
 /// A machine's row: its name, then how this device reaches it with "This Mac" and "Member"
-/// where they apply, after why it is overloaded in the warning colour. At the trailing edge,
+/// where they apply, after why it is overloaded in the warning colour (the first reason). At the trailing edge,
 /// while its hub hears from it, its CPU and memory over the last ten minutes as two small lines
 /// with the share now under each, then the agents working there. An offline machine says when
 /// it was last seen, and nothing more. It opens the machine's page.
@@ -616,7 +616,7 @@ private struct MachineLine: View {
                 MachineFigures(stats: row.workload?.current, history: history, agents: row.agents)
             }
         }
-        .subtitleWarning(row.workload?.current.flatMap { MachineWorkload.warnings($0.warnings) })
+        .subtitleWarning(row.workload?.current.flatMap { MachineWorkload.reason($0.warnings) })
         .figures()
         .accessibilityIdentifier("machines.\(row.hostId)")
     }
@@ -640,13 +640,21 @@ struct MachineFigures: View {
     @Environment(\.touchLayout) private var touch
 
     var body: some View {
-        HStack(alignment: .lastTextBaseline, spacing: Space.p12) {
+        HStack(alignment: .lastTextBaseline, spacing: touch ? Space.p8 : Space.p12) {
             if let stats {
                 metric("CPU", stats.cpuPercent, history.cpu, warns: stats.warnings.contains(.load))
                 if stats.memoryTotalBytes > 0 {
                     metric("Mem", MachineWorkload.memoryPercent(stats), history.memory,
                            warns: stats.warnings.contains(.swap))
                 }
+            }
+            if stats == nil && agents > 0 {
+                // Where a figure's line would be, so the count sits as low as in rows with them.
+                Text("Mem 99%").font(Theme.figure.monospacedDigit()).hidden()
+                    .padding(.top, Self.graphHeight + Space.p4)
+                    .fixedSize()
+                    .frame(width: 0, alignment: .leading)
+                    .accessibilityHidden(true)
             }
             if stats != nil || agents > 0 {
                 VStack(alignment: .trailing, spacing: 0) {
@@ -663,29 +671,33 @@ struct MachineFigures: View {
     }
 
     /// A share's line over the last ten minutes, with "CPU 34%" under it, in the warning colour
-    /// while the host warns of it. Only the figure until two samples have come in.
+    /// while the host warns of it. Only the figure until two samples have come in. Every
+    /// column is as wide as a two-digit figure, "Mem 99%", at the type size in use, and its
+    /// line spans it, so the rows' columns line up; a full 100% takes a digit of the gap.
     private func metric(_ name: String, _ value: Double, _ points: [(at: Date, value: Double)],
                         warns: Bool) -> some View {
         let tint = warns ? Theme.attention : Theme.secondary
-        return VStack(alignment: .leading, spacing: Space.p4) {
-            Group {
-                if points.count >= 2 {
-                    Sparkline(points: points, tint: tint)
-                } else {
-                    Color.clear
+        let figure = Theme.figure.monospacedDigit()
+        // A two-digit figure sizes the column and gives the row its baseline.
+        return Text("Mem 99%").font(figure).hidden()
+            .padding(.top, Self.graphHeight + Space.p4)
+            .overlay(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: Space.p4) {
+                    if points.count >= 2 {
+                        Sparkline(points: points, tint: tint).frame(height: Self.graphHeight)
+                    } else {
+                        Color.clear.frame(height: Self.graphHeight)
+                    }
+                    Text("\(name) \(MachineWorkload.percent(value))").font(figure).foregroundStyle(tint)
+                        .lineLimit(1)
+                        .fixedSize()
                 }
             }
-            .frame(width: graphWidth, height: 20)
-            Text("\(name) \(MachineWorkload.percent(value))").font(Theme.figure.monospacedDigit()).foregroundStyle(tint)
-                .lineLimit(1)
-                .fixedSize()
-        }
-        .frame(width: graphWidth, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name == "Mem" ? "Memory" : name) \(MachineWorkload.percent(value))")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(name == "Mem" ? "Memory" : name) \(MachineWorkload.percent(value))")
     }
 
-    private var graphWidth: CGFloat { touch ? 36 : 44 }
+    static let graphHeight: CGFloat = 20
     /// Wide enough for "agents" under a count.
     static let agentsWidth: CGFloat = 36
 }

@@ -397,7 +397,7 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
                     .accessibilityHidden(true)
             }
             subtitleWords.font(Theme.meta)
-                .lineLimit(touch ? 2 : 1)
+                .lineLimit(touch && !hasFigures ? 2 : 1)
                 .fixedSize(horizontal: false, vertical: touch)
         }
     }
@@ -406,8 +406,12 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
     private var subtitleWords: Text {
         let rest = Text(subtitle).foregroundStyle(Theme.secondary)
         guard let warning else { return rest }
-        let lead = Text(warning).foregroundStyle(Theme.attention)
-        return subtitle.isEmpty ? lead : Text("\(lead)\(Text(" · ").foregroundStyle(Theme.secondary))\(rest)")
+        // Each warning's words stay on one line ("Low memory", never "Low" and "memory"), and
+        // a line breaks after a "·", never before one.
+        let lead = Text(warning.replacingOccurrences(of: " ", with: "\u{00A0}")
+            .replacingOccurrences(of: "\u{00A0}·\u{00A0}", with: "\u{00A0}· "))
+            .foregroundStyle(Theme.attention)
+        return subtitle.isEmpty ? lead : Text("\(lead)\(Text("\u{00A0}· ").foregroundStyle(Theme.secondary))\(rest)")
     }
 
     /// The row with `words` before its subtitle in the warning colour, as plain text, then " · ":

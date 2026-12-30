@@ -10,7 +10,7 @@ import SwiftUI
 struct Sparkline: View {
     /// Each point's time and share (0 to 100), oldest first.
     let points: [(at: Date, value: Double)]
-    var span: TimeInterval = WorkloadHistory.span
+    var span: TimeInterval = WorkloadHistory.width
     var gap: TimeInterval = WorkloadHistory.gap
     var tint: Color = Theme.secondary
 

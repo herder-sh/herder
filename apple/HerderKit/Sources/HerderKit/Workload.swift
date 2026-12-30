@@ -47,6 +47,12 @@ struct MachineWorkload: Hashable {
         }
     }
 
+    /// Why the host is overloaded as a row says it, in a line: its first reason, as the host
+    /// orders them; the page says every one. `nil` with none.
+    static func reason(_ warnings: [HostWarning]) -> String? {
+        warnings.first.map(warning)
+    }
+
     /// "High load · Disk almost full"; `nil` with none.
     static func warnings(_ warnings: [HostWarning]) -> String? {
         var said: [String] = []
@@ -69,6 +75,11 @@ struct MachineWorkload: Hashable {
     /// The share of memory in use, 0 to 100.
     static func memoryPercent(_ stats: HostStats) -> Double {
         stats.memoryTotalBytes == 0 ? 0 : 100 * Double(stats.memoryUsedBytes) / Double(stats.memoryTotalBytes)
+    }
+
+    /// "38% · 12.1 / 32 GB": the share in use, then used and total.
+    static func memoryShare(_ stats: HostStats) -> String {
+        "\(percent(memoryPercent(stats))) · \(memory(stats))"
     }
 
     /// "12.1 / 32 GB": used to a tenth, the total as round as it is.
@@ -141,8 +152,11 @@ struct WorkloadHistory: Equatable {
         let memory: Double
     }
 
-    /// How far back the lines go: ten minutes.
+    /// How far back the samples kept go: ten minutes.
     static let span: TimeInterval = 600
+    /// How far apart the oldest and newest of a full history are, which a line spans edge to
+    /// edge: 39 intervals of 15 seconds.
+    static let width: TimeInterval = 585
     /// Ten minutes of samples, one every 15 seconds.
     static let capacity = 40
     /// A wait between samples longer than this, three missed, breaks the line.
@@ -212,20 +226,17 @@ struct WorkloadSection: View {
             SectionHeader(workload.online ? "Workload" : "Last known workload")
             if let stats = workload.stats, let warnings = MachineWorkload.warnings(stats.warnings) {
                 Text(warnings).font(Theme.body).foregroundStyle(Theme.attention)
-                    .padding(.horizontal, Space.p4)
                     .accessibilityIdentifier("workload-warnings")
             }
             if workload.online, let stats = workload.stats {
                 Text("Last 10 minutes").font(Theme.meta).foregroundStyle(Theme.secondary)
-                    .padding(.horizontal, Space.p4)
                     .padding(.top, Space.p4)
                 SettingsGroup {
                     trend("CPU", MachineWorkload.percent(stats.cpuPercent), history.cpu,
                           warns: stats.warnings.contains(.load))
                     if stats.memoryTotalBytes > 0 {
                         RowDivider()
-                        trend("Memory", "\(MachineWorkload.percent(MachineWorkload.memoryPercent(stats))) · \(MachineWorkload.memory(stats))",
-                              history.memory, warns: stats.warnings.contains(.swap))
+                        trend("Memory", MachineWorkload.memoryShare(stats), history.memory, warns: stats.warnings.contains(.swap))
                     }
                 }
             }
@@ -239,23 +250,20 @@ struct WorkloadSection: View {
                         row("CPU", MachineWorkload.percent(stats.cpuPercent))
                         if stats.memoryTotalBytes > 0 {
                             RowDivider()
-                            row("Memory", MachineWorkload.memory(stats))
+                            row("Memory", MachineWorkload.memoryShare(stats))
                         }
                         RowDivider()
                     }
-                    row("Load average", MachineWorkload.load(stats), hint: MachineWorkload.cores(stats.cpuCores))
+                    row("Load average", MachineWorkload.load(stats), hint: MachineWorkload.cores(stats.cpuCores),
+                        warns: stats.warnings.contains(.load))
                     RowDivider()
                     row("Swap", MachineWorkload.swap(stats))
                     RowDivider()
-                    row("Disk free", MachineWorkload.disk(stats), hint: "Where its worktrees are")
+                    row("Disk", MachineWorkload.disk(stats), hint: "Where its worktrees are",
+                        warns: stats.warnings.contains(.disk))
                     RowDivider()
                     row("Uptime", MachineWorkload.uptime(stats.uptimeSecs))
                 }
-            }
-            if !workload.online, let sampled = workload.sampledAt {
-                Text("Figures from \(RelativeTime.text(sampled)), the last its hub heard from it.")
-                    .font(Theme.meta).foregroundStyle(Theme.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -284,11 +292,12 @@ struct WorkloadSection: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// A figure as a plain row: its name, and the value at the trailing edge.
-    private func row(_ label: String, _ value: String, hint: String = "") -> some View {
+    /// A figure as a plain row: its name, and the value at the trailing edge, in the warning
+    /// colour while the host warns of it.
+    private func row(_ label: String, _ value: String, hint: String = "", warns: Bool = false) -> some View {
         SettingRow(label: label, hint: hint) {
             // A figure reads whole: the label beside it gives way first.
-            Text(value).font(Theme.body.monospacedDigit()).foregroundStyle(Theme.secondary)
+            Text(value).font(Theme.body.monospacedDigit()).foregroundStyle(warns ? Theme.attention : Theme.secondary)
                 .lineLimit(1)
                 .fixedSize()
                 .textSelection(.enabled)

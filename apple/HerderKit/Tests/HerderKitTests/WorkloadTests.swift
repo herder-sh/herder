@@ -25,6 +25,12 @@ struct WorkloadTextTests {
             == "High load · Low memory · Disk almost full · Overloaded")
         // Two warnings a newer host has, which this app reads as unknown, say it once.
         #expect(MachineWorkload.warnings([.unknown, .disk, .unknown]) == "Overloaded · Disk almost full")
+        // A row says the one reason, or that there are several.
+        #expect(MachineWorkload.reason([]) == nil)
+        #expect(MachineWorkload.reason([.disk, .disk]) == "Disk almost full")
+        #expect(MachineWorkload.reason([.load, .swap]) == "High load")
+        #expect(MachineWorkload.reason([.unknown]) == "Overloaded")
+        #expect(MachineWorkload.memoryShare(workloadStats()) == "38% · 12.1 / 32 GB")
     }
 
     @Test func figuresAreWrittenPlainly() {
@@ -145,13 +151,17 @@ struct WorkloadHistoryTests {
 
     @Test func aSampleIsKeptOnceAndOnlyWhenNewer() {
         var history = WorkloadHistory()
-        #expect(history.append(sample(0, cpu: 10)))
+        let first = history.append(sample(0, cpu: 10))
+        #expect(first)
         #expect(!history.drawable)
         // The hub resends the hosts with the same sample: it is kept once.
-        #expect(!history.append(sample(0, cpu: 10)))
-        #expect(history.append(sample(15, cpu: 20)))
+        let again = history.append(sample(0, cpu: 10))
+        #expect(!again)
+        let next = history.append(sample(15, cpu: 20))
+        #expect(next)
         // A listing from another hub with an older sample adds nothing.
-        #expect(!history.append(sample(5, cpu: 99)))
+        let older = history.append(sample(5, cpu: 99))
+        #expect(!older)
         #expect(history.samples.map(\.cpu) == [10, 20])
         #expect(history.drawable)
         #expect(history.samples.map(\.at) == [start, start.addingTimeInterval(15)])
