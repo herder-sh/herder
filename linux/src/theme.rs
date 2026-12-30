@@ -139,6 +139,20 @@ const ICONS: &[(&str, &str)] = &[
 /// The splash wordmark's bands, top to bottom, as the site's gradient stops fall.
 pub const WORDMARK: [u32; 5] = [0xBB9AF7, 0x7AA2F7, 0x7DCFFF, 0x9ECE6A, 0xE0AF68];
 
+/// The warning colour of the light or dark style, for Pango markup, which takes no CSS
+/// colours: what overloads a machine, before the rest of its row's line.
+pub fn warning(dark: bool) -> &'static str {
+    TOKENS
+        .iter()
+        .find(|(name, _, _)| *name == "warning")
+        .map_or(
+            "#cd9309",
+            |(_, dark_value, light_value)| {
+                if dark { dark_value } else { light_value }
+            },
+        )
+}
+
 /// The rules, in the tokens' names.
 const RULES: &str = include_str!("style.css");
 

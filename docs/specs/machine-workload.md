@@ -70,3 +70,4 @@ bar meters, tinted cards, pills, glows or card-in-card (HerderKit/DESIGN.md).
 | P44.4 · Linux | Row and Machine page in herder-gtk |
 | P44.5 · Web | Row and Machine page in herder-web |
 | P44.6 · Mac and iPhone | Rows with sparklines and the page's lines, kept history (#1629) |
+| P44.7 · Linux | The same rows, page lines and kept history in herder-gtk |

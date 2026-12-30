@@ -4061,14 +4061,35 @@ fn workload_stats(
     }
 }
 
-/// Machine workload (P44.4) at `now`: a hub with trash-can-01 overloaded (24 cores at a load of
-/// 50, its disk nearly full) running three agents, devbox busy as usual with one, mac-mini
-/// whose daemon predates stats with one, and macbook-air offline for two hours with what it
-/// last reported; and each running session's turn start.
-pub fn workload_fleet(now: Timestamp) -> (Vec<Machine>, Vec<(SessionKey, SessionUpdate)>) {
+/// Machine workload (P44.4) as its hub reported it over the last ten minutes up to `now`: the
+/// fleet as each of 40 samples, one every 15 seconds, came in, the newest last (see
+/// [`workload_fleet_at`]); and each running session's turn start.
+pub fn workload_fleets(now: Timestamp) -> (Vec<Vec<Machine>>, Vec<(SessionKey, SessionUpdate)>) {
+    let count = crate::workload::CAPACITY as i64;
+    let fleets = (0..count)
+        .map(|n| workload_fleet_at(now, n, count - 1 - n).0)
+        .collect();
+    (fleets, workload_fleet_at(now, count - 1, 0).1)
+}
+
+/// Machine workload (P44.4): sample `n` of ten minutes', taken `back` samples of 15 seconds
+/// before `now`. A hub with trash-can-01 overloaded (24 cores at a load of 50, CPU in the 90s,
+/// memory near full and swapping) running three agents, devbox calm and varied with one,
+/// mac-mini whose daemon predates stats with one, and macbook-air offline for 12 minutes with
+/// what it last reported; and each running session's turn start.
+fn workload_fleet_at(
+    now: Timestamp,
+    n: i64,
+    back: i64,
+) -> (Vec<Machine>, Vec<(SessionKey, SessionUpdate)>) {
     use herder_protocol::{FleetHost, HostId, HostWarning};
-    let hours_ago =
-        |hours: i64| Timestamp::from_second(now.as_second() - hours * 3600).expect("a time");
+    let at = Timestamp::from_second(now.as_second() - back * 15).expect("a time");
+    let away = Timestamp::from_second(now.as_second() - 12 * 60).expect("a time");
+    let x = n as f64;
+    let trash_cpu = (93.0 + 4.0 * (x / 2.3).sin() + 2.0 * (x * 1.9).sin()).min(100.0);
+    let trash_memory = 128.0 * (88.0 + 2.0 * (x / 5.0).sin() + x / 20.0) / 100.0;
+    let devbox_cpu = 32.0 + 9.0 * (x / 3.0).sin() + 4.0 * (x * 1.7).sin();
+    let devbox_memory = 32.0 * (38.0 + (x / 4.0).sin()) / 100.0;
     let host = |id: &str, online: bool, seen: Timestamp, stats| FleetHost {
         host_id: HostId::new(id),
         host_name: id.to_owned(),
@@ -4085,47 +4106,47 @@ pub fn workload_fleet(now: Timestamp) -> (Vec<Machine>, Vec<(SessionKey, Session
         host(
             "trash-can-01",
             true,
-            now,
+            at,
             Some(workload_stats(
-                now,
-                (96.0, 24),
+                at,
+                (trash_cpu, 24),
                 (50.2, 48.7, 41.3),
-                (118.4, 128),
-                (2.0, 8),
-                (9, 1863),
+                (trash_memory, 128),
+                (14.2, 16),
+                (240, 1843),
                 12,
-                vec![HostWarning::Load, HostWarning::Disk],
+                vec![HostWarning::Load, HostWarning::Swap],
             )),
         ),
         host(
             "devbox",
             true,
-            now,
+            at,
             Some(workload_stats(
-                now,
-                (34.0, 16),
+                at,
+                (devbox_cpu, 16),
                 (1.2, 0.9, 0.7),
-                (12.1, 32),
+                (devbox_memory, 32),
                 (0.0, 0),
                 (120, 500),
                 3,
                 Vec::new(),
             )),
         ),
-        host("mac-mini", true, now, None),
+        host("mac-mini", true, at, None),
         host(
             "macbook-air",
             false,
-            hours_ago(2),
+            away,
             Some(workload_stats(
-                hours_ago(2),
-                (71.0, 8),
-                (6.4, 7.9, 8.2),
-                (15.2, 16),
-                (9.5, 10),
+                away,
+                (22.0, 8),
+                (3.2, 2.9, 2.4),
+                (7.4, 8),
+                (3.1, 0),
                 (4, 228),
-                5,
-                vec![HostWarning::Swap, HostWarning::Disk],
+                6,
+                vec![HostWarning::Disk],
             )),
         ),
     ];
@@ -4187,6 +4208,10 @@ pub fn workload_fleet(now: Timestamp) -> (Vec<Machine>, Vec<(SessionKey, Session
             "claude-main",
         )],
     );
+    // How this device reaches each: trash-can-01 over Tailscale, the rest at home.
+    trash.address = Some("100.101.7.12:7447".to_owned());
+    devbox.address = Some("192.168.1.20:7447".to_owned());
+    mini.address = Some("192.168.1.30:7447".to_owned());
     let mut air = machine("macbook-air", "macbook-air", Vec::new());
     air.connection = herder_client_core::ConnectionState::Disconnected {
         error: "connection refused".to_owned(),
@@ -4241,7 +4266,7 @@ pub fn workload_fleet(now: Timestamp) -> (Vec<Machine>, Vec<(SessionKey, Session
 /// Machine workload on Linux (P44.4): Hub › Machines and the overloaded and the offline
 /// machine's pages, dark and light:
 /// `cargo test -p herder-gtk workload_screenshots -- --ignored` writes them to
-/// `docs/screenshots/p44-4/`.
+/// `docs/screenshots/p44-7/`.
 #[gtk::test]
 #[ignore = "writes the PR's screenshots; needs a display"]
 fn workload_screenshots() {
@@ -4250,13 +4275,15 @@ fn workload_screenshots() {
     if let Some(settings) = gtk::Settings::default() {
         settings.set_gtk_enable_animations(false);
     }
-    let dir = out_dir("p44-4");
+    let dir = out_dir("p44-7");
     let window = MainWindow::new(None);
     window.set_sender(std::rc::Rc::new(|_, _| {
         Box::pin(async { Ok(herder_protocol::CommandResult::Applied) })
     }));
-    let (fleet, updates) = workload_fleet(Timestamp::now());
-    window.show_machines(&fleet);
+    let (fleets, updates) = workload_fleets(Timestamp::now());
+    for fleet in &fleets {
+        window.show_machines(fleet);
+    }
     for (key, update) in &updates {
         window.apply(key, update);
     }
