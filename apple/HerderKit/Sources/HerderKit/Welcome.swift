@@ -139,7 +139,7 @@ final class WelcomeFlow {
         guard let link = pairLink(in: text) else {
             if step == .code {
                 problem = text.isEmpty ? "Copy the link from your other device first, then paste it here."
-                    : "That isn’t a herder link. On your other device, tap Add › A device of yours › Copy link."
+                    : "That isn’t a herder link. On your other device, tap Hub › Add › Your iPhone or iPad, then Show a QR code instead."
             } else {
                 problem = text.isEmpty ? "Copy the herder://own link the machine prints, then paste it."
                     : "That is not the herder://own link the machine prints."
@@ -156,7 +156,7 @@ final class WelcomeFlow {
         case .fleet(let shared):
             signIn(shared)
         case .approve where step == .code:
-            problem = "That code is for a machine. Scan the one under Add › A device of yours on your other device."
+            problem = "That code is for a machine. Scan the one under Hub › Add › Your iPhone or iPad on your other device."
         case .approve(let request) where request.kind == .machine:
             self.request = request
             go(.approve)
@@ -435,7 +435,7 @@ struct WelcomeScreen: View {
     // MARK: From your other device
 
     /// Where the other device shows its code, whichever it is.
-    static let onYourOtherDevice = "On your iPhone or Mac, open herder and tap Add › A device of yours."
+    static let onYourOtherDevice = "On your iPhone or Mac, open herder and tap Hub › Add › Your iPhone or iPad."
 
     /// Waiting on a device of yours nearby: what to do there, then one status line for each
     /// step (looking, found and connecting, the code to check while you approve there), and how
@@ -686,7 +686,7 @@ struct WelcomeScreen: View {
             SettingsGroup {
                 next("Add another machine", symbol: "server.rack", .addMachine())
                 RowDivider()
-                next("Use herder on your \(other)", symbol: other == "Mac" ? "laptopcomputer" : "iphone", .addDevice)
+                next("Use herder on your \(other)", symbol: other == "Mac" ? "laptopcomputer" : "iphone", .add(.phone))
                 if let machine = flow.machine {
                     RowDivider()
                     next("Invite a teammate", symbol: "person.2", .invite(machine))

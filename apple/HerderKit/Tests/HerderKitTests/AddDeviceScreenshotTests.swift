@@ -7,7 +7,7 @@ import SwiftUI
 import Testing
 
 /// Draws getting a second device onto your machines, at the Mac sheet's width and the
-/// iPhone's: Add › A device of yours waiting, and with a request nearby; the receiving side with
+/// iPhone's: the card that pops up for a request nearby; the receiving side with
 /// each machine reached before Face ID, after signing in with some needing you, and done.
 /// With `HERDER_SCREENSHOT_DIR` set, also writes them there.
 @MainActor struct AddDeviceScreenshotTests {
@@ -51,35 +51,6 @@ import Testing
         }
     }
 
-    /// Add › A device of yours, waiting: what to do on the new device, looking nearby, and the
-    /// code under it as the way round.
-    @Test(arguments: widths)
-    func drawsWaitingForYourNewDevice(width: Double, platform: String) throws {
-        let pair = NearbyTests.Pair()
-        pair.approval.start()
-        try shoot(addDevice(pair.approval, platform: platform), width: width, height: 860, named: "\(platform)-add-device.png")
-    }
-
-    /// A new device nearby asks while it waits: its request, with the code both screens show,
-    /// over the QR code.
-    @Test(arguments: widths)
-    func drawsANearbyDevicesRequest(width: Double, platform: String) throws {
-        let mac = platform == "mac"
-        let pair = NearbyTests.Pair(approver: mac ? "Tomas’s MacBook Pro" : "iPhone", joiner: mac ? "Tomas’s iPhone" : "Studio Mac")
-        pair.meet()
-        try shoot(addDevice(pair.approval, platform: platform), width: width, height: 960, named: "\(platform)-add-device-nearby.png")
-    }
-
-    /// A new device found, connecting, before its request is up.
-    @Test(arguments: widths)
-    func drawsANearbyDeviceFound(width: Double, platform: String) throws {
-        let mac = platform == "mac"
-        let pair = NearbyTests.Pair(approver: mac ? "Tomas’s MacBook Pro" : "iPhone", joiner: mac ? "Tomas’s iPhone" : "Studio Mac")
-        pair.approval.start()
-        pair.air.find(pair.phone, pair.mac)
-        try shoot(addDevice(pair.approval, platform: platform), width: width, height: 860, named: "\(platform)-add-device-found.png")
-    }
-
     /// The card that pops up when a new device goes away before it finished, rather than the
     /// request vanishing.
     @Test(arguments: widths)
@@ -103,48 +74,6 @@ import Testing
         let (device, biometry) = Self.device(platform)
         try shoot(NearbyPopup(approval: pair.approval, biometry: biometry, device: device),
                   width: mac ? 460 : width, height: mac ? 340 : 420, touch: !mac, named: "\(platform)-nearby-popup.png")
-    }
-
-    /// Each kind of new device: a phone's QR code with Copy link beside it, a browser's and a
-    /// computer's link as text; with the hub pass's expiry.
-    @Test(arguments: widths)
-    func drawsEachKindOfNewDevice(width: Double, platform: String) throws {
-        for adding in NewDevice.allCases {
-            let pair = NearbyTests.Pair()
-            pair.approval.start()
-            try shoot(addDevice(pair.approval, platform: platform, adding: adding, link: Self.passLink),
-                      width: width, height: 760, named: "\(platform)-add-device-\(adding.title.lowercased()).png")
-        }
-    }
-
-    /// A Mac sheet in a short window: Copy link stays in sight, beside the code.
-    @Test func drawsCopyLinkInAShortMacWindow() throws {
-        let pair = NearbyTests.Pair()
-        pair.approval.start()
-        try shoot(addDevice(pair.approval, platform: "mac", link: Self.passLink), width: 560, height: 420,
-                  named: "mac-add-device-short.png")
-    }
-
-    /// `link` with a hub pass that has 14:32 left at `now`.
-    static let now = Date(timeIntervalSince1970: 4_000_000_000)
-    static var passLink: FleetLink {
-        var link = Self.link
-        link.machines[0].pass = SignInPass(wireguard: nil, relay: RelayGrant(
-            url: "https://relay.example.workers.dev", token: "t",
-            expiresAt: (now + 872).formatted(.iso8601)))
-        return link
-    }
-
-    private func addDevice(_ approval: NearbyApproval, platform: String, adding: NewDevice = .phone,
-                           link: FleetLink = Self.link) -> some View {
-        let (device, biometry) = Self.device(platform)
-        return SheetPreview(title: AddDeviceSheet.title, subtitle: AddDeviceSheet.subtitle, hint: "") {
-            if approval.state.says { NearbyRequestCard(approval: approval, biometry: biometry, device: device) }
-            AddDeviceContent(link: link, adding: adding, now: Self.now)
-            if !approval.state.says { NearbyRequestCard(approval: approval, biometry: biometry, device: device) }
-        } footer: {
-            AddDeviceButtons()
-        }
     }
 
     /// Before Face ID: every machine reached but mini-k8s, which says why; the link's person
@@ -185,7 +114,7 @@ import Testing
 
     /// Draws `preview` dark as `name`, and light as `name` with "-light" before its extension.
     /// `touch` is the iPhone's layout; by default, below 500 pt.
-    private func shoot(_ preview: some View, width: Double, height: Double, touch: Bool? = nil, named name: String) throws {
+    func shoot(_ preview: some View, width: Double, height: Double, touch: Bool? = nil, named name: String) throws {
         try shoot(preview, width: width, height: height, touch: touch ?? (width < 500), scheme: .dark, named: name)
         try shoot(preview, width: width, height: height, touch: touch ?? (width < 500), scheme: .light,
                   named: name.replacing(".png", with: "-light.png"))

@@ -33,8 +33,8 @@ enum AppSheet: Identifiable, Hashable {
     case approve(ApprovalRequest)
     /// Approving a browser's sign-in by the code it shows, typed.
     case approveBrowser
-    /// Add a Device: the link of this device's machines, for another device of yours.
-    case addDevice
+    /// Hub › Add: what you are adding, then its one step; or straight on the step for one.
+    case add(AddChoice? = nil)
     /// Signing in to the machines of another device's `herder://fleet` link.
     case join(FleetLink)
     /// Joining the machines of a teammate's `herder://invite` link, with a passkey of your own.
@@ -44,6 +44,15 @@ enum AppSheet: Identifiable, Hashable {
     case claim(ClaimPlan)
 
     var id: Self { self }
+
+    /// Whether `sheet` is Add machine, or Add on A computer to run agents, which takes the
+    /// `herder://own` link `herder service install` opens itself (`Fleet.openedClaim`).
+    static func takesClaims(_ sheet: AppSheet?) -> Bool {
+        switch sheet {
+        case .addMachine?, .add(.computer?)?: true
+        default: false
+        }
+    }
 }
 
 extension AppSheet {
@@ -71,8 +80,8 @@ extension AppSheet {
             BrowserApproveSheet(fleet: fleet)
         case .claim(let plan):
             ClaimSheet(fleet: fleet, plan: plan)
-        case .addDevice:
-            AddDeviceSheet(fleet: fleet)
+        case .add(let choice):
+            AddSheet(fleet: fleet, start: choice, present: present, drafted: drafted)
         case .join(let link):
             JoinFleetSheet(fleet: fleet, link: link)
         case .acceptInvite(let link):

@@ -375,7 +375,7 @@ import Testing
     }
 
     /// Not now ignores that device for ten minutes, even searching again as a new peer, then
-    /// hears it again; Add › A device of yours hears it at once.
+    /// hears it again; Hub › Add › Your iPhone or iPad hears it at once.
     @Test func notNowIgnoresTheDeviceForTenMinutes() {
         var now = Date(timeIntervalSince1970: 1_000_000)
         let air = FakeAir()
@@ -404,7 +404,7 @@ import Testing
         approval.notNow()
         approval.forgive()
         _ = ask()
-        #expect(approval.popsUp, "Add › A device of yours hears it again at once")
+        #expect(approval.popsUp, "Hub › Add › Your iPhone or iPad hears it again at once")
     }
 
     /// A UI test's profile or fake fleet never listens: the system's local network prompt would

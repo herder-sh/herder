@@ -24,19 +24,25 @@ import Testing
         Directory.Device(id: "herder-tui", kind: .terminal, host: "trash-can-01"),
     ]
 
-    @Test
-    func drawsInstall() throws {
-        try shoot(AddMachinePreview(step: .install, hubs: [Self.hub], height: 580), height: 580,
-                  named: "mac-add-machine-install.png")
+    /// Add › A computer to run agents on another computer: the command, then that the hub is
+    /// reached from anywhere, or only at home, said before the install. On a Mac that runs no
+    /// agents yet, This Mac sits beside it.
+    @Test(arguments: AddDeviceScreenshotTests.widths)
+    func drawsAnotherComputer(width: Double, platform: String) throws {
+        let mac = platform == "mac"
+        try shoot(AddMachinePreview(step: .install, thisMac: mac, reach: .anywhere("home-hub")),
+                  width: width, height: mac ? 420 : 600, named: "\(platform)-add-computer.png")
+        try shoot(AddMachinePreview(step: .install, thisMac: mac, reach: .homeOnly("home-hub")),
+                  width: width, height: mac ? 420 : 600, named: "\(platform)-add-computer-home-only.png")
     }
 
     /// This Mac: its install in Terminal, waiting for herder, then herder running here.
     @Test
     func drawsThisMac() throws {
-        try shoot(AddMachinePreview(source: .thisMac, step: .install, height: 480), height: 480,
-                  named: "mac-add-machine-this-mac.png")
-        try shoot(AddMachinePreview(source: .thisMac, step: .install, herderHere: true, height: 480), height: 480,
-                  named: "mac-add-machine-this-mac-running.png")
+        try shoot(AddMachinePreview(source: .thisMac, step: .install, thisMac: true, height: 420), height: 420,
+                  named: "mac-add-computer-this-mac.png")
+        try shoot(AddMachinePreview(source: .thisMac, step: .install, thisMac: true, herderHere: true, height: 420),
+                  height: 420, named: "mac-add-computer-this-mac-running.png")
     }
 
     @Test
@@ -66,14 +72,19 @@ import Testing
 
     /// Draws `preview` in the dark appearance as `name` and in the light one with `-light`
     /// before its extension.
-    private func shoot(_ preview: AddMachinePreview, height: Double, named name: String) throws {
-        try shoot(preview, height: height, scheme: .dark, named: name)
-        try shoot(preview, height: height, scheme: .light, named: name.replacingOccurrences(of: ".png", with: "-light.png"))
+    private func shoot(_ preview: AddMachinePreview, width: Double = 560, height: Double, named name: String) throws {
+        try shoot(preview, width: width, height: height, scheme: .dark, named: name)
+        try shoot(preview, width: width, height: height, scheme: .light,
+                  named: name.replacingOccurrences(of: ".png", with: "-light.png"))
     }
 
-    private func shoot(_ preview: AddMachinePreview, height: Double, scheme: ColorScheme, named name: String) throws {
-        let width = 560.0
-        let view = NSHostingView(rootView: preview.environment(\.colorScheme, scheme).frame(width: width, height: height))
+    private func shoot(_ preview: AddMachinePreview, width: Double, height: Double, scheme: ColorScheme,
+                       named name: String) throws {
+        let view = NSHostingView(rootView: preview
+            .environment(\.colorScheme, scheme)
+            .environment(\.forcedColorScheme, nil)
+            .environment(\.touchLayout, width < 500)
+            .frame(width: width, height: height))
         view.frame = CGRect(x: 0, y: 0, width: width, height: height)
         let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
@@ -94,17 +105,22 @@ private struct AddMachinePreview: View {
     @State var text = ""
     @State var newName: String?
     let step: AddMachineStep
+    var thisMac = false
+    var reach: HubReach?
     var hubs: [UnpairedHub] = []
     var devices: [Directory.Device] = []
     var backup: BackupOffer?
     var herderHere = false
-    let height: CGFloat
+    var height: CGFloat?
 
     var body: some View {
         var actions = AddMachineView.Actions()
         actions.addDevice = {}
         actions.startSession = {}
-        return AddMachineView(source: $source, text: $text, newName: $newName, step: step,
+        actions.scan = {}
+        actions.addAnother = {}
+        return AddMachineView(source: $source, text: $text, newName: $newName, step: step, thisMac: thisMac,
+                              reach: reach, back: {},
                               approver: Approver(name: "Tomas", detail: "Your passkey in Apple Passwords"),
                               hubs: hubs, devices: devices, backup: backup, herderHere: herderHere, actions: actions,
                               height: height)

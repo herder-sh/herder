@@ -224,21 +224,21 @@ final class ScreenshotTests: XCTestCase {
                 if wait(done, "the person sheet's Done") { press(done) }
                 settle()
             }
-            // Hub's one Add asks which: a device of yours, or a machine. A device of yours waits
-            // for the new device, with the code another device of yours scans under it.
+            // Hub's one Add asks what you are adding; Your iPhone or iPad looks for it nearby,
+            // with its QR code the way round.
             let add = app.descendants(matching: .any)["add"].firstMatch
             if wait(add, "Hub's Add") {
                 press(add)
-                let device = app.descendants(matching: .any).matching(NSPredicate(
-                    format: "identifier == 'add-device' OR label BEGINSWITH 'A device of yours'")).firstMatch
-                if wait(device, "Add's A device of yours") {
-                    // A menu is a window of its own on the Mac: the screen holds both.
-                    shoot(platform("add-menu"), screen: true)
-                    press(device)
+                let phone = app.descendants(matching: .any)["add-phone"].firstMatch
+                if wait(phone, "Add's Your iPhone or iPad") {
+                    shoot(platform("add-choices"))
+                    press(phone)
                     settle()
                     shoot(platform("add-device"))
-                    let done = app.buttons["Done"].firstMatch
-                    if wait(done, "A device of yours' Done") { press(done) }
+                    let back = app.descendants(matching: .any)["sheet-back"].firstMatch
+                    if wait(back, "the phone step's Back") { press(back) }
+                    let close = app.buttons["Close"].firstMatch
+                    if wait(close, "Add's close") { press(close) }
                 }
             }
         }

@@ -33,12 +33,9 @@ struct AddMachineTests {
     }
 
     @Test func eachTabRunsWhatPrintsTheOwnLink() {
-        #if os(macOS)
-        #expect(MachineSource.allCases == [.install, .kubernetes, .hasHerder, .thisMac])
-        #expect(MachineSource.allCases.map(\.title) == ["Linux or Mac", "Kubernetes", "Has herder", "This Mac"])
-        #else
-        #expect(MachineSource.allCases == [.install, .kubernetes, .hasHerder])
-        #endif
+        #expect(MachineSource.tabs(thisMac: true).map(\.title) == ["This Mac", "Another computer"])
+        #expect(MachineSource.others.map(\.title) == ["A hub in Kubernetes", "A computer that runs herder already"])
+        #expect(MachineSource.install.runOn == "On that computer, in a terminal or over SSH, run:")
         // This Mac installs as any Mac does, in Terminal, as the app is sandboxed.
         #expect(MachineSource.thisMac.command == MachineSource.install.command)
         #expect(MachineSource.thisMac.note.contains("sandboxed"))
@@ -48,12 +45,8 @@ struct AddMachineTests {
         #expect(MachineSource.claimCommand == "herder claim")
     }
 
-    @Test func progressGoesInstallApproveDone() throws {
+    @Test func aMachineIsNamedByItsLink() throws {
         let request = try #require(pairLink(in: own)?.approval)
-        #expect(MachineSource.steps == ["Install", "Approve", "Done"])
-        #expect(AddMachineStep.install.index == 0)
-        #expect(AddMachineStep.approve(.machine(request)).index == 1)
-        #expect(AddMachineStep.done(.machine(request), "h1").index == 3, "every step done")
         #expect(AddMachineTarget.machine(request).name == "draugelis")
     }
 
