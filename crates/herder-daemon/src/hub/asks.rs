@@ -679,7 +679,7 @@ fn opened(
                 multi_select: *multi_select,
             },
             *routed_to,
-            reason.clone(),
+            *reason,
         ),
         EventBody::ApprovalRequested {
             approval_id,
@@ -700,7 +700,7 @@ fn opened(
                 secret_request: secret_request.clone(),
             },
             *routed_to,
-            reason.clone(),
+            *reason,
         ),
         _ => return None,
     };
@@ -746,7 +746,7 @@ fn escalated(body: &EventBody) -> Option<(NoteRequest, EscalationReason)> {
             NoteRequest::Question {
                 question_id: question_id.clone(),
             },
-            reason.clone(),
+            *reason,
         )),
         EventBody::ApprovalEscalated {
             approval_id,
@@ -756,7 +756,7 @@ fn escalated(body: &EventBody) -> Option<(NoteRequest, EscalationReason)> {
             NoteRequest::Approval {
                 approval_id: approval_id.clone(),
             },
-            reason.clone(),
+            *reason,
         )),
         _ => None,
     }
@@ -813,7 +813,7 @@ fn pending(open: &Open, person: &PersonId) -> Option<PendingAsk> {
             .find(|(of, _)| of == person)
             .map(|(_, entry)| entry.clone()),
         request: open.asked.clone(),
-        reason: open.reason.clone(),
+        reason: open.reason,
         asked_at: open.asked_at,
     })
 }
