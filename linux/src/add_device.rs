@@ -2,6 +2,7 @@
 //! `herder://fleet` link of every machine this device has as a QR code to scan, beside a button
 //! that copies it. A new device nearby asking for it is the Apple apps' only.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -50,6 +51,12 @@ impl NewDevice {
     }
 }
 
+/// What a browser here is told while nothing takes it to the hub (`MachineOps::browser_reaches`):
+/// this computer reaches the hub only through its own WireGuard, which a browser doesn't share,
+/// and its own herder, which would take the browser on, isn't running.
+pub const BROWSER_HERE: &str = "A browser here can’t reach your hub: start herder on this computer first \
+     (herder service install), or open it on your home network.";
+
 /// What the link holds, under the button.
 pub const NOTE: &str = "It holds your machines’ names and addresses, not keys. The new device still signs in with \
      your passkey.";
@@ -83,6 +90,17 @@ pub fn add_device(parent: &impl IsA<gtk::Widget>, ops: &Rc<dyn MachineOps>) {
         .wrap(true)
         .build();
     instruction.add_css_class("heading");
+    // Shown on A browser once the link is made and a browser here can't use it.
+    let browser_here = gtk::Label::builder()
+        .label(BROWSER_HERE)
+        .xalign(0.0)
+        .wrap(true)
+        .visible(false)
+        .build();
+    browser_here.add_css_class("warning");
+    // Whether a browser here can't use the link, once known, and what is being added.
+    let unreachable = Rc::new(Cell::new(false));
+    let adding = Rc::new(Cell::new(NewDevice::Browser));
     let mut first: Option<gtk::ToggleButton> = None;
     for device in NewDevice::ALL {
         let button = gtk::ToggleButton::builder()
@@ -95,15 +113,20 @@ pub fn add_device(parent: &impl IsA<gtk::Widget>, ops: &Rc<dyn MachineOps>) {
             first = Some(button.clone());
         }
         let instruction = instruction.clone();
+        let (browser_here, unreachable) = (browser_here.clone(), Rc::clone(&unreachable));
+        let adding = Rc::clone(&adding);
         button.connect_toggled(move |button| {
             if button.is_active() {
+                adding.set(device);
                 instruction.set_label(&device.instruction());
+                browser_here.set_visible(device == NewDevice::Browser && unreachable.get());
             }
         });
         choices.append(&button);
     }
     content.append(&choices);
     content.append(&instruction);
+    content.append(&browser_here);
     let spinner = gtk::Spinner::builder()
         .spinning(true)
         .height_request(SIDE)
@@ -117,10 +140,20 @@ pub fn add_device(parent: &impl IsA<gtk::Widget>, ops: &Rc<dyn MachineOps>) {
         .close_response("close")
         .build();
     dialog.add_responses(&[("close", "Done")]);
+    let asks = Rc::clone(ops);
     ops.share(Box::new(move |shared| {
         content.remove(&spinner);
         match shared {
-            Ok(shared) => show(&content, &shared),
+            Ok(shared) => {
+                show(&content, &shared);
+                asks.browser_reaches(
+                    &shared,
+                    Box::new(move |reaches| {
+                        unreachable.set(!reaches);
+                        browser_here.set_visible(!reaches && adding.get() == NewDevice::Browser);
+                    }),
+                );
+            }
             Err(err) => {
                 let heading = gtk::Label::builder()
                     .label("Couldn’t make the link")

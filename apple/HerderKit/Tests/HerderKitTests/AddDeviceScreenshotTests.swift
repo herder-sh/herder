@@ -117,6 +117,16 @@ import Testing
         }
     }
 
+    /// A browser on a Mac away from home, reaching the hub only through its own WireGuard,
+    /// with herder not running on it: the sheet says so over the link.
+    @Test func drawsABrowserHereThatCantReachTheHub() throws {
+        let pair = NearbyTests.Pair()
+        pair.approval.start()
+        try shoot(addDevice(pair.approval, platform: "mac", adding: .browser, link: Self.passLink,
+                            browserHere: AddDeviceContent.browserHere(reached: false, daemon: false)),
+                  width: 560, height: 820, named: "mac-add-device-browser-here.png")
+    }
+
     /// A Mac sheet in a short window: Copy link stays in sight, beside the code.
     @Test func drawsCopyLinkInAShortMacWindow() throws {
         let pair = NearbyTests.Pair()
@@ -136,11 +146,11 @@ import Testing
     }
 
     private func addDevice(_ approval: NearbyApproval, platform: String, adding: NewDevice = .phone,
-                           link: FleetLink = Self.link) -> some View {
+                           link: FleetLink = Self.link, browserHere: String? = nil) -> some View {
         let (device, biometry) = Self.device(platform)
         return SheetPreview(title: AddDeviceSheet.title, subtitle: AddDeviceSheet.subtitle, hint: "") {
             if approval.state.says { NearbyRequestCard(approval: approval, biometry: biometry, device: device) }
-            AddDeviceContent(link: link, adding: adding, now: Self.now)
+            AddDeviceContent(link: link, adding: adding, browserHere: browserHere, now: Self.now)
             if !approval.state.says { NearbyRequestCard(approval: approval, biometry: biometry, device: device) }
         } footer: {
             AddDeviceButtons()

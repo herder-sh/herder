@@ -193,6 +193,10 @@ impl Client {
 }
 
 impl Client {
+    pub fn reaches_link(&self, link: &FleetLink) -> bool {}
+}
+
+impl Client {
     pub fn rename(&self, host_id: HostId, name: String) -> Result<(), Error> {}
 }
 

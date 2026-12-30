@@ -35,6 +35,15 @@ struct AddDeviceTests {
             == "The link names your 5 machines and how to reach them. Each one still asks for your passkey.")
     }
 
+    /// A browser here is told it can't reach the hub only while this Mac reaches none of the
+    /// link's addresses itself and its own herder, which would take it there, isn't running.
+    @Test func aBrowserHereIsToldWhenNothingTakesItToTheHub() {
+        #expect(AddDeviceContent.browserHere(reached: false, daemon: false)
+            == "A browser here can’t reach your hub: start herder on this Mac first (This Mac › Run agents on this Mac), or open it on your home network.")
+        #expect(AddDeviceContent.browserHere(reached: true, daemon: false) == nil)
+        #expect(AddDeviceContent.browserHere(reached: false, daemon: true) == nil)
+    }
+
     /// The first hub pass to run out is when the link stops reaching the hub; a link without
     /// one shows no expiry.
     @Test func theExpiryIsTheFirstHubPassToRunOut() throws {

@@ -1031,6 +1031,15 @@ impl Client {
         Ok(FleetLink { person, machines })
     }
 
+    /// Whether this device reaches one of `link`'s machines now at an address the link gives
+    /// it, other than its route through a hub: false while it reaches them only through its
+    /// own WireGuard tunnels, which go with neither the link nor a browser here, or not at all.
+    /// A browser here then reaches them only through this device's own daemon
+    /// (`docs/specs/web-local-bridge.md`), so an app says so before it hands a browser the link.
+    pub fn reaches_link(&self, link: &FleetLink) -> bool {
+        reaches(&self.machines(), link)
+    }
+
     /// Waits, for [`Client::share`], until a connected machine is known to be a hub, or else
     /// until every connected machine has sent what it sends a new connection, such as a hub's
     /// status; at most [`SETTLE_TIMEOUT`], after which the link goes without what has not come.
@@ -1857,6 +1866,19 @@ fn hub_sees(views: &[Machine], hub: &HostId, host_id: &HostId) -> bool {
             .any(|host| &host.host_id == host_id && host.online),
         _ => true,
     }
+}
+
+/// [`Client::reaches_link`] over this device's machines `views`.
+fn reaches(views: &[Machine], link: &FleetLink) -> bool {
+    views.iter().any(|view| {
+        view.connection == ConnectionState::Connected
+            && view.address.as_ref().is_some_and(|at| {
+                address::hub(at).is_none()
+                    && link.machines.iter().any(|machine| {
+                        machine.fingerprint == view.fingerprint && machine.hosts.contains(at)
+                    })
+            })
+    })
 }
 
 /// Refuses a [`Client::share`] link that would reach no machine but hubs (`behind` false)
@@ -2771,6 +2793,47 @@ mod tests {
             "another machine is reachable"
         );
         assert!(refuse_unseen(false, &[]).is_ok(), "no route was left out");
+    }
+
+    /// This device reaches a link's machine at an address the link carries; not when it reaches
+    /// it only through its own WireGuard tunnel or the hub's route, nor while not connected,
+    /// nor a machine the link doesn't name.
+    #[test]
+    fn a_link_is_reached_only_at_an_address_it_carries() {
+        let link = FleetLink {
+            person: FleetPerson {
+                name: "alice".to_owned(),
+                passkeys: Vec::new(),
+            },
+            machines: vec![FleetMachine::at(
+                vec!["172.20.40.200:7447".to_owned(), "hub://vault".to_owned()],
+                "f1".to_owned(),
+            )],
+        };
+        let at = |address: &str, fingerprint: &str, connection: ConnectionState| {
+            let mut view = crate::catalog::tests::machine("vault", "vault", &[], &[]);
+            view.fingerprint = fingerprint.to_owned();
+            view.address = Some(address.to_owned());
+            view.connection = connection;
+            view
+        };
+        let reached =
+            |address: &str| reaches(&[at(address, "f1", ConnectionState::Connected)], &link);
+        assert!(reached("172.20.40.200:7447"), "on the home network");
+        assert!(
+            !reached("wg://home/172.20.40.200:7447"),
+            "through this device's own WireGuard"
+        );
+        assert!(!reached("hub://vault"), "through the hub's route");
+        assert!(!reaches(
+            &[at("172.20.40.200:7447", "f2", ConnectionState::Connected)],
+            &link
+        ));
+        assert!(!reaches(
+            &[at("172.20.40.200:7447", "f1", ConnectionState::Connecting)],
+            &link
+        ));
+        assert!(!reaches(&[], &link));
     }
 
     /// Without a hub listing hosts, nothing is left out for being unlisted.

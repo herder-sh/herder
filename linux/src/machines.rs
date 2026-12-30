@@ -43,6 +43,12 @@ pub trait MachineOps {
     /// The `herder://fleet` link of every machine this device has, for another device of yours
     /// (`Client::share`); `done` gets it, or why there is none.
     fn share(&self, done: Box<dyn FnOnce(Result<FleetLink, String>)>);
+    /// Whether a browser on this computer reaches `link`'s machines: this computer reaches one
+    /// at an address the link gives (`Client::reaches_link`), or its own herder runs, which
+    /// takes a browser here on to the hub (`docs/specs/web-local-bridge.md`). Yes unless told.
+    fn browser_reaches(&self, _link: &FleetLink, done: Box<dyn FnOnce(bool)>) {
+        done(true);
+    }
     /// Starts installing or updating `provider`'s CLI on `host_id`, in a terminal there that
     /// outlives this device's view of it; `done` says whether it started.
     fn install_provider(

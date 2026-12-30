@@ -1191,6 +1191,11 @@ impl crate::machines::MachineOps for FakeOps {
     fn share(&self, done: Box<dyn FnOnce(Result<herder_client_core::FleetLink, String>)>) {
         done(Ok(shared_link()));
     }
+    /// As a computer away from home, reaching the hub only through its own WireGuard, with no
+    /// herder of its own running.
+    fn browser_reaches(&self, _: &herder_client_core::FleetLink, done: Box<dyn FnOnce(bool)>) {
+        done(false);
+    }
     fn install_provider(
         &self,
         _: HostId,
@@ -3194,6 +3199,10 @@ impl crate::machines::MachineOps for RemoteOps {
     }
     fn share(&self, done: Box<dyn FnOnce(Result<herder_client_core::FleetLink, String>)>) {
         done(Ok(shared_link()));
+    }
+    /// Away from home: a browser here can't reach the hub, as Add › A device of yours says.
+    fn browser_reaches(&self, _: &herder_client_core::FleetLink, done: Box<dyn FnOnce(bool)>) {
+        done(false);
     }
     fn install_provider(
         &self,
@@ -5417,6 +5426,8 @@ fn hubs_add_shows_a_device_of_yours_the_fleet_code_and_link() {
         "{texts:?}"
     );
     assert!(has(&texts, crate::add_device::NOTE), "{texts:?}");
+    // Nothing takes a browser here to the hub, which it says on A browser alone.
+    assert!(has(&texts, crate::add_device::BROWSER_HERE), "{texts:?}");
     // The link carries no pass, so no expiry is made up for it.
     assert!(
         !texts.iter().any(|text| text.starts_with("Use it by")),
@@ -5435,6 +5446,7 @@ fn hubs_add_shows_a_device_of_yours_the_fleet_code_and_link() {
         has(&texts, &crate::add_device::NewDevice::Phone.instruction()),
         "{texts:?}"
     );
+    assert!(!has(&texts, crate::add_device::BROWSER_HERE), "{texts:?}");
     // The code is the link's, drawn sharp on white.
     let mut images: Vec<gtk::Image> = Vec::new();
     crate::window::find_all_for_test(dialog.upcast_ref(), &mut images);

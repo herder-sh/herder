@@ -259,6 +259,9 @@ impl Subscriptions {
     }
 }
 
+/// The port herder's daemon on this computer listens on, unless its config says another.
+const LOCAL_PORT: u16 = 7447;
+
 /// Hub's and the machines' pages' operations, on the client.
 struct Fleet(Client);
 
@@ -330,6 +333,27 @@ impl MachineOps for Fleet {
                     .await
                     .unwrap_or_else(|_| Err("making the link stopped".to_owned())),
             );
+        });
+    }
+
+    fn browser_reaches(&self, link: &FleetLink, done: Box<dyn FnOnce(bool)>) {
+        if self.0.reaches_link(link) {
+            done(true);
+            return;
+        }
+        let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let local = std::net::SocketAddr::from(([127, 0, 0, 1], LOCAL_PORT));
+            let listening = tokio::time::timeout(
+                std::time::Duration::from_secs(1),
+                tokio::net::TcpStream::connect(local),
+            )
+            .await
+            .is_ok_and(|connected| connected.is_ok());
+            let _ = done_tx.send(listening);
+        });
+        glib::spawn_future_local(async move {
+            done(done_rx.await.unwrap_or(true));
         });
     }
 

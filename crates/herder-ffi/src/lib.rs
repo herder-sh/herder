@@ -524,6 +524,12 @@ impl Client {
         call(&self.handle, async move { client.share().await }).await
     }
 
+    /// Whether this device reaches one of `link`'s machines now at an address the link gives
+    /// it, other than its route through a hub; false while only through its own WireGuard.
+    pub fn reaches_link(&self, link: FleetLink) -> bool {
+        self.inner.reaches_link(&link)
+    }
+
     /// Connects to the machine at `hosts` with certificate `fingerprint` under a new device
     /// key, to sign in as a person with one of the passkeys `passkeys` (credential ids, as a
     /// fleet link's person names them; empty for any); finish with

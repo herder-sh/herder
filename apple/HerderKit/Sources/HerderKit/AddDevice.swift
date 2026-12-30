@@ -808,6 +808,8 @@ extension FleetJoin {
 struct AddDeviceSheet: View {
     let fleet: Fleet
     @State private var link: Result<FleetLink, Error>?
+    /// That a browser on this Mac can't reach the link's machines, as `browserHere` says.
+    @State private var browserHere: String?
     @Environment(\.nearbyApproval) private var nearby
 
     static let title = "Add a device of yours"
@@ -817,7 +819,7 @@ struct AddDeviceSheet: View {
         SheetScaffold(title: Self.title, subtitle: Self.subtitle, height: 760, hint: "") {
             if let nearby, nearby.state.says { NearbyRequestCard(approval: nearby) }
             switch link {
-            case .success(let link)?: AddDeviceContent(link: link)
+            case .success(let link)?: AddDeviceContent(link: link, browserHere: browserHere)
             case .failure(let error)?: Callout(.danger, title: "Couldn’t make the link", message: describe(error))
             case nil: ProgressView().frame(maxWidth: .infinity, minHeight: 120)
             }
@@ -826,7 +828,17 @@ struct AddDeviceSheet: View {
             AddDeviceButtons()
         }
         .task {
-            do { link = .success(try await fleet.client.share()) } catch { link = .failure(error) }
+            do {
+                let made = try await fleet.client.share()
+                #if os(macOS)
+                if !fleet.client.reachesLink(link: made) {
+                    browserHere = AddDeviceContent.browserHere(reached: false, daemon: await LocalHerder.listening())
+                }
+                #endif
+                link = .success(made)
+            } catch {
+                link = .failure(error)
+            }
         }
         .onAppear { nearby?.forgive() }
         .onDisappear { nearby?.resume() }
@@ -864,6 +876,9 @@ enum NewDevice: CaseIterable {
 struct AddDeviceContent: View {
     let link: FleetLink
     @State var adding = NewDevice.phone
+    /// Why a browser on this device can't reach the link's machines (`browserHere`), said on
+    /// Browser above the link, which other devices still use; nil when it can.
+    var browserHere: String?
     /// The clock the expiry counts down on; the live one when absent.
     var now: Date?
     @Environment(\.touchLayout) private var touch
@@ -880,6 +895,9 @@ struct AddDeviceContent: View {
                 .font(Theme.body).foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("add-device-step")
+            if adding == .browser, let browserHere {
+                Callout(.warning, title: browserHere).accessibilityIdentifier("add-device-browser-here")
+            }
             if adding.scans, let code = QRCode.image(text) {
                 // Beside the code on the Mac, so Copy link stays in sight in a short window;
                 // under it on the iPhone's narrow sheet.
@@ -947,6 +965,15 @@ struct AddDeviceContent: View {
         let seconds = Int(expiresAt.timeIntervalSince(now).rounded(.up))
         guard seconds > 0 else { return "It no longer reaches your hub. Close this and open it again for a new link." }
         return String(format: "Reaches your hub for %d:%02d", seconds / 60, seconds % 60)
+    }
+
+    /// Why a browser on this Mac can't use the link; nil when it can. Off its home network,
+    /// this Mac reaches none of the link's addresses itself (`reached` false), only through
+    /// its own WireGuard, which a browser doesn't share; then only this Mac's daemon, when it
+    /// runs (`daemon`), takes a browser here on to the hub (docs/specs/web-local-bridge.md).
+    nonisolated static func browserHere(reached: Bool, daemon: Bool) -> String? {
+        reached || daemon ? nil
+            : "A browser here can’t reach your hub: start herder on this Mac first (This Mac › Run agents on this Mac), or open it on your home network."
     }
 
     /// What the link holds, and that it signs nobody in on its own.
