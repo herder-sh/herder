@@ -298,6 +298,28 @@ async fn send(client: &Client, machine: &HostId, command: CommandBody) -> Comman
         .unwrap()
 }
 
+/// Has `browser` log in to `machine`; the code it shows, and the login, which ends once approved.
+async fn log_in(
+    browser: &Client,
+    machine: FleetMachine,
+) -> (String, JoinHandle<Result<Machine, Error>>) {
+    let (shown, code) = tokio::sync::oneshot::channel();
+    let login = {
+        let browser = browser.clone();
+        tokio::spawn(async move {
+            browser
+                .log_in(machine, move |code, _| {
+                    let _ = shown.send(code.to_owned());
+                })
+                .await
+        })
+    };
+    let Ok(code) = tokio::time::timeout(TIMEOUT, code).await.unwrap() else {
+        panic!("the login ended showing no code: {:?}", login.await);
+    };
+    (code, login)
+}
+
 /// The code a machine refuses `command` with.
 async fn refused(client: &Client, machine: &HostId, command: CommandBody) -> ErrorCode {
     match tokio::time::timeout(TIMEOUT, client.send(machine.clone(), command))
@@ -440,29 +462,17 @@ impl Fleet {
         .unwrap()
     }
 
-    /// Has `browser` log in to the hub at `hosts`; the code it shows, and the login, which ends
-    /// once approved.
+    /// Has `browser` log in to the hub at `hosts`, as [`log_in`].
     async fn log_in(
         &self,
         browser: &Client,
         hosts: Vec<String>,
     ) -> (String, JoinHandle<Result<Machine, Error>>) {
-        let (shown, code) = tokio::sync::oneshot::channel();
-        let machine = FleetMachine::at(hosts, self.hub_fingerprint.clone());
-        let login = {
-            let browser = browser.clone();
-            tokio::spawn(async move {
-                browser
-                    .log_in(machine, move |code, _| {
-                        let _ = shown.send(code.to_owned());
-                    })
-                    .await
-            })
-        };
-        let Ok(code) = tokio::time::timeout(TIMEOUT, code).await.unwrap() else {
-            panic!("the login ended showing no code: {:?}", login.await);
-        };
-        (code, login)
+        log_in(
+            browser,
+            FleetMachine::at(hosts, self.hub_fingerprint.clone()),
+        )
+        .await
     }
 
     /// The device and socket the hub names for the login waiting with `code`, by the route.
@@ -856,22 +866,11 @@ async fn a_browser_signs_in_to_this_daemon_through_its_own_bridge() {
     let fleet = Fleet::start(false, false).await;
     let page = Page::at(WEB_APP, fleet.bridge).await;
     let browser = fleet.browser("browser");
-    let (shown, code) = tokio::sync::oneshot::channel();
     let machine = FleetMachine::at(
         vec![page.url(&fleet.host_fingerprint)],
         fleet.host_fingerprint.clone(),
     );
-    let login = {
-        let browser = browser.clone();
-        tokio::spawn(async move {
-            browser
-                .log_in(machine, move |code, _| {
-                    let _ = shown.send(code.to_owned());
-                })
-                .await
-        })
-    };
-    let code = tokio::time::timeout(TIMEOUT, code).await.unwrap().unwrap();
+    let (code, login) = log_in(&browser, machine).await;
     let inspect = CommandBody::InspectLogin { code: code.clone() };
     let CommandResult::WaitingLogin { address, route, .. } =
         send(&fleet.owner, &fleet.host_id, inspect).await
