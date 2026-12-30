@@ -2,7 +2,7 @@
 //! the person's native tasks, which their agent keeps in its ledger, and the Basecamp to-dos
 //! and Jira issues no task took up, in the columns **Needs you**, **To do**, **Working**,
 //! **Checking** and **Done today**. A project switcher (All projects at first), No lanes /
-//! Lanes and search sit in the toolbar; with one project, an area bar of its areas filters the
+//! Lanes, search and the View menu sit in the toolbar; with one project, an area bar of its areas filters the
 //! board, and Lanes gives each area a lane; with all, each project gets one. A card opens its
 //! page in a panel over the board ([`crate::task_page`]); Manage areas opens the project's
 //! areas ([`crate::areas`]). [`crate::task_board`] works out what shows; this draws it.
@@ -14,6 +14,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -174,6 +175,8 @@ struct Drawn {
     owner: bool,
     /// Where the answer to each ask on the board stands.
     standing: Vec<(AskId, Standing)>,
+    /// The to-dos from unlinked Basecamp projects show.
+    unlinked: bool,
 }
 
 /// What the page shows in place of the board.
@@ -202,6 +205,10 @@ struct State {
     view: View,
     /// Lanes on or off, per project (`None`: All projects), as last chosen.
     lanes: HashMap<Option<ProjectId>, bool>,
+    /// Show the to-dos from Basecamp projects that feed no herder project.
+    unlinked: bool,
+    /// Where that choice is kept; `None` keeps it only while the app runs.
+    kept: Option<PathBuf>,
     /// The card whose page shows.
     open: Option<CardKey>,
     starting: Vec<CardKey>,
@@ -249,6 +256,7 @@ pub struct TasksPage {
     projects: gtk::DropDown,
     no_lanes: gtk::ToggleButton,
     lanes: gtk::ToggleButton,
+    unlinked: gtk::CheckButton,
     search: gtk::SearchEntry,
     area_bar: gtk::Box,
     above: gtk::Box,
@@ -292,11 +300,28 @@ impl TasksPage {
             .valign(gtk::Align::Center)
             .build();
         let reload = design::icon_button("view-refresh-symbolic", "Reload");
+        // The View menu: what else the board shows (Decided in P43.9).
+        let unlinked = gtk::CheckButton::with_label("Show to-dos from unlinked Basecamp projects");
+        let view_menu = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        view_menu.set_margin_top(6);
+        view_menu.set_margin_bottom(6);
+        view_menu.set_margin_start(6);
+        view_menu.set_margin_end(6);
+        view_menu.append(&unlinked);
+        let view = gtk::MenuButton::builder()
+            .icon_name("view-more-symbolic")
+            .tooltip_text("View")
+            .valign(gtk::Align::Center)
+            .popover(&gtk::Popover::builder().child(&view_menu).build())
+            .build();
+        view.add_css_class("flat");
+        view.update_property(&[gtk::accessible::Property::Label("View")]);
         let header = adw::HeaderBar::builder()
             .show_title(false)
             .show_start_title_buttons(false)
             .build();
         header.pack_start(&titles);
+        header.pack_end(&view);
         header.pack_end(&reload);
         header.pack_end(&search);
         header.pack_end(&segmented);
@@ -339,6 +364,7 @@ impl TasksPage {
             projects,
             no_lanes,
             lanes,
+            unlinked,
             search,
             area_bar,
             above,
@@ -372,6 +398,17 @@ impl TasksPage {
                 return;
             }
             laned.set_lanes(button.is_active());
+        });
+        // The app keeps the choice beside its other settings; a test keeps it in memory.
+        if !cfg!(test) {
+            page.keep_in(glib::user_config_dir().join("herder-gtk").join("tasks.ini"));
+        }
+        let shown = page.clone();
+        page.unlinked.connect_toggled(move |check| {
+            if shown.state.borrow().syncing {
+                return;
+            }
+            shown.set_unlinked(check.is_active());
         });
         let searched = page.clone();
         page.search.connect_search_changed(move |entry| {
@@ -463,6 +500,40 @@ impl TasksPage {
             let project = state.view.project.clone();
             state.lanes.insert(project, lanes);
             state.view.lanes = lanes;
+        }
+        self.redraw();
+    }
+
+    /// Keeps "Show to-dos from unlinked Basecamp projects" in `file`, and reads it from there.
+    pub fn keep_in(&self, file: PathBuf) {
+        let keys = glib::KeyFile::new();
+        // None is kept yet, on the first launch.
+        let on = keys.load_from_file(&file, glib::KeyFileFlags::NONE).is_ok()
+            && keys.boolean("tasks", "unlinked-basecamp").unwrap_or(false);
+        {
+            let mut state = self.state.borrow_mut();
+            state.unlinked = on;
+            state.kept = Some(file);
+        }
+        self.redraw();
+    }
+
+    /// Shows the to-dos from Basecamp projects that feed no herder project, or hides them, and
+    /// keeps the choice on this device.
+    pub fn set_unlinked(&self, on: bool) {
+        let file = {
+            let mut state = self.state.borrow_mut();
+            state.unlinked = on;
+            state.kept.clone()
+        };
+        if let Some(file) = file {
+            let keys = glib::KeyFile::new();
+            keys.set_boolean("tasks", "unlinked-basecamp", on);
+            if let Some(dir) = file.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            // A failure only forgets it at the next launch.
+            let _ = keys.save_to_file(&file);
         }
         self.redraw();
     }
@@ -1002,6 +1073,7 @@ impl TasksPage {
                 machines: &machines,
                 facts,
                 asks: &asks,
+                unlinked: state.unlinked,
             });
             let standing: Vec<(AskId, Standing)> = asks
                 .iter()
@@ -1111,6 +1183,7 @@ impl TasksPage {
                 chips,
                 owner,
                 standing,
+                unlinked: state.unlinked,
             };
             if state.drawn.as_ref() == Some(&drawn) {
                 return;
@@ -1160,6 +1233,7 @@ impl TasksPage {
         self.projects.set_selected(u32::try_from(at).unwrap_or(0));
         self.lanes.set_active(drawn.view.lanes);
         self.no_lanes.set_active(!drawn.view.lanes);
+        self.unlinked.set_active(drawn.unlinked);
         self.state.borrow_mut().syncing = false;
 
         while let Some(child) = self.area_bar.first_child() {

@@ -714,6 +714,19 @@ widget in its new place: it slides open there while the gap it left closes, as a
 of separate column boxes cannot cheaply glide a widget from one box to another; with
 animations off it shows at once.
 
+## Decided in P43.9
+
+Decided 2026-12-30 by the owner. The board shows a person's **Assigned to me** Basecamp to-dos
+only from Basecamp projects linked to a herder project: a `TrackerTask` from Basecamp with
+section `assigned_to_me` and no `project_id` is left off the board, whatever its state (new,
+queued, running, failed), along with its place in the column counts, Needs you and the
+sidebar's count. **Show to-dos from unlinked Basecamp projects** in the board's View menu shows
+them again; it is off at first and kept per device (the web app in the browser's storage, the
+Linux app in `herder-gtk/tasks.ini`, Mac and iPhone in their own settings), so neither the
+protocol nor the hub changes, and the hub still lists them. Jira's **Assigned to me** issues
+are not filtered: the owner asked for Basecamp only. A to-do a native task completes shows as
+that task, as before.
+
 ## Work items
 
 | Item | Scope |
@@ -726,3 +739,4 @@ animations off it shows at once.
 | [P43.6 · Tasks board on Linux](https://github.com/herder-sh/herder/issues/1605) | The board in the Linux app on P43.5's contract: the five columns, lanes by area and by project, the area bar and filter, the task page with Send back and the area picker, the areas sheet with each area's page (owners edit), and the empty, loading, error and offline states. |
 | [P43.7 · Tasks board on the web](https://github.com/herder-sh/herder/issues/1606) | The same board, task page and areas in the web app. |
 | [P43.8 · Animate a card moving between board columns](https://github.com/herder-sh/herder/issues/1653) | A card changing stage or lane moves there on Mac, iPhone, the web and Linux; refreshes and view changes don't animate; reduced motion crossfades or doesn't animate. |
+| [P43.9 · Board shows only to-dos from linked Basecamp projects](https://github.com/herder-sh/herder/issues/1694) | Assigned to me Basecamp to-dos of Basecamp projects that feed no herder project leave the board, its counts and the sidebar's count, unless the View menu's "Show to-dos from unlinked Basecamp projects" is on (off at first, per device), on the web, Linux, Mac and iPhone. |

@@ -8788,6 +8788,65 @@ fn heads(window: &MainWindow, class: &str) -> Vec<String> {
 }
 
 #[gtk::test]
+fn to_dos_from_unlinked_basecamp_projects_show_only_when_asked() {
+    let (window, _, _) = board_window();
+    board_shows(&window, "Streamed replies lose spaces in Ask");
+    // Off at first: Office feeds no herder project, so its to-do is not on the board, nor in
+    // To do's count.
+    assert!(!card_titles(&window).contains(&"Plan the offsite".to_owned()));
+    assert!(has(&heads(&window, "tasks-column-head"), "To do 3"));
+    let mut checks: Vec<gtk::CheckButton> = Vec::new();
+    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut checks);
+    let check = checks
+        .into_iter()
+        .find(|c| c.label().as_deref() == Some("Show to-dos from unlinked Basecamp projects"))
+        .expect("the View menu's check");
+    assert!(!check.is_active());
+    check.set_active(true);
+    until("the unlinked to-do", || {
+        settle(Duration::from_millis(10));
+        card_titles(&window).contains(&"Plan the offsite".to_owned())
+    });
+    assert!(has(&heads(&window, "tasks-column-head"), "To do 4"));
+    check.set_active(false);
+    until("the unlinked to-do gone", || {
+        settle(Duration::from_millis(10));
+        !card_titles(&window).contains(&"Plan the offsite".to_owned())
+    });
+
+    // The choice is kept on this device, and read back from there.
+    let dir = tempfile::tempdir().expect("a temp dir");
+    let file = dir.path().join("herder-gtk").join("tasks.ini");
+    let tasks = window.tasks_for_test();
+    tasks.keep_in(file.clone());
+    tasks.set_unlinked(true);
+    let kept = std::fs::read_to_string(&file).expect("the kept choice");
+    assert!(kept.contains("unlinked-basecamp=true"), "{kept}");
+    tasks.set_unlinked(false);
+    tasks.keep_in(file.clone());
+    assert!(!check.is_active());
+    std::fs::write(&file, "[tasks]\nunlinked-basecamp=true\n").expect("written");
+    tasks.keep_in(file);
+    assert!(check.is_active());
+    assert!(card_titles(&window).contains(&"Plan the offsite".to_owned()));
+}
+
+/// The titles of the cards on the board.
+fn card_titles(window: &MainWindow) -> Vec<String> {
+    let mut boxes: Vec<gtk::Box> = Vec::new();
+    crate::window::find_all_for_test(&window.tasks_page_for_test(), &mut boxes);
+    boxes
+        .into_iter()
+        .filter(|b| b.has_css_class("tasks-card"))
+        .filter_map(|b| {
+            let mut texts = Vec::new();
+            crate::window::collect_labels_for_test(b.upcast_ref(), &mut texts);
+            texts.into_iter().next()
+        })
+        .collect()
+}
+
+#[gtk::test]
 fn the_board_puts_each_task_in_its_column() {
     let (window, _, _) = board_window();
     board_shows(&window, "Streamed replies lose spaces in Ask");

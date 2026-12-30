@@ -1111,3 +1111,12 @@
   flex-basis: 100%;
   font-size: 11px;
 }
+
+/* The View menu's one line reads whole. */
+.tasks-view-menu .menu > button {
+  white-space: nowrap;
+}
+
+.tasks-view-menu .menu > button[aria-checked="true"]::after {
+  margin-left: 16px;
+}

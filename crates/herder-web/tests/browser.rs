@@ -3078,6 +3078,7 @@ fn tasks_demo(more: Vec<(serde_json::Value, serde_json::Value)>) -> serde_json::
         "herder.tasksProject",
         "herder.tasksLanes.all",
         "herder.tasksLanes.github.com/acme/web",
+        "herder.tasksUnlinkedBasecamp",
     ] {
         storage.remove_item(kept).unwrap();
     }
@@ -3280,6 +3281,56 @@ async fn start_on_a_new_tracker_item_starts_it() {
             .is_none()
     );
     assert!(root.query_selector(".tasks-line.error").unwrap().is_none());
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn to_dos_from_unlinked_basecamp_projects_show_only_when_asked() {
+    let (root, handle) = tasks_app(Vec::new());
+    click(&root, "button[data-action=tasks]").await;
+    find(&root, ".column[data-col=done] [data-card]").await;
+    // Off at first: Office feeds no herder project, so its to-dos are not on the board, nor
+    // in its counts.
+    assert_eq!(text_of(&root, ".badge.tasks-needs"), "3");
+    assert_eq!(cards_in(&root, ".column[data-col=todo]").len(), 6);
+    assert!(
+        root.query_selector("[data-card='basecamp:9101']")
+            .unwrap()
+            .is_none()
+    );
+    click(&root, "button[data-action=board-view]").await;
+    let toggle = "button[data-action=unlinked-basecamp]";
+    find_text(&root, toggle, "Show to-dos from unlinked Basecamp projects").await;
+    assert_eq!(
+        find(&root, toggle)
+            .await
+            .get_attribute("aria-checked")
+            .as_deref(),
+        Some("false")
+    );
+    click(&root, toggle).await;
+    find(&root, ".column[data-col=todo] [data-card='basecamp:9101']").await;
+    find(&root, ".column[data-col=needs] [data-card='basecamp:9102']").await;
+    assert_eq!(cards_in(&root, ".column[data-col=todo]").len(), 7);
+    find_text(&root, ".badge.tasks-needs", "4").await;
+    let storage = web_sys::window().unwrap().local_storage().unwrap().unwrap();
+    assert_eq!(
+        storage
+            .get_item("herder.tasksUnlinkedBasecamp")
+            .unwrap()
+            .as_deref(),
+        Some("on")
+    );
+    // Off again hides them, and forgets the choice.
+    click(&root, "button[data-action=board-view]").await;
+    click(&root, toggle).await;
+    gone(&root, "[data-card='basecamp:9101']").await;
+    find_text(&root, ".badge.tasks-needs", "3").await;
+    assert_eq!(
+        storage.get_item("herder.tasksUnlinkedBasecamp").unwrap(),
+        None
+    );
     drop(handle);
     root.remove();
 }
