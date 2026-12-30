@@ -930,8 +930,11 @@ impl Client {
     /// With a hub connected, the link starts with the hub and carries the hub's sign-in pass
     /// (`get_sign_in_pass`), a short-lived way in through the routes the hub runs, so the other
     /// device signs in to the hub from anywhere; the machines the hub relays to keep their
-    /// route through it (`hub://`), with their host ids. A hub that gives no pass leaves the
-    /// link without one. A hub says it is one just after its hello, so until a connected
+    /// route through it (`hub://`), with their host ids, but only while that hub lists them as
+    /// online: a hub refuses to relay to a host whose daemon isn't connected to it
+    /// (`hub_sees`). A machine left with no other address is left out; a link that would
+    /// then reach no machine but hubs fails with `Local`, naming the machines and saying to run
+    /// `herder doctor` on them. A hub that gives no pass leaves the link without one. A hub says it is one just after its hello, so until a connected
     /// machine is known as a hub, the link first waits, five seconds at most, until each
     /// connected machine has sent what it sends a new connection; a hub that has not said so
     /// by then is shared as another machine.
@@ -966,13 +969,15 @@ impl Client {
             .filter(|view| view.connection == ConnectionState::Connected)
             .flat_map(|view| &view.hosts)
             .collect();
+        // The machines whose route through a hub was left out, as that hub doesn't see them.
+        let mut unseen: Vec<String> = Vec::new();
         let candidates: Vec<Shared> = self
             .lock()
             .iter()
             .filter_map(|machine| {
                 let saved = machine.saved();
                 let view = views.iter().find(|view| view.host_id == saved.host_id)?;
-                let hosts: Vec<String> = saved
+                let mut hosts: Vec<String> = saved
                     .addresses
                     .into_iter()
                     // A route through a WireGuard tunnel or a hub's relay is this client's own:
@@ -984,6 +989,15 @@ impl Client {
                             && address::relay(host).is_none()
                     })
                     .collect();
+                // A hub refuses to relay to a host it doesn't see (`HostOffline`).
+                let before = hosts.len();
+                hosts.retain(|host| {
+                    address::hub(host).is_none_or(|hub| hub_sees(&views, &hub, &saved.host_id))
+                });
+                if hosts.len() < before {
+                    warn!(host = %saved.host_id, "the link leaves out its route through a hub that doesn't see it");
+                    unseen.push(saved.name.clone());
+                }
                 let pass = pass
                     .clone()
                     .filter(|_| hub.as_ref() == Some(&saved.host_id));
@@ -1005,6 +1019,8 @@ impl Client {
                 })
             })
             .collect();
+        let behind = candidates.iter().any(|candidate| !candidate.hub);
+        refuse_unseen(behind, &unseen)?;
         let machines = shared_order(candidates, !listed.is_empty());
         if machines.is_empty() {
             return Err(Error::Local {
@@ -1827,6 +1843,41 @@ struct Shared {
     connected: bool,
     /// When a connected hub last heard from it; `None` for one no connected hub lists.
     listed: Option<Timestamp>,
+}
+
+/// Whether the route through `hub` to `host_id` may go in a [`Client::share`] link: unless
+/// this device is connected to that hub and it doesn't list `host_id` as online, as a hub
+/// refuses to relay to a host whose daemon isn't connected to it. A hub this device isn't
+/// connected to says nothing now, and its route stays.
+fn hub_sees(views: &[Machine], hub: &HostId, host_id: &HostId) -> bool {
+    match views.iter().find(|view| &view.host_id == hub) {
+        Some(view) if connected_hub(view) => view
+            .hosts
+            .iter()
+            .any(|host| &host.host_id == host_id && host.online),
+        _ => true,
+    }
+}
+
+/// Refuses a [`Client::share`] link that would reach no machine but hubs (`behind` false)
+/// because the machines `unseen` lost their route through a hub that doesn't see them: a
+/// browser, which reaches machines only through the hub, could reach none of them.
+fn refuse_unseen(behind: bool, unseen: &[String]) -> Result<(), Error> {
+    if behind || unseen.is_empty() {
+        return Ok(());
+    }
+    let message = match unseen {
+        [one] => format!(
+            "{one}’s herder isn’t connected to your hub, so a browser can’t reach it through \
+             the hub. Run `herder doctor` on it."
+        ),
+        many => format!(
+            "The herder on {} isn’t connected to your hub, so a browser can’t reach them \
+             through the hub. Run `herder doctor` on each.",
+            many.join(", ")
+        ),
+    };
+    Err(Error::Local { message })
 }
 
 /// The machines of a [`Client::share`] link, in its order: hubs first, then the machines that
@@ -2667,6 +2718,59 @@ mod tests {
                 "studio · Hub"
             ]
         );
+    }
+
+    /// A route through a connected hub goes in a link only for a host it lists as online: not
+    /// for one it lists offline, as a Mac whose daemon hasn't reconnected since the hub
+    /// restarted, nor one it doesn't list. A hub this device isn't connected to says nothing.
+    #[test]
+    fn a_link_offers_a_hub_route_only_to_a_host_the_hub_sees() {
+        let host = |id: &str, online: bool| FleetHost {
+            host_id: HostId::new(id),
+            host_name: id.to_owned(),
+            online,
+            last_seen: Timestamp::from_second(1).unwrap(),
+            usage: None,
+            relay: online,
+            fingerprint: None,
+            addresses: Vec::new(),
+            stats: None,
+        };
+        let mut hub = crate::catalog::tests::machine("vault", "vault", &[], &[]);
+        hub.hosts = vec![host("devbox", true), host("mac", false)];
+        let mut away = crate::catalog::tests::machine("away", "away", &[], &[]);
+        away.hosts = vec![host("devbox", true)];
+        away.connection = ConnectionState::Connecting;
+        let views = [hub, away];
+        let sees = |hub: &str, host: &str| hub_sees(&views, &HostId::new(hub), &HostId::new(host));
+        assert!(sees("vault", "devbox"));
+        assert!(!sees("vault", "mac"), "listed offline");
+        assert!(!sees("vault", "laptop"), "not listed");
+        assert!(sees("away", "mac"), "a hub not connected here says nothing");
+        assert!(
+            sees("gone", "mac"),
+            "a hub this device doesn't have says nothing"
+        );
+    }
+
+    /// A link that would reach nothing but hubs, as every other machine lost its route through
+    /// a hub that doesn't see it, is refused, naming the machine and what to do.
+    #[test]
+    fn a_link_with_no_machine_the_hub_sees_is_refused() {
+        let mac = ["studio".to_owned()];
+        let Err(Error::Local { message }) = refuse_unseen(false, &mac) else {
+            panic!("a link with only the hub was made");
+        };
+        assert_eq!(
+            message,
+            "studio’s herder isn’t connected to your hub, so a browser can’t reach it \
+             through the hub. Run `herder doctor` on it."
+        );
+        assert!(
+            refuse_unseen(true, &mac).is_ok(),
+            "another machine is reachable"
+        );
+        assert!(refuse_unseen(false, &[]).is_ok(), "no route was left out");
     }
 
     /// Without a hub listing hosts, nothing is left out for being unlisted.
