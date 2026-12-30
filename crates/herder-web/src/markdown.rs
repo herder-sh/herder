@@ -40,6 +40,21 @@ pub fn html(text: &str) -> String {
     out
 }
 
+/// `text`, a line of Markdown, as plain text without its inline marks: "Run `ls`" says "Run ls".
+pub fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for event in Parser::new_ext(text, Options::ENABLE_STRIKETHROUGH) {
+        match event {
+            Event::Text(t) | Event::Code(t) | Event::Html(t) | Event::InlineHtml(t) => {
+                out.push_str(&t);
+            }
+            Event::SoftBreak | Event::HardBreak => out.push(' '),
+            _ => {}
+        }
+    }
+    out.trim().to_owned()
+}
+
 /// `url` when it is `http`, `https`, `mailto` or relative without a scheme; else nothing.
 fn safe(url: CowStr<'_>) -> CowStr<'_> {
     let scheme = url
@@ -66,6 +81,15 @@ mod tests {
             "{out}"
         );
         assert!(out.contains("<code>cargo test</code>"), "{out}");
+    }
+
+    #[test]
+    fn a_line_says_its_markdown_without_the_marks() {
+        assert_eq!(
+            plain("Run `kubectl rollout undo` on **staging**, see [the PR](https://x.y/1)"),
+            "Run kubectl rollout undo on staging, see the PR"
+        );
+        assert_eq!(plain("Keep <b>2</b> \\*pins\\*?"), "Keep <b>2</b> *pins*?");
     }
 
     #[test]

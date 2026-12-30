@@ -98,6 +98,9 @@ pub struct TasksData {
     pub cards: Memo<Vec<Card>>,
     /// How many cards need the person.
     pub needs_you: Memo<usize>,
+    /// Whether a phone shows the Needs you list in place of the board; the page's Back closes
+    /// it.
+    pub needs_list: RwSignal<bool>,
 }
 
 impl TasksData {
@@ -194,6 +197,7 @@ impl TasksData {
             projects,
             cards,
             needs_you,
+            needs_list: RwSignal::new(false),
         };
         // Read once the hub is known, and again whenever it comes back.
         let first = data.clone();
@@ -486,7 +490,8 @@ pub fn TasksPage(tasks: TasksData, open_session: Callback<Opened>) -> impl IntoV
     });
     on_cleanup(move || resized.remove());
     let stage = RwSignal::new(Column::Working);
-    let needs_list = RwSignal::new(false);
+    let needs_list = tasks.needs_list;
+    needs_list.set(false);
     tasks.reload();
 
     // A project no longer listed shows All projects.
@@ -1644,9 +1649,7 @@ fn PhoneBoard(
             let list = columns[0].iter().cloned().map(card_view).collect_view();
             return view! {
                 <div class="phone-needs">
-                    <button class="link-button back" data-action="back-to-board" on:click=move |_| needs_list.set(false)>"‹ Tasks"</button>
                     <h2>"Needs you"</h2>
-                    <p class="secondary-text">"Answer here; each task goes back to its column."</p>
                     <div class="cards">{list}</div>
                 </div>
             }

@@ -201,21 +201,19 @@ pub fn list(
     Listed { sections }
 }
 
-/// `listed` without the waiting tasks an ask of `asks` stands for (the session that asks, or
-/// its primary): a list that shows those asks above it says them there. A waiting section left
-/// empty goes.
+/// `listed` without the tasks an ask of `asks` stands for (the session that asks, or its
+/// primary), in every section: a list that shows those asks above it says them there. A section
+/// left empty goes.
 pub fn without_asked(mut listed: Listed, asks: &[crate::asks::HubAsk]) -> Listed {
     let asked: Vec<String> = asks
         .iter()
         .flat_map(|ask| std::iter::once(&ask.ask.session_id).chain(ask.ask.parent.as_ref()))
         .map(ToString::to_string)
         .collect();
-    for section in listed.sections.iter_mut().filter(|s| s.waiting) {
+    for section in &mut listed.sections {
         section.tasks.retain(|(row, _)| !asked.contains(&row.id));
     }
-    listed
-        .sections
-        .retain(|section| !section.waiting || !section.tasks.is_empty());
+    listed.sections.retain(|section| !section.tasks.is_empty());
     listed
 }
 
@@ -454,7 +452,7 @@ mod tests {
     }
 
     #[test]
-    fn a_list_with_its_asks_above_leaves_their_sessions_out_of_waiting() {
+    fn a_list_with_its_asks_above_leaves_their_sessions_out_of_every_section() {
         let asks_row = row(&id(1, 1), SessionStatus::NeedsYou, "Asks");
         let mut login = row(&id(1, 2), SessionStatus::NeedsLogin, "Login");
         login.needs_you = false;
@@ -487,6 +485,16 @@ mod tests {
         assert_eq!(
             shown(&without_asked(only, &[ask])),
             sections(&[("day 2", &["Busy"])])
+        );
+        // A session that asks but is not waiting, such as a primary whose child asks, leaves its
+        // dated group too, and a group left empty goes.
+        let busy = crate::asks::HubAsk {
+            hub: HostId::new("hub"),
+            ask: crate::asks::tests::approval(&id(2, 0), "Run", "2026-12-28T09:00:00Z"),
+        };
+        assert_eq!(
+            shown(&without_asked(left, &[busy])),
+            sections(&[("Waiting for you", &["Login"])])
         );
     }
 

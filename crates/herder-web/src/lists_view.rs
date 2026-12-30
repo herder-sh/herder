@@ -158,7 +158,7 @@ pub fn Tasks(
                     .collect_view();
                 let heading = (!section.heading.is_empty()).then(|| {
                     view! {
-                        <h2 class="section-heading" class:attention=section.waiting>
+                        <h2 class="section-heading">
                             {section.heading}
                         </h2>
                     }
@@ -206,7 +206,7 @@ pub fn ProjectSessions(
             .collect_view();
         Some(view! {
             <section class="board-section asks-section">
-                <h2 class="section-heading attention">"Needs you"</h2>
+                <h2 class="section-heading">"Needs you"</h2>
                 <ul class="sessions card">{rows}</ul>
             </section>
         })

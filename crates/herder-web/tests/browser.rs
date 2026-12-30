@@ -3486,7 +3486,8 @@ async fn an_owner_adds_an_area_to_a_project() {
 }
 
 /// The hub's pending asks in the demo (`docs/specs/asks.md`): an approval of a session no task
-/// names, a question with choices of task t07's session, and a question to reply to.
+/// names, a question with choices of task t07's session, a question to reply to, and a question
+/// of an idle session on a machine no hub covers.
 fn pending_asks() -> serde_json::Value {
     serde_json::json!([
         {
@@ -3500,7 +3501,7 @@ fn pending_asks() -> serde_json::Value {
         },
         {
             "host_id": "devbox", "session_id": "01MAEHNBMT713AHNBNWGTY6P0T",
-            "project_id": "github.com/acme/web", "title": "Pricing page shows USD in the EU",
+            "project_id": "github.com/acme/web", "title": "Map pins vanish after zooming out",
             "entry_id": "t07",
             "request": {
                 "type": "question", "question_id": "qp1",
@@ -3517,6 +3518,16 @@ fn pending_asks() -> serde_json::Value {
                 "text": "How many requests a minute should a free key get?", "choices": [],
             },
             "asked_at": "2026-12-28T09:10:00Z",
+        },
+        {
+            "host_id": "studio", "session_id": "01MAEHNAPRM4J5CAD6PR5PJ3ZE",
+            "project_id": "github.com/acme/infra", "title": "Pin the Terraform providers",
+            "request": {
+                "type": "question", "question_id": "qp3",
+                "text": "Pin to the **exact** versions, or allow patch releases?",
+                "choices": ["Exact", "Patch releases"],
+            },
+            "asked_at": "2026-12-28T09:12:00Z",
         },
     ])
 }
@@ -3541,6 +3552,7 @@ async fn pending_asks_are_answered_on_the_tasks_board() {
     find(&root, ".column[data-col=done] [data-card]").await;
     let approval = "ask:devbox/01MAEHNC0WZ67DEC5SQ2KBPJT7/approval:ap1";
     let reply = "ask:devbox/01MAEHNA1MQSK2W04FJ2BWBJ77/question:qp2";
+    let pin = "ask:studio/01MAEHNAPRM4J5CAD6PR5PJ3ZE/question:qp3";
     // A card per ask above the ledger's own, oldest first: the task's own card for t07, which
     // left Working for it.
     assert_eq!(
@@ -3549,16 +3561,22 @@ async fn pending_asks_are_answered_on_the_tasks_board() {
             approval,
             "entry:t07",
             reply,
+            pin,
             "entry:t02",
             "entry:t03",
             "entry:t01"
         ]
     );
-    assert_eq!(text_of(&root, ".badge.tasks-needs"), "6");
+    assert_eq!(text_of(&root, ".badge.tasks-needs"), "7");
     let at = |card: &str| format!("[data-card='{card}']");
     assert_eq!(
         text_of(&root, &format!("{} .card-ask", at(approval))),
-        "Run `kubectl rollout undo deployment/api -n staging`"
+        "Run kubectl rollout undo deployment/api -n staging"
+    );
+    // Its line says the ask's Markdown without the marks.
+    assert_eq!(
+        text_of(&root, &format!("{} .card-ask", at(pin))),
+        "Pin to the exact versions, or allow patch releases?"
     );
     assert_eq!(
         text_of(&root, &format!("{} .card-title", at(approval))),
@@ -3641,7 +3659,8 @@ async fn pending_asks_are_answered_on_the_tasks_board() {
 #[wasm_bindgen_test]
 async fn a_project_and_the_hub_show_their_asks_at_the_top() {
     let (root, handle) = asks_app();
-    // The project's sessions' asks head its list, and their sessions leave its waiting group.
+    // The project's sessions' asks head its list, and their sessions leave every group below,
+    // idle ones included.
     click(&root, "button[data-project='github.com/acme/infra']").await;
     let row = find(&root, ".asks-section [data-ask-row]").await;
     assert!(
@@ -3658,30 +3677,44 @@ async fn a_project_and_the_hub_show_their_asks_at_the_top() {
         root.query_selector_all(".asks-section [data-ask-row]")
             .unwrap()
             .length(),
-        1
+        2
     );
+    for asking in ["01MAEHNC0WZ67DEC5SQ2KBPJT7", "01MAEHNAPRM4J5CAD6PR5PJ3ZE"] {
+        assert!(
+            root.query_selector(&format!(".task-list [data-session='{asking}']"))
+                .unwrap()
+                .is_none(),
+            "{asking} shows again below its ask"
+        );
+    }
+    find(&root, ".task-list [data-session]").await;
+    // A row's line is plain text.
     assert!(
-        root.query_selector(".task-list [data-session='01MAEHNC0WZ67DEC5SQ2KBPJT7']")
+        root.query_selector_all(".asks-section [data-ask-row]")
             .unwrap()
-            .is_none()
+            .get(1)
+            .and_then(|row| row.text_content())
+            .is_some_and(|text| text.contains("Pin to the exact versions") && !text.contains("**"))
     );
     // The agent's line, with no request of its own, names the oldest ask, with its answers.
     find_text(
         &root,
         ".agent-line-text.attention",
-        "Roll back the staging deploy: Run `kubectl rollout undo",
+        "Roll back the staging deploy: Run kubectl rollout undo",
     )
     .await;
     find(&root, ".agent-line-answers button[data-action=ask-allow]").await;
-    // The Hub's Needs you lists every ask.
+    // The Hub's Needs you lists every ask, and its status counts them: never "set up" above them.
     click(&root, "button[data-action=hub]").await;
     find(&root, ".needs-you .asks [data-ask-row]").await;
     assert_eq!(
         root.query_selector_all(".needs-you .asks [data-ask-row]")
             .unwrap()
             .length(),
-        3
+        4
     );
+    let status = text_of(&root, ".hub-status");
+    assert!(status.ends_with("need you"), "{status}");
     drop(handle);
     root.remove();
 }

@@ -446,9 +446,10 @@ fn lacks(machine: &Machine, need: HostNeed) -> Problem {
     }
 }
 
-/// The Hub's header line: "2 need you", or "Everything is set up".
-pub fn status(problems: &[Problem]) -> String {
-    match problems.iter().filter(|p| !p.suggestion).count() {
+/// The Hub's header line: "2 need you", counting the sessions' `asks` waiting too, or
+/// "Everything is set up".
+pub fn status(problems: &[Problem], asks: usize) -> String {
+    match problems.iter().filter(|p| !p.suggestion).count() + asks {
         0 => "Everything is set up".to_owned(),
         1 => "1 needs you".to_owned(),
         n => format!("{n} need you"),
@@ -935,8 +936,11 @@ mod tests {
             ]
         );
         assert_eq!(problems[2].detail, "trash-can runs 0.20.0.");
-        assert_eq!(status(&problems), "2 need you");
-        assert_eq!(status(&[]), "Everything is set up");
+        assert_eq!(status(&problems, 0), "2 need you");
+        assert_eq!(status(&problems, 2), "4 need you");
+        assert_eq!(status(&[], 0), "Everything is set up");
+        // Asks waiting are never "set up".
+        assert_eq!(status(&[], 1), "1 needs you");
     }
 
     #[test]

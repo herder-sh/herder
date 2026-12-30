@@ -224,6 +224,7 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
     });
     let tasks = TasksData::new(&ctx, places, asks.list);
     let tasks_sidebar = tasks.clone();
+    let needs_list = tasks.needs_list;
     let title = move || match page.get() {
         Page::Board => "Board".to_owned(),
         Page::Tasks => "Tasks".to_owned(),
@@ -500,7 +501,14 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
             <main class="content">
                 <Show when=headed>
                     <header class="pane-header">
-                        <button class="back" on:click=move |_| content.set(false)>
+                        <button class="back" on:click=move |_| {
+                            // On Tasks, Back leaves the Needs you list for the board first.
+                            if page.get_untracked() == Page::Tasks && needs_list.get_untracked() {
+                                needs_list.set(false);
+                            } else {
+                                content.set(false);
+                            }
+                        }>
                             <span aria-hidden="true">"‹ "</span>
                             "Back"
                         </button>
