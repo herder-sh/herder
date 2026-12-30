@@ -295,7 +295,11 @@ final class TranscriptScrollUITests: XCTestCase {
     @MainActor
     private static func aRoundInView(_ transcript: XCUIElement) -> Bool {
         let deadline = Date().addingTimeInterval(10)
+        // Three looks however long they take: on a loaded simulator one took 17 seconds, as rounds
+        // came and went, and found none though the newest was on screen.
+        var looks = 0
         repeat {
+            looks += 1
             if let snapshot = try? transcript.snapshot() {
                 let view = snapshot.frame
                 if rounds(in: snapshot).contains(where: { $0.frame.maxY > view.minY && $0.frame.minY < view.maxY }) {
@@ -303,7 +307,7 @@ final class TranscriptScrollUITests: XCTestCase {
                 }
             }
             Thread.sleep(forTimeInterval: 0.1)
-        } while Date() < deadline
+        } while Date() < deadline || looks < 3
         return false
     }
 
