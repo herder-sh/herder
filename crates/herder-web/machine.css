@@ -364,39 +364,112 @@ select {
   }
 }
 
-/* A machine's workload: plain figures, small native gauges, its warnings in the warning
-   colour (docs/specs/machine-workload.md). */
+/* A machine's workload (docs/specs/machine-workload.md), drawn as Activity Monitor draws it:
+   plain words and numbers, CPU and memory as bare lines in the secondary text colour, only a
+   figure the host warns of in the warning colour. No gauges, fills, tints or frames. */
 
-.workload-warning {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  color: var(--warning);
-  font-weight: 600;
+:root {
+  /* The warning colour, deepened toward the text on light so that small text in it reads. */
+  --warning-text: color-mix(in oklch, var(--warning) 62%, var(--foreground));
 }
 
-.task-line.workload-warning {
+@media (prefers-color-scheme: dark) {
+  :root {
+    --warning-text: var(--warning);
+  }
+}
+
+.workload-warning {
+  color: var(--warning-text);
+}
+
+p.workload-warning {
+  margin: 0 2px;
+}
+
+/* A share's line: a polyline, nothing else. */
+.sparkline {
+  display: block;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sparkline polyline {
+  vector-effect: non-scaling-stroke;
+}
+
+.figures-heading {
+  margin: 2px 2px 0;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.trends,
+.figures {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.trend {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px 12px;
+  color: var(--muted-foreground);
+}
+
+.trend.warn,
+.trend.warn .figure-number,
+.figure-row.warn .figure-number {
+  color: var(--warning-text);
+}
+
+.trend .sparkline {
+  width: 100%;
+}
+
+.trend-head,
+.figure-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.figure-row {
+  min-height: 44px;
+  align-items: center;
+  padding: 10px 14px;
+}
+
+.trend + .trend,
+.figure-row + .figure-row {
+  border-top: 1px solid var(--border);
+}
+
+.figure-label {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--foreground);
+}
+
+.figure-hint {
   font-size: 12px;
 }
 
-.task-line.workload-warning .glyph.warning {
-  width: 11px;
-  height: 10px;
+.figure-number {
   flex: none;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.workload-seen {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-}
-
-.workload .kv-row.usage meter {
-  flex: 0 1 120px;
-}
-
-.workload .gauge-value {
-  flex: 1;
-  min-width: 0;
+.trends + .figures {
+  margin-top: 6px;
 }

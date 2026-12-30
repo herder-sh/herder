@@ -135,6 +135,8 @@ mod skill_picker;
 #[cfg(target_arch = "wasm32")]
 mod skills_view;
 #[cfg(target_arch = "wasm32")]
+mod sparkline;
+#[cfg(target_arch = "wasm32")]
 mod splash;
 #[cfg(target_arch = "wasm32")]
 mod tasks_view;

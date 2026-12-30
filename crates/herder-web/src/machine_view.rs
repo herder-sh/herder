@@ -7,17 +7,19 @@ use std::collections::HashMap;
 
 use herder_client_core::{Client, ConnectionState, Error, Machine};
 use herder_protocol::{
-    CommandBody, CommandResult, HostId, HubWorkSettings, MAX_TURNS_LIMIT, Role, Timestamp,
-    UpdateWhen,
+    CommandBody, CommandResult, HostId, HostWarning, HubWorkSettings, MAX_TURNS_LIMIT, Role,
+    Timestamp, UpdateWhen,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::app::Ctx;
+use crate::hub;
 use crate::machine::{self, Answer, MODES, UpdateJob, UpdateProgress};
 use crate::passkey::Passkeys;
 use crate::session_view::Opened;
-use crate::workload;
+use crate::sparkline::Sparkline;
+use crate::workload::{self, History, Sample};
 
 /// What a machine said when asked, or why it did not.
 #[derive(Clone, Debug, PartialEq)]
@@ -165,21 +167,28 @@ pub fn MachinePage(ctx: Ctx, host_id: HostId, open: Callback<Opened>) -> impl In
     }
 }
 
-/// The machine's workload as its hub last heard it: what overloads it, its CPU, load,
-/// memory, swap, disk and uptime. Offline, when it was last seen, and the figures it last
-/// sent, labelled as such. A machine whose hub sends no stats shows no figures.
+/// The machine's workload as its hub last heard it: why it is overloaded as one line in the
+/// warning colour; under "Last 10 minutes", its CPU and memory as two full-width lines with the
+/// value now; then load average, swap, disk free and uptime as plain rows. Offline, when it was
+/// last seen and the figures it last sent as plain rows, labelled as last known, without lines.
+/// A machine whose hub sends no stats shows no figures.
 // screen: machine-workload
 #[component]
 fn Workload(ctx: Ctx, host_id: HostId) -> impl IntoView {
-    let machines = ctx.machines;
-    let heard = Memo::new(move |_| {
-        machines.with(|machines| {
-            let connected = machines
-                .iter()
-                .any(|m| m.host_id == host_id && m.connection == ConnectionState::Connected);
-            (connected, workload::heard(machines, &host_id))
+    let (machines, histories) = (ctx.machines, ctx.workload);
+    let heard = {
+        let host_id = host_id.clone();
+        Memo::new(move |_| {
+            machines.with(|machines| {
+                let connected = machines
+                    .iter()
+                    .any(|m| m.host_id == host_id && m.connection == ConnectionState::Connected);
+                (connected, workload::heard(machines, &host_id))
+            })
         })
-    });
+    };
+    let history =
+        Memo::new(move |_| histories.with(|h| h.get(&host_id).cloned().unwrap_or_default()));
     move || {
         let (connected, heard) = heard.get();
         let heard = heard?;
@@ -189,63 +198,111 @@ fn Workload(ctx: Ctx, host_id: HostId) -> impl IntoView {
             return None;
         }
         let now = Timestamp::now();
-        let seen = (!online).then(|| {
-            view! { <span>{workload::last_seen(heard.last_seen, now)}</span> }
-        });
-        let known = heard.stats.as_ref().filter(|_| !heard.online).map(|stats| {
-            view! { <span class="caption secondary-text">{workload::last_known(stats, now)}</span> }
-        });
-        let seen = (seen.is_some() || known.is_some())
-            .then(|| view! { <p class="workload-seen">{seen}{known}</p> });
-        let figures = heard.stats.map(|stats| {
-            let warning = workload::warnings(&stats).map(|warning| {
-                view! {
-                    <p class="workload-warning" role="status">
-                        <span class="glyph warning" aria-hidden="true"></span>
-                        {warning}
-                    </p>
-                }
-            });
-            let row = |label: &'static str, value: String, detail: Option<String>| {
-                view! {
-                    <div class="kv-row">
-                        <span class="kv-label secondary-text">{label}</span>
-                        <span class="kv-value">
-                            <span>
-                                {value}
-                                {detail.map(|d| view! { <span class="secondary-text">{format!(" · {d}")}</span> })}
-                            </span>
-                        </span>
-                    </div>
-                }
-            };
-            let gauge = |label: &'static str, value: String, share: f64| {
-                view! {
-                    <div class="kv-row usage">
-                        <span class="kv-label secondary-text">{label}</span>
-                        <meter min="0" max="1" low="0.7" high="0.9" optimum="0" value=share.to_string()></meter>
-                        <span class="gauge-value">{value}</span>
-                    </div>
-                }
-            };
+        let row = |label: &'static str, value: String, hint: Option<String>, warns: bool| {
             view! {
-                {warning}
-                <div class="kv">
-                    {gauge("CPU", workload::percent(stats.cpu_percent), (stats.cpu_percent / 100.0).clamp(0.0, 1.0))}
-                    {row("Load average", workload::load(&stats), Some(workload::cores(stats.cpu_cores)))}
-                    {gauge("Memory", workload::memory(&stats), workload::memory_share(&stats))}
-                    {row("Swap", workload::swap(&stats), None)}
-                    {row("Disk", workload::disk(&stats), None)}
-                    {row("Uptime", workload::uptime(stats.uptime_secs), None)}
-                </div>
+                <li class="figure-row" class:warn=warns>
+                    <span class="figure-label">
+                        {label}
+                        {hint.map(|hint| view! { <span class="figure-hint secondary-text">{hint}</span> })}
+                    </span>
+                    <span class="figure-number">{value}</span>
+                </li>
+            }
+        };
+        let warning = heard
+            .stats
+            .as_ref()
+            .and_then(workload::warnings)
+            .map(|warning| {
+                view! { <p class="workload-warning" role="status">{warning}</p> }
+            });
+        // Lines only for the figures its hub hears now: a machine reached straight while its hub
+        // does not hear it has last known ones.
+        let lines = heard.stats.clone().filter(|_| heard.online).map(|stats| {
+            let warns = |warning| stats.warnings.contains(&warning);
+            let (cpu_warns, memory_warns) = (warns(HostWarning::Load), warns(HostWarning::Swap));
+            let cpu = workload::percent(stats.cpu_percent);
+            let memory = (stats.memory_total_bytes > 0).then(|| {
+                (
+                    workload::percent(workload::memory_percent(&stats)),
+                    workload::memory(&stats),
+                )
+            });
+            view! {
+                <h3 class="figures-heading secondary-text">"Last 10 minutes"</h3>
+                <ul class="card trends">
+                    {move || trend("CPU", cpu.clone(), None, |s| s.cpu, &history.get(), cpu_warns)}
+                    {memory.clone().map(|(share, used)| {
+                        move || trend("Memory", share.clone(), Some(used.clone()), |s| s.memory, &history.get(), memory_warns)
+                    })}
+                </ul>
             }
         });
+        let rows = heard.stats.clone().map(|stats| {
+            let warns = |warning| stats.warnings.contains(&warning);
+            let known = (!heard.online).then(|| {
+                let memory = (stats.memory_total_bytes > 0)
+                    .then(|| row("Memory", workload::memory_share(&stats), None, false));
+                view! {
+                    {row("CPU", workload::percent(stats.cpu_percent), None, false)}
+                    {memory}
+                }
+            });
+            view! {
+                {known}
+                {row("Load average", workload::load(&stats), Some(workload::cores(stats.cpu_cores)), warns(HostWarning::Load))}
+                {row("Swap", workload::swap(&stats), None, false)}
+                {row("Disk", workload::disk(&stats), Some("Where its worktrees are".to_owned()), warns(HostWarning::Disk))}
+                {row("Uptime", workload::uptime(stats.uptime_secs), None, false)}
+            }
+        });
+        let seen = (!online).then(|| row("Last seen", hub::ago(heard.last_seen, now), None, false));
+        let footnote = heard.stats.as_ref().filter(|_| !heard.online).map(|stats| {
+            view! { <p class="footnote">{workload::last_known(stats, now)}</p> }
+        });
+        let title = if heard.online {
+            "Workload"
+        } else {
+            "Last known workload"
+        };
         Some(view! {
-            <Section title="Workload" class="workload">
-                {seen}
-                {figures}
-            </Section>
+            <section class="page-section workload">
+                <h2 class="section-heading">{title}</h2>
+                {warning}
+                {lines}
+                <ul class="card figures">{seen}{rows}</ul>
+                {footnote}
+            </section>
         })
+    }
+}
+
+/// A share over the last ten minutes: its name and the value now, then its full-width line, the
+/// value and line in the warning colour while the host warns of it. Only the value until two
+/// samples are in.
+fn trend(
+    label: &'static str,
+    share: String,
+    detail: Option<String>,
+    of: fn(&Sample) -> f64,
+    history: &History,
+    warns: bool,
+) -> impl IntoView + use<> {
+    let line = history.drawable().then(|| {
+        let label = format!("{label} over the last 10 minutes, now {share}");
+        view! { <Sparkline samples=history.samples().to_vec() value=of width=0 height=32 label=label /> }
+    });
+    view! {
+        <li class="trend" class:warn=warns>
+            <span class="trend-head">
+                <span class="figure-label">{label}</span>
+                <span class="figure-number">
+                    {share}
+                    {detail.map(|d| view! { <span class="secondary-text">{format!(" · {d}")}</span> })}
+                </span>
+            </span>
+            {line}
+        </li>
     }
 }
 
