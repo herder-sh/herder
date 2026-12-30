@@ -8,7 +8,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::app::Ctx;
-use crate::bridge;
+use crate::bridge::{self, Failure, Reach};
 use crate::paste::{self, InviteLink, Pasted};
 use crate::sign_in;
 
@@ -111,26 +111,44 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
             .get()
             .and_then(|pasted| pasted.sign_in_targets(&fingerprint.get()))
     };
-    // With `out_of_reach`, the words for a link a browser can't reach, signing in first readies
-    // the page to reach herder on this computer, and reaches the machines through its bridge;
-    // the words show once that reaches nothing either (docs/specs/web-local-bridge.md). Where
-    // the page probed herder on this computer, `nothing` says, calmly, which of the two didn't
-    // answer: the hub at its home address, or herder here too.
-    let failed = |out_of_reach: Option<String>, nothing: Option<String>| {
-        move |err: String| match (out_of_reach, nothing) {
-            (Some(_), Some(nothing)) if bridge::reached_nothing(&err) => Step::Unreached(nothing),
-            (Some(why), None) if bridge::reached_nothing(&err) => Step::OutOfReach(why),
-            _ => Step::Failed(err),
+    // For a link a browser can't reach itself (`reach`), signing in first readies the page to
+    // reach herder on this computer, and reaches the machines through its bridge; P40.30's
+    // words show once that reaches nothing either (docs/specs/web-local-bridge.md). Where the
+    // page probed herder on this computer, `nothing` says, calmly, which of the two didn't
+    // answer: the hub, or herder here too.
+    let failed = |reach: Reach, nothing: Option<String>| {
+        move |err: String| match bridge::failure(reach, nothing, err) {
+            Failure::Failed(err) => Step::Failed(err),
+            Failure::Unreached(nothing) => Step::Unreached(nothing),
+            Failure::OutOfReach(why) => Step::OutOfReach(why),
         }
     };
-    // What to say if signing in through herder on this computer, as it was `found`, reaches
-    // nothing of `targets`.
-    let nothing = |found: bridge::Found, targets: &[FleetMachine]| {
-        bridge::home_address(targets)
-            .and_then(|address| bridge::reached_nothing_words(found, &address))
+    // Readies the page to reach herder on this computer, from the click, then gives `targets`
+    // their way through its bridge, with what to say if that reaches nothing of them.
+    let bridged = move |ctx: Ctx, reach: Reach, targets: Vec<FleetMachine>, doing: &'static str| async move {
+        let found = match &reach {
+            Reach::Itself => return Ok((targets, None)),
+            _ => ctx
+                .reach_this_computer(|| step.set(Step::Working(bridge::ASKING)))
+                .await
+                .map_err(Step::Failed)?,
+        };
+        step.set(Step::Working(doing));
+        Ok(match reach {
+            Reach::Itself => (targets, None),
+            Reach::OutOfReach(_) => {
+                let said = bridge::home_address(&targets)
+                    .and_then(|address| bridge::reached_nothing_words(found, &address));
+                (bridge::through(targets), said)
+            }
+            Reach::BehindHub(machine) => (
+                bridge::to_itself(targets),
+                bridge::behind_hub_words(found, &machine),
+            ),
+        })
     };
     let passkey_ctx = ctx.clone();
-    let with_passkey = move |out_of_reach: Option<String>| {
+    let with_passkey = move |reach: Reach| {
         let Ok(pasted) = pasted.get() else { return };
         match targets() {
             Ok(targets) => {
@@ -139,23 +157,11 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
                 run(
                     "Signing in…",
                     Box::pin(async move {
-                        let (targets, said) = match &out_of_reach {
-                            None => (targets, None),
-                            Some(_) => {
-                                let found = ctx
-                                    .reach_this_computer(|| {
-                                        step.set(Step::Working(bridge::ASKING));
-                                    })
-                                    .await
-                                    .map_err(Step::Failed)?;
-                                step.set(Step::Working("Signing in…"));
-                                let said = nothing(found, &targets);
-                                (bridge::through(targets), said)
-                            }
-                        };
+                        let (targets, said) =
+                            bridged(ctx.clone(), reach.clone(), targets, "Signing in…").await?;
                         sign_in::with_passkey(&ctx, targets, pasted.passkeys(), expires)
                             .await
-                            .map_err(failed(out_of_reach, said))
+                            .map_err(failed(reach, said))
                     }),
                 );
             }
@@ -163,7 +169,7 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
         }
     };
     let code_ctx = ctx.clone();
-    let with_code = move |out_of_reach: Option<String>| match targets() {
+    let with_code = move |reach: Reach| match targets() {
         Ok(targets) => {
             let Some(target) = targets.into_iter().next() else {
                 return;
@@ -176,27 +182,23 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
             run(
                 "Asking for a code…",
                 Box::pin(async move {
-                    let (target, said) = match &out_of_reach {
-                        None => (target, None),
-                        Some(_) => {
-                            let found = ctx
-                                .reach_this_computer(|| step.set(Step::Working(bridge::ASKING)))
-                                .await
-                                .map_err(Step::Failed)?;
-                            step.set(Step::Working("Asking for a code…"));
-                            let said = nothing(found, std::slice::from_ref(&target));
-                            (bridge::through(vec![target]).remove(0), said)
-                        }
-                    };
+                    let (mut targets, said) = bridged(
+                        ctx.clone(),
+                        reach.clone(),
+                        vec![target],
+                        "Asking for a code…",
+                    )
+                    .await?;
+                    let target = targets.remove(0);
                     // Through herder on this computer, its app can approve with one tap.
-                    let bridged = target.clone();
+                    let approved = target.clone();
                     let shown = move |code: String, expires| {
-                        let app = bridge::app_link(&bridged, &code);
+                        let app = bridge::app_link(&approved, &code);
                         step.set(Step::Code { code, expires, app });
                     };
                     sign_in::with_code(&ctx, target, link_expires, shown)
                         .await
-                        .map_err(failed(out_of_reach, said))
+                        .map_err(failed(reach, said))
                 }),
             );
         }
@@ -230,12 +232,9 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
     let actions = move || {
         let pasted = kind()?;
         // Signing in to machines a browser can't reach would only fail, as if they were off.
-        let held: Vec<String> = held_ctx
-            .client
-            .machines()
-            .into_iter()
-            .map(|machine| machine.fingerprint)
-            .collect();
+        let machines = held_ctx.client.machines();
+        let held: Vec<String> = machines.iter().map(|m| m.fingerprint.clone()).collect();
+        let held_hubs: Vec<String> = machines.iter().map(|m| m.host_id.to_string()).collect();
         // Signing in may still reach them through herder on this computer: the words wait
         // until that fails too. Claiming and invites don't try.
         let out_of_reach = pasted.out_of_reach(&held);
@@ -244,6 +243,11 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
         {
             return Some(out_of_reach_view(why.clone()).into_any());
         }
+        let reach = match (&out_of_reach, pasted.behind_unknown_hub(&held, &held_hubs)) {
+            (Some(why), _) => Reach::OutOfReach(why.clone()),
+            (None, Some(machine)) => Reach::BehindHub(machine),
+            (None, None) => Reach::Itself,
+        };
         let view = match pasted {
             Pasted::Own(own) => {
                 let target = FleetMachine::at(own.hosts.clone(), own.fingerprint.clone());
@@ -277,10 +281,10 @@ pub fn AddMachine(ctx: Ctx, done: Callback<()>) -> impl IntoView {
             Pasted::Address(_) | Pasted::Fleet(_) | Pasted::Login(_) => {
                 let address = matches!(pasted, Pasted::Address(_));
                 let (with_passkey, with_code) = (with_passkey.clone(), with_code.clone());
-                let for_code = out_of_reach.clone();
+                let for_code = reach.clone();
                 view! {
                     <div class="actions">
-                        <button class="primary" data-action="passkey" on:click=move |_| with_passkey(out_of_reach.clone())>
+                        <button class="primary" data-action="passkey" on:click=move |_| with_passkey(reach.clone())>
                             "Sign in with a passkey"
                         </button>
                         <button class="secondary" data-action="code" on:click=move |_| with_code(for_code.clone())>

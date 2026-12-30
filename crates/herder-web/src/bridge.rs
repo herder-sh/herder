@@ -158,11 +158,87 @@ pub fn reached_nothing_words(found: Found, address: &str) -> Option<String> {
              or update herder on this computer, then try again."
         )),
         Found::Herder => Some(format!(
-            "herder on this computer can't reach your hub at {address} either. Join your home \
-             network, or check that the hub is on and that this computer is linked to it, then \
-             try again."
+            "herder on this computer can't reach your hub at {address} {EITHER}"
         )),
         Found::Unprobed => None,
+    }
+}
+
+/// `targets`, with the bridge's address first for each one a browser can't open, by its own
+/// fingerprint: for machines reached only through a hub the link doesn't name, whose
+/// fingerprint the page can't give the bridge. The bridge takes the page to the machine itself
+/// when it is this computer's, and refuses any other, as a hub it doesn't link to.
+pub fn to_itself(targets: Vec<FleetMachine>) -> Vec<FleetMachine> {
+    targets
+        .into_iter()
+        .map(|mut machine| {
+            let opened = machine
+                .hosts
+                .iter()
+                .any(|host| crate::paste::browser_opens(host));
+            if let Some(url) = url(&machine.fingerprint).filter(|_| !opened) {
+                machine.hosts.insert(0, url);
+            }
+            machine
+        })
+        .collect()
+}
+
+/// What the page says when a sign-in to `machine`, which the browser reaches only through a
+/// hub the link doesn't name ([`crate::paste::Pasted::behind_unknown_hub`]), reached nothing,
+/// as `found` says of herder on this computer; `None` to keep the words for reaching nothing,
+/// for a page that probed nothing.
+pub fn behind_hub_words(found: Found, machine: &str) -> Option<String> {
+    match found {
+        Found::Nothing => Some(format!(
+            "This browser reaches {machine} only through your hub, which is on your home \
+             network only. Start or update herder on this computer, then try again."
+        )),
+        Found::Herder => Some(format!(
+            "herder on this computer can't reach your hub {EITHER}"
+        )),
+        Found::Unprobed => None,
+    }
+}
+
+/// How the page goes on when herder on this computer answered and still reached no hub.
+const EITHER: &str = "either. Join your home network, or check that the hub is on and that \
+     this computer is linked to it, then try again.";
+
+/// How signing in reaches what was pasted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// The browser reaches it itself, as far as it can tell.
+    Itself,
+    /// Only through herder on this computer, if at all: with P40.30's words for when that
+    /// reaches nothing either.
+    OutOfReach(String),
+    /// Only through a hub the link doesn't name, so through herder on this computer only if
+    /// the machine is its own: with what names the machine.
+    BehindHub(String),
+}
+
+/// What the page says of a sign-in that failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failure {
+    /// What went wrong, as an error.
+    Failed(String),
+    /// Which of the hub and herder on this computer didn't answer, said calmly.
+    Unreached(String),
+    /// P40.30's words for a link out of a browser's reach.
+    OutOfReach(String),
+}
+
+/// What the page says once signing in, which reached the machines as `reach` says, failed
+/// with `err`: with `nothing`, which of the hub and herder on this computer didn't answer,
+/// when it reached nothing; else, for a link out of reach, P40.30's words. A hub that answered
+/// and refused keeps its own words.
+pub fn failure(reach: Reach, nothing: Option<String>, err: String) -> Failure {
+    match (reach, nothing) {
+        (Reach::Itself, _) => Failure::Failed(err),
+        (_, Some(nothing)) if reached_nothing(&err) => Failure::Unreached(nothing),
+        (Reach::OutOfReach(why), None) if reached_nothing(&err) => Failure::OutOfReach(why),
+        _ => Failure::Failed(err),
     }
 }
 
@@ -360,6 +436,85 @@ mod tests {
         assert!(said.contains("Join your home network"), "{said}");
         // A page on this computer probed nothing: P40.30's words stay.
         assert_eq!(reached_nothing_words(Found::Unprobed, &address), None);
+    }
+
+    #[test]
+    fn a_machine_behind_a_hub_the_link_doesnt_name_says_which_didnt_answer() {
+        // Nothing answered on 7450, or a herder too old to open the probe.
+        assert_eq!(
+            behind_hub_words(Found::Nothing, "studio").unwrap(),
+            "This browser reaches studio only through your hub, which is on your home network \
+             only. Start or update herder on this computer, then try again."
+        );
+        // herder here answered, and reached no hub either.
+        assert_eq!(
+            behind_hub_words(Found::Herder, "studio").unwrap(),
+            "herder on this computer can't reach your hub either. Join your home network, or \
+             check that the hub is on and that this computer is linked to it, then try again."
+        );
+        assert_eq!(behind_hub_words(Found::Unprobed, "studio"), None);
+    }
+
+    #[test]
+    fn a_machine_behind_a_hub_the_link_doesnt_name_goes_through_the_bridge_to_itself() {
+        let mac = FleetMachine::at(
+            vec!["192.168.1.112:7447".into(), "hub://hub-1".into()],
+            "cd".repeat(32),
+        );
+        let tunneled = FleetMachine::at(vec!["wss://box.example.com".into()], "ef".repeat(32));
+        let bridged = to_itself(vec![mac.clone(), tunneled.clone()]);
+        assert_eq!(bridged[0].hosts[0], url(&"cd".repeat(32)).unwrap());
+        assert_eq!(bridged[0].hosts[1..], mac.hosts[..]);
+        // One a browser opens itself needs no bridge.
+        assert_eq!(bridged[1], tunneled);
+        // `through` leaves it alone: it counts on the hub's bridge.
+        assert_eq!(through(vec![mac.clone()]), vec![mac]);
+    }
+
+    #[test]
+    fn a_machine_behind_a_hub_the_link_doesnt_name_never_says_the_generic_words_for_a_cause() {
+        use crate::sign_in_words::{BUSY, not_connected};
+        let reach = || Reach::BehindHub("studio".to_owned());
+        // Nothing answered on this computer, or herder there answered and reached no hub.
+        for found in [Found::Nothing, Found::Herder] {
+            let said = behind_hub_words(found, "studio");
+            assert_eq!(
+                failure(reach(), said.clone(), UNREACHABLE.to_owned()),
+                Failure::Unreached(said.unwrap())
+            );
+        }
+        // The hub answered and refused: its own words.
+        let said = behind_hub_words(Found::Herder, "studio");
+        for refused in [not_connected("studio"), BUSY.to_owned()] {
+            assert_eq!(
+                failure(reach(), said.clone(), refused.clone()),
+                Failure::Failed(refused)
+            );
+        }
+        // A page on this computer probed nothing, and can say no more than that.
+        assert_eq!(
+            failure(reach(), None, UNREACHABLE.to_owned()),
+            Failure::Failed(UNREACHABLE.to_owned())
+        );
+    }
+
+    #[test]
+    fn a_link_out_of_reach_falls_back_to_p40_30s_words() {
+        let why = "Your hub has no address a browser can reach.".to_owned();
+        let reach = || Reach::OutOfReach(why.clone());
+        assert_eq!(
+            failure(reach(), None, UNREACHABLE.to_owned()),
+            Failure::OutOfReach(why.clone())
+        );
+        assert_eq!(
+            failure(reach(), Some("which".into()), UNREACHABLE.to_owned()),
+            Failure::Unreached("which".into())
+        );
+        // A link the browser reaches itself keeps every failure's own words.
+        assert_eq!(
+            failure(Reach::Itself, Some("which".into()), UNREACHABLE.to_owned()),
+            Failure::Failed(UNREACHABLE.to_owned())
+        );
     }
 
     #[test]
