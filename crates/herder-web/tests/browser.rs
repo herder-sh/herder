@@ -3679,6 +3679,8 @@ async fn a_project_and_the_hub_show_their_asks_at_the_top() {
             .length(),
         2
     );
+    // Once the list below shows, neither asking session is in it.
+    find(&root, ".task-list [data-session]").await;
     for asking in ["01MAEHNC0WZ67DEC5SQ2KBPJT7", "01MAEHNAPRM4J5CAD6PR5PJ3ZE"] {
         assert!(
             root.query_selector(&format!(".task-list [data-session='{asking}']"))
@@ -3687,7 +3689,6 @@ async fn a_project_and_the_hub_show_their_asks_at_the_top() {
             "{asking} shows again below its ask"
         );
     }
-    find(&root, ".task-list [data-session]").await;
     // A row's line is plain text.
     assert!(
         root.query_selector_all(".asks-section [data-ask-row]")
