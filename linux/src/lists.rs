@@ -518,6 +518,29 @@ impl<'a> Lists<'a> {
             tasks.push(self.task(machine, head));
         }
         tasks.retain(|task| query.is_empty() || matches(task, &query));
+        let mut asks = self.asks_in(section);
+        asks.retain(|ask| {
+            query.is_empty()
+                || [ask.title(), crate::asks::line(&ask.ask)]
+                    .iter()
+                    .any(|text| text.to_lowercase().contains(&query))
+        });
+        // A project's list tops with its sessions' asks, and the rows that open those
+        // sessions stand for them: they are not listed again below.
+        if matches!(section, Section::Project(_)) {
+            let asking: HashSet<(&HostId, &SessionId)> = asks
+                .iter()
+                .map(|ask| (&ask.ask.host_id, &ask.ask.session_id))
+                .collect();
+            let shown: HashSet<SessionKey> = self
+                .heads()
+                .filter(|(machine, head)| {
+                    asking.contains(&(runs_on(machine, head), &head.session_id))
+                })
+                .map(|(machine, head)| key(machine, head))
+                .collect();
+            tasks = without(tasks, &shown);
+        }
         newest(&mut tasks, |task| task.created);
         let (archived, mut live): (Vec<Task>, Vec<Task>) = tasks
             .into_iter()
@@ -565,13 +588,6 @@ impl<'a> Lists<'a> {
         requests.retain(|request| {
             query.is_empty()
                 || [&request.title, &request.machine]
-                    .iter()
-                    .any(|text| text.to_lowercase().contains(&query))
-        });
-        let mut asks = self.asks_in(section);
-        asks.retain(|ask| {
-            query.is_empty()
-                || [ask.title(), crate::asks::line(&ask.ask)]
                     .iter()
                     .any(|text| text.to_lowercase().contains(&query))
         });
@@ -954,6 +970,21 @@ impl<'a> Lists<'a> {
             .find(|project| project.project_id == *id)
             .map_or_else(|| id.to_string(), |project| project.name.clone())
     }
+}
+
+/// `tasks` without those of `keys`: the children of one left out take its place.
+fn without(tasks: Vec<Task>, keys: &HashSet<SessionKey>) -> Vec<Task> {
+    let mut kept = Vec::new();
+    for mut task in tasks {
+        let children = without(std::mem::take(&mut task.children), keys);
+        if keys.contains(&task.key) {
+            kept.extend(children);
+        } else {
+            task.children = children;
+            kept.push(task);
+        }
+    }
+    kept
 }
 
 /// `tasks` newest first by `at`; ties, and tasks without one, newest created first: session
@@ -1675,6 +1706,16 @@ pub mod tests {
             |_| "Today".to_owned(),
         );
         assert_eq!(project.asks.len(), 1);
+        // The ask's row stands for s1 in its project's list: s1 is not listed again below,
+        // and its helper s2 takes its place.
+        let listed: Vec<&str> = project
+            .days
+            .iter()
+            .flat_map(|(_, tasks)| tasks)
+            .map(|task| task.key.session_id.as_str())
+            .collect();
+        assert!(!listed.contains(&"s1"), "{listed:?}");
+        assert!(listed.contains(&"s2"), "{listed:?}");
         let s1 = view
             .days
             .iter()

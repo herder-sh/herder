@@ -9635,7 +9635,9 @@ fn each_pending_ask_tops_needs_you_and_is_answered_in_place() {
             "trip-planner · Bugs"
         ]
     );
-    assert!(has(&pins, "Allow") && has(&pins, "Deny"), "{pins:?}");
+    // Deny, then Allow: the affirmative button last.
+    let at_pins = |label: &str| pins.iter().position(|t| t == label).expect(label);
+    assert!(at_pins("Deny") < at_pins("Allow"), "{pins:?}");
     let copy = card_texts(&window, "Empty-state copy");
     assert_eq!(
         &copy[..3],
@@ -9763,6 +9765,16 @@ fn a_projects_list_tops_with_its_sessions_asks() {
     assert_eq!(texts[0], "Needs you  2", "{texts:?}");
     assert!(has(&texts, "Which wording for the empty state?"));
     assert!(!has(&texts, "Bash: cargo publish"), "{texts:?}");
+    // Each row says the session first, the ask under it, then Deny before Allow.
+    let at = |text: &str| texts.iter().position(|t| t == text).expect(text);
+    assert_eq!(
+        at("Bash: npm run e2e"),
+        at("Map pins vanish after zooming out") + 2
+    );
+    assert!(at("Bash: npm run e2e") < at("Deny") && at("Deny") < at("Allow"));
+    // The session that asks is not listed again below its ask; the others are.
+    assert!(!has(&texts, "Title of s-pins"), "{texts:?}");
+    assert!(has(&texts, "Title of s-worker"), "{texts:?}");
     // Answered in place, as on the board.
     let list = window.list_for_test();
     buttons_in(&list, "Deny")[0].emit_clicked();
@@ -9833,7 +9845,8 @@ fn the_agents_line_names_the_oldest_ask_when_it_has_none_of_its_own() {
         has(&window.agent_line().texts(), "Dark theme: Bash: npm test")
     });
     let texts = window.agent_line().texts();
-    assert!(has(&texts, "Allow") && has(&texts, "Deny"), "{texts:?}");
+    let at = |label: &str| texts.iter().position(|t| t == label).expect(label);
+    assert!(at("Deny") < at("Allow"), "Deny, then Allow: {texts:?}");
 }
 
 #[gtk::test]

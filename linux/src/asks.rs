@@ -92,13 +92,15 @@ pub fn all(machines: &[Machine]) -> Vec<HubAsk> {
     asks
 }
 
-/// What an ask says, in one line: the approval's summary or the question's first line.
+/// What an ask says, in one line: the approval's summary or the question's first line, its
+/// inline Markdown marks dropped.
 pub fn line(ask: &PendingAsk) -> String {
     let text = match &ask.request {
         AskRequest::Approval { summary, .. } => summary,
         AskRequest::Question { text, .. } => text,
     };
-    let line = crate::session::first_line(text);
+    let line = crate::markdown::plain(crate::session::first_line(text));
+    let line = line.trim();
     if line.is_empty() {
         match &ask.request {
             AskRequest::Approval { .. } => "Needs your approval".to_owned(),
@@ -356,7 +358,7 @@ pub fn answer_widget(ask: &HubAsk, answers: &Answers) -> gtk::Box {
     let root = gtk::Box::new(gtk::Orientation::Vertical, 4);
     root.add_css_class("ask-answers");
     let standing = answers.standing(&ask.id());
-    // Allow and Deny, or Open, side by side; choices one under another, each as wide as
+    // Deny and Allow, or Open, side by side; choices one under another, each as wide as
     // its words.
     let vertical = matches!(way(&ask.ask), Way::Choices(_));
     let controls = gtk::Box::new(
@@ -375,9 +377,10 @@ pub fn answer_widget(ask: &HubAsk, answers: &Answers) -> gtk::Box {
     };
     match way(&ask.ask) {
         Way::Decide => {
+            // Deny, then Allow: the affirmative button last, as GNOME, Mac and web have it.
             for (label, decision) in [
-                ("Allow", ApprovalDecision::Allow),
                 ("Deny", ApprovalDecision::Deny),
+                ("Allow", ApprovalDecision::Allow),
             ] {
                 let button = small(label);
                 let (answers, ask) = (answers.clone(), ask.clone());
@@ -503,8 +506,9 @@ fn collect(widget: &gtk::Widget, found: &mut Vec<gtk::Entry>) {
     }
 }
 
-/// An ask as a row of a list: the session that asks, how long ago, the ask's line and its
-/// answer. It sits in a `task-card` list, as the sessions do.
+/// An ask as a row of a list: the session that asks, bold, and how long ago; the ask's line
+/// under it, then the session's project where the list does not say it; and its answer. It sits in a `task-card` list, as the sessions do,
+/// and its title opens the session.
 // screen: ask-row
 pub fn row(ask: &HubAsk, answers: &Answers, place: &str, now: Timestamp) -> gtk::ListBoxRow {
     let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
@@ -515,44 +519,48 @@ pub fn row(ask: &HubAsk, answers: &Answers, place: &str, now: Timestamp) -> gtk:
     glyph.set_valign(gtk::Align::Start);
     glyph.set_width_request(18);
     line.append(&glyph);
-    let text = gtk::Box::new(gtk::Orientation::Vertical, 4);
+    let text = gtk::Box::new(gtk::Orientation::Vertical, 2);
     text.set_hexpand(true);
     let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-    let title = gtk::Label::builder()
-        .label(self::line(&ask.ask))
-        .xalign(0.0)
-        .hexpand(true)
-        .wrap(true)
-        .wrap_mode(pango::WrapMode::WordChar)
-        .build();
-    title.add_css_class("row-title");
-    top.append(&title);
-    let age = gtk::Label::new(Some(&crate::lists::age(ask.ask.asked_at, now)));
-    age.add_css_class("meta");
-    age.set_valign(gtk::Align::Start);
-    top.append(&age);
-    text.append(&top);
-    let mut meta = ask.title();
-    if !place.is_empty() {
-        meta.push_str(" · ");
-        meta.push_str(place);
-    }
     let session = gtk::Button::builder()
         .child(
             &gtk::Label::builder()
-                .label(&meta)
+                .label(ask.title())
                 .xalign(0.0)
                 .ellipsize(pango::EllipsizeMode::End)
-                .css_classes(["meta"])
+                .css_classes(["row-title"])
                 .build(),
         )
         .halign(gtk::Align::Start)
+        .hexpand(true)
         .tooltip_text("Open the session")
         .css_classes(["flat", "ask-session"])
         .build();
     let (answers_open, opened) = (answers.clone(), ask.clone());
     session.connect_clicked(move |_| answers_open.open(&opened));
-    text.append(&session);
+    top.append(&session);
+    let age = gtk::Label::new(Some(&crate::lists::age(ask.ask.asked_at, now)));
+    age.add_css_class("meta");
+    top.append(&age);
+    text.append(&top);
+    // What it asks, under the session's title, as a session's summary sits.
+    let asked = gtk::Label::builder()
+        .label(self::line(&ask.ask))
+        .xalign(0.0)
+        .wrap(true)
+        .wrap_mode(pango::WrapMode::WordChar)
+        .css_classes(["summary", "dim-label"])
+        .build();
+    text.append(&asked);
+    if !place.is_empty() {
+        let meta = gtk::Label::builder()
+            .label(place)
+            .xalign(0.0)
+            .ellipsize(pango::EllipsizeMode::End)
+            .css_classes(["meta"])
+            .build();
+        text.append(&meta);
+    }
     text.append(&answer_widget(ask, answers));
     line.append(&text);
     gtk::ListBoxRow::builder()
@@ -781,6 +789,37 @@ mod tests {
         assert!(!covers(&offline, &HostId::new("box")));
         assert!(covers(&machines, &HostId::new("box")));
         assert!(!covers(&machines, &HostId::new("elsewhere")));
+    }
+
+    #[test]
+    fn an_asks_line_is_its_first_line_without_markdown_marks() {
+        assert_eq!(
+            line(&approval(
+                "box",
+                "s1",
+                "a1",
+                "Run `npm test` **now**",
+                "p",
+                at(0)
+            )),
+            "Run npm test now"
+        );
+        assert_eq!(
+            line(&question(
+                "box",
+                "s1",
+                "q",
+                "\nShip *this* to [prod](https://x.dev)?\nIt is ready.",
+                &[],
+                "p",
+                at(0)
+            )),
+            "Ship this to prod?"
+        );
+        assert_eq!(
+            line(&approval("box", "s1", "a1", "``", "p", at(0))),
+            "Needs your approval"
+        );
     }
 
     #[test]

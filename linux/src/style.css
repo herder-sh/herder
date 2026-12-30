@@ -1510,6 +1510,7 @@ button.ask-session {
   padding: 0;
   min-height: 0;
 }
-button.ask-session label {
-  font-weight: normal;
+/* The asking session's title opens it: a bold row title, not a button's label. */
+button.ask-session label.row-title {
+  font-weight: 700;
 }

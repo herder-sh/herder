@@ -4318,7 +4318,7 @@ fn asks_screenshots() {
             "devbox",
             "s-alert",
             "q-alert",
-            "What should the price alert's subject line say?",
+            "What should the `price_alert` email's **subject line** say?",
             &[],
             TRIP,
             at(6),

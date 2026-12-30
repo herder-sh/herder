@@ -190,6 +190,24 @@ pub fn inline(text: &str) -> String {
     out
 }
 
+/// `text` without its inline Markdown marks, for a line that shows plain text: `code`,
+/// **strong** and *emphasis* lose their marks, and a [link](url) keeps its label.
+pub fn plain(text: &str) -> String {
+    let mut markup = inline(text);
+    // Pango's markup has no links: a link keeps its label.
+    while let Some(start) = markup.find("<a href=\"") {
+        let Some(end) = markup[start..].find("\">") else {
+            break;
+        };
+        markup.replace_range(start..start + end + 2, "");
+    }
+    let markup = markup.replace("</a>", "");
+    // `inline` always makes markup Pango parses; should it not, the text stays as it is.
+    gtk::pango::parse_markup(&markup, '\0')
+        .map(|(_, plain, _)| plain.to_string())
+        .unwrap_or_else(|_| text.to_owned())
+}
+
 /// Whether the `*` or `_` starting `rest`, after `prev`, opens emphasis (`open` false) or
 /// closes it: an opening mark starts a word and is closed later; `snake_case` and `2 * 3`
 /// are not emphasis.
@@ -240,6 +258,16 @@ mod tests {
             "snake_case_name and 2 * 3"
         );
         assert_eq!(inline("**open"), "**open");
+    }
+
+    #[test]
+    fn plain_drops_the_inline_marks() {
+        assert_eq!(
+            plain("Run `cargo test` on **all** of *it* & <b>"),
+            "Run cargo test on all of it & <b>"
+        );
+        assert_eq!(plain("see [the docs](https://x.dev/a)."), "see the docs.");
+        assert_eq!(plain("snake_case and 2 * 3"), "snake_case and 2 * 3");
     }
 
     #[test]
