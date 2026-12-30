@@ -289,6 +289,8 @@ impl Hub {
                 cliproxyapi_relay: false,
                 relay_grant: None,
                 wireguard: None,
+                host_id: None,
+                host_name: None,
             })];
         }
         let Some(host) = link.host.clone() else {

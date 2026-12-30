@@ -73,6 +73,10 @@ pastes an address.
 - The bridge names its hub only to the origins it already admits (`https://app.herder.sh`,
   and loopback pages in debug builds). Any local process could read the same from herder's
   config, so it reveals nothing new.
+- A host doesn't otherwise know its hub's name or host id, so the hub's hello to a host
+  (`HubHello`) now carries both (`host_id`, `host_name`, optional, absent from older hubs).
+  The host keeps them in memory; the probe names the hub by fingerprint alone until the hub
+  has said hello since the daemon started, and the web app then says "your hub".
 
 ## Work items
 

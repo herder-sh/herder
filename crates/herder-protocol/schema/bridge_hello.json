@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BridgeHello",
+  "description": "What the bridge's probe, [`bridge_path`] with no target, says before it closes: one text\nframe of JSON naming this computer's machine and, when it is linked, its hub. The web app\nneeds no link to sign in through the bridge: it pins the hub, or the machine on its own,\nby the fingerprint named here. The bridge says it only to the origins it admits; any\nprocess on the computer can read the same from herder's config.",
+  "type": "object",
+  "properties": {
+    "hub": {
+      "description": "The hub that machine is linked to; absent when it is linked to none.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BridgeHub"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "machine": {
+      "description": "The machine whose daemon runs the bridge.",
+      "$ref": "#/$defs/BridgeMachine"
+    }
+  },
+  "required": [
+    "machine"
+  ],
+  "$defs": {
+    "BridgeHub": {
+      "description": "The hub a machine is linked to, in a [`BridgeHello`].",
+      "type": "object",
+      "properties": {
+        "fingerprint": {
+          "description": "SHA-256 of its certificate, lowercase hex: [`bridge_path`]'s target for a stream to it.",
+          "type": "string"
+        },
+        "host_id": {
+          "description": "Its host id, as its hello to the machine named it ([`crate::HubHello::host_id`]);\nabsent when `name` is.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HostId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "description": "Its display name, as its hello to the machine named it ([`crate::HubHello::host_name`]);\nabsent until the machine has reached it since its daemon started, or from an older\nhub.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "fingerprint"
+      ]
+    },
+    "BridgeMachine": {
+      "description": "The machine whose daemon runs the bridge, in a [`BridgeHello`].",
+      "type": "object",
+      "properties": {
+        "fingerprint": {
+          "description": "SHA-256 of its certificate, lowercase hex: [`bridge_path`]'s target for a stream to it.",
+          "type": "string"
+        },
+        "host_id": {
+          "description": "Its host id.",
+          "$ref": "#/$defs/HostId"
+        },
+        "name": {
+          "description": "Its display name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "host_id",
+        "name",
+        "fingerprint"
+      ]
+    },
+    "HostId": {
+      "description": "Identifies a host running a daemon; a ULID string, opaque to receivers.",
+      "type": "string"
+    }
+  }
+}

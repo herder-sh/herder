@@ -37,9 +37,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use herder_protocol::{RelayError, RelayErrorCode, Timestamp, bridge_path, bridge_target};
+use futures_util::SinkExt as _;
+use herder_protocol::{
+    BridgeHello, BridgeHub, BridgeMachine, RelayError, RelayErrorCode, Timestamp, bridge_path,
+    bridge_target,
+};
 use tokio::io::{AsyncRead, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
+use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument as _, debug, info, warn};
@@ -47,6 +52,7 @@ use tracing::{Instrument as _, debug, info, warn};
 use super::tunnel::{self, Frames, Gate, Transport};
 use super::{Backend, Shared, conn};
 use crate::auth::{LoginOrigin, canonical};
+use crate::config::HubConfig;
 use crate::hub::upgrade;
 
 /// Streams to the hub open at once. A browser holds one to the hub and one for each machine
@@ -158,9 +164,10 @@ impl Bridge {
 enum Target {
     Hub,
     Own,
-    /// The web app's probe, `/bridge/` with no machine: answered and closed at once, without a
-    /// dial, so the page learns that herder runs on this computer. A browser tells a WebSocket
-    /// that opened from one refused, but not a refusal from nothing listening.
+    /// The web app's probe, `/bridge/` with no machine: answered, without a dial, with one
+    /// [`BridgeHello`] naming this machine and its hub, then closed. So the page learns that
+    /// herder runs on this computer, and which machines it may pin. A browser tells a
+    /// WebSocket that opened from one refused, but not a refusal from nothing listening.
     Probe,
 }
 
@@ -264,8 +271,14 @@ async fn serve<B: Backend>(
             let _ = upgrade.refuse(status, None).await;
         }
         Ok(Target::Probe) => {
+            let said = hello(&shared, hub.as_ref());
             if let Ok(mut ws) = upgrade.accept(frames()).await {
-                let _ = tokio::time::timeout(REQUEST_TIMEOUT, ws.close(None)).await;
+                let _ = tokio::time::timeout(REQUEST_TIMEOUT, async {
+                    let text = serde_json::to_string(&said).unwrap_or_default();
+                    ws.send(Message::text(text)).await?;
+                    ws.close(None).await
+                })
+                .await;
             }
         }
         Ok(Target::Own) => own(upgrade, peer, &bridge, shared, cancel).await,
@@ -273,6 +286,29 @@ async fn serve<B: Backend>(
             let target = hub.map(|hub| hub.fingerprint).unwrap_or_default();
             to_hub(upgrade, (origin, target), &bridge, &shared, cancel).await;
         }
+    }
+}
+
+/// What the probe says: this machine, and the hub it is linked to, `hub`.
+fn hello<B: Backend>(shared: &Shared<B>, hub: Option<&HubConfig>) -> BridgeHello {
+    BridgeHello {
+        machine: BridgeMachine {
+            host_id: shared.host.id.clone(),
+            name: shared.host.name.clone(),
+            fingerprint: shared.tls.fingerprint().to_owned(),
+        },
+        hub: hub.map(|hub| {
+            let named = shared
+                .link
+                .get()
+                .and_then(|link| link.hub_named(&hub.fingerprint));
+            let (host_id, name) = named.unzip();
+            BridgeHub {
+                fingerprint: hub.fingerprint.clone(),
+                name,
+                host_id,
+            }
+        }),
     }
 }
 

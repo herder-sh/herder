@@ -391,6 +391,7 @@ impl Daemon {
             commands: Arc::default(),
             relayed: Arc::default(),
             route: HubRoute::new(dir.to_owned(), None),
+            named: Default::default(),
         };
         tokio::spawn(replicator.run(shutdown.clone()));
         Self {

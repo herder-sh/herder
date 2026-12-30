@@ -210,6 +210,7 @@ async fn host(dir: &Path, hub: &Hub, shell: Shell, shutdown: CancellationToken) 
         commands: Arc::default(),
         relayed: Arc::default(),
         route: herder_daemon::hub::route::HubRoute::new(dir.to_path_buf(), None),
+        named: Default::default(),
     };
     tokio::spawn(replicator.run(shutdown));
     sessions

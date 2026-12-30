@@ -164,6 +164,7 @@ impl HostDaemon {
                 commands: Arc::default(),
                 relayed: Arc::default(),
                 route: route::HubRoute::new(self.dir.clone(), None),
+                named: Default::default(),
             }
             .run(self.stop.child_token()),
         );

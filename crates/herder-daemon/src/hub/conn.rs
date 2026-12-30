@@ -257,6 +257,8 @@ async fn serve(
             cliproxyapi_relay: false,
             relay_grant: None,
             wireguard: None,
+            host_id: None,
+            host_name: None,
         };
         send(ws, HubMessage::Hello(answer)).await?;
         bail!(
@@ -368,6 +370,8 @@ async fn serve(
         cliproxyapi_relay: proxy_relayed,
         relay_grant: grant,
         wireguard,
+        host_id: Some(shared.host_id.clone()),
+        host_name: Some(shared.host_name.clone()),
     };
     send(ws, HubMessage::Hello(answer)).await?;
 
@@ -467,6 +471,8 @@ async fn backup(ws: &mut Ws, shared: &Shared, host: &HostId, cap: Option<u64>) -
             cliproxyapi_relay: false,
             relay_grant: None,
             wireguard: None,
+            host_id: None,
+            host_name: None,
         }),
     )
     .await?;

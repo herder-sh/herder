@@ -733,6 +733,74 @@ async fn the_bridge_refuses_what_is_not_the_web_app_without_dialling() {
     fleet.stop().await;
 }
 
+/// What the bridge's probe says before it closes, read as the web app reads it.
+async fn probe(port: u16) -> herder_protocol::BridgeHello {
+    use futures_util::StreamExt as _;
+    use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest as _};
+    let mut request = format!("ws://127.0.0.1:{port}{}", bridge_path(""))
+        .into_client_request()
+        .unwrap();
+    request
+        .headers_mut()
+        .insert("Origin", WEB_APP.parse().unwrap());
+    let (mut ws, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let Some(Ok(Message::Text(text))) = ws.next().await else {
+        panic!("the probe said nothing");
+    };
+    // Then it closes.
+    assert!(matches!(
+        ws.next().await,
+        Some(Ok(Message::Close(_))) | None
+    ));
+    serde_json::from_str(&text).unwrap()
+}
+
+/// The web app's probe learns, with no link, which machine runs the bridge and the hub it is
+/// linked to, by the fingerprints it pins them by and the names the hub gave.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_probe_names_this_machine_and_its_hub() {
+    let fleet = Fleet::start(false, false).await;
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    let hello = loop {
+        let hello = probe(fleet.bridge).await;
+        // The hub names itself in its hello to the host, which may still be on its way.
+        if hello.hub.as_ref().is_some_and(|hub| hub.name.is_some()) {
+            break hello;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "{hello:?}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(hello.machine.host_id, fleet.host_id);
+    assert_eq!(hello.machine.fingerprint, fleet.host_fingerprint);
+    assert_eq!(hello.machine.name, herder_daemon::host_name());
+    let hub = hello.hub.unwrap();
+    assert_eq!(hub.fingerprint, fleet.hub_fingerprint);
+    assert_eq!(hub.host_id, Some(fleet.hub_id.clone()));
+    assert_eq!(
+        hub.name,
+        Some(herder_daemon::hub::hub_name(&herder_daemon::host_name()))
+    );
+    // The hello's fingerprints are the bridge's targets.
+    assert_eq!(
+        upgrade(
+            fleet.bridge,
+            &bridge_path(&hub.fingerprint),
+            Some(WEB_APP),
+            Some(&format!("127.0.0.1:{}", fleet.bridge))
+        )
+        .await,
+        101
+    );
+
+    // Unlinked, it names this machine only.
+    let unlink = CommandBody::UnlinkHub;
+    send(&fleet.owner, &fleet.host_id, unlink).await;
+    let hello = probe(fleet.bridge).await;
+    assert_eq!(hello.machine.fingerprint, fleet.host_fingerprint);
+    assert_eq!(hello.hub, None);
+    fleet.stop().await;
+}
+
 /// The hub's address no longer answers, as for a laptop away from home: the bridge reaches the
 /// hub through the host's herder WireGuard enrollment, and the hub names the login's socket
 /// inside the tunnel, which the bridge vouches for.

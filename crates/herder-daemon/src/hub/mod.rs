@@ -122,7 +122,7 @@ pub use push::{
     Apns, ApnsKey, Delivery, KEY_ENV as APNS_KEY_ENV, KEY_ID_ENV as APNS_KEY_ID_ENV, Notification,
     TEAM_ID_ENV as APNS_TEAM_ID_ENV, Transport,
 };
-pub use replicator::{Replicator, WakeOnEvent};
+pub use replicator::{HubNamed, Replicator, WakeOnEvent};
 pub use retention::{Admin, Forgot, PRUNE_EVERY};
 pub use schedules::{Clock, LEASE, RENEW_EVERY};
 pub use secrets::{KEY_ENV as SECRETS_KEY_ENV, SecretsKey};
@@ -176,6 +176,8 @@ struct Shared {
     gates: tunnel::Gates,
     /// The hub itself, as its hosts' and clients' hellos name it.
     host_id: HostId,
+    /// The hub's display name, as its clients' hellos name it.
+    host_name: String,
     /// The Durable Object relay in the owner's Cloudflare account, once deployed.
     cloudflare_relay: Arc<cloudflare_relay::Relay>,
     /// Pushes notifications about what hosts replicate.
@@ -249,7 +251,7 @@ impl Server {
         );
         let agents = Arc::clone(fleet.agents());
         let tasks = Arc::clone(fleet.tasks());
-        let host_id = host.id.clone();
+        let (host_id, host_name) = (host.id.clone(), host.name.clone());
         let children = children::Children::new(Arc::clone(&store), Arc::clone(&schedules));
         let pusher = push::Pusher::new(Arc::clone(&auth), Arc::clone(&store));
         let session_messages = Arc::new(hub_sessions::SessionMessages::default());
@@ -308,6 +310,7 @@ impl Server {
                 relays,
                 gates: tunnel::Gates::new(),
                 host_id,
+                host_name,
                 cloudflare_relay,
                 pusher,
                 web,
@@ -1730,6 +1733,7 @@ mod tests {
                     commands: Arc::default(),
                     relayed: Arc::default(),
                     route: route::HubRoute::new(host_dir.clone(), None),
+                    named: Default::default(),
                 }
                 .run(stop.clone()),
             );
@@ -2057,6 +2061,7 @@ mod tests {
                 commands: Arc::default(),
                 relayed: Arc::default(),
                 route: Arc::clone(&hub_route),
+                named: Default::default(),
             }
             .run(stop_host.clone()),
         );

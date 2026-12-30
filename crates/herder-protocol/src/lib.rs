@@ -98,7 +98,10 @@ pub use placement::{
 pub use project::{MAX_PROJECT_ICON_BYTES, PROJECT_ICON_MEDIA_TYPES, Project, ProjectId};
 pub use provider_logins::{ProviderLogin, ProviderLoginState};
 pub use push::{PUSH_CATEGORY, PUSH_HOST_KEY, PUSH_SESSION_KEY, PushEnvironment, PushRegistration};
-pub use relay::{BRIDGE_PORT, RelayError, RelayErrorCode, RelayRoute, bridge_path, bridge_target};
+pub use relay::{
+    BRIDGE_PORT, BridgeHello, BridgeHub, BridgeMachine, RelayError, RelayErrorCode, RelayRoute,
+    bridge_path, bridge_target,
+};
 pub use remote::{
     CloudflareSettings, DEFAULT_WIREGUARD_PORT, RelayGrant, RemoteAccess, RemoteAccessSettings,
     RouteState, RouteStatus, SIGN_IN_PASS_TTL_SECONDS, SignInPass, WireGuardEnrollment,
@@ -247,4 +250,9 @@ pub fn hub_schema() -> schemars::Schema {
 /// JSON Schema for the body of the hub's refusal of a relay connection.
 pub fn relay_error_schema() -> schemars::Schema {
     schemars::schema_for!(RelayError)
+}
+
+/// JSON Schema for what the bridge's probe says before it closes.
+pub fn bridge_hello_schema() -> schemars::Schema {
+    schemars::schema_for!(BridgeHello)
 }

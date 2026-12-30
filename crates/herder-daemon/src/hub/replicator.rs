@@ -18,7 +18,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -26,11 +26,12 @@ use futures_util::{SinkExt, StreamExt};
 use herder_client_core::auth::{DeviceKey, client_config};
 use herder_protocol::{
     Account, ArtifactEditId, ArtifactEditStatus, Attachment, AttachmentData, Batch, DeviceId,
-    Event, FetchedSecret, HostFacts, HostHello, HostMessage, HostSecretFetch, HostStats, HubHello,
-    HubMessage, Item, ItemId, JournalRecord, MAX_BATCH_EVENTS, PersonId, PersonalAgentCommand,
-    PersonalAgentOutcome, PlacedSessionOutcome, PlacedSessionResult, REPLICATION_VERSION,
-    RejectReason, RelayGrant, RunOffer, ScheduleCommand, ScheduleCommandOutcome, SecretError,
-    SecretFetch, SecretInfo, Seq, SessionHead, SessionId, SessionStatus, SessionSummary,
+    Event, FetchedSecret, HostFacts, HostHello, HostId, HostMessage, HostSecretFetch, HostStats,
+    HubHello, HubMessage, Item, ItemId, JournalRecord, MAX_BATCH_EVENTS, PersonId,
+    PersonalAgentCommand, PersonalAgentOutcome, PlacedSessionOutcome, PlacedSessionResult,
+    REPLICATION_VERSION, RejectReason, RelayGrant, RunOffer, ScheduleCommand,
+    ScheduleCommandOutcome, SecretError, SecretFetch, SecretInfo, Seq, SessionHead, SessionId,
+    SessionStatus, SessionSummary,
 };
 use tokio::sync::mpsc::{Receiver, UnboundedReceiver, UnboundedSender};
 use tokio::sync::{Notify, oneshot, watch};
@@ -118,6 +119,36 @@ impl EventSink for WakeOnEvent {
     }
 }
 
+/// What the hub said of itself in its last hello: its id and name, with the fingerprint of
+/// the hub that said it, so a hub linked since names none. Kept in memory only, for the bridge
+/// to name the hub to the web app ([`herder_protocol::BridgeHub`]).
+#[derive(Default)]
+pub struct HubNamed(Mutex<Option<(String, HostId, String)>>);
+
+impl HubNamed {
+    /// Keeps what the hub pinned to `fingerprint` said of itself in `hello`, if anything.
+    fn heard(&self, fingerprint: &str, hello: &HubHello) {
+        if let (Some(id), Some(name)) = (&hello.host_id, &hello.host_name) {
+            *self.lock() = Some((fingerprint.to_owned(), id.clone(), name.clone()));
+        }
+    }
+
+    /// The id and name the hub pinned to `fingerprint` last said it has.
+    pub fn named(&self, fingerprint: &str) -> Option<(HostId, String)> {
+        self.lock()
+            .as_ref()
+            .filter(|(heard, _, _)| heard == fingerprint)
+            .map(|(_, id, name)| (id.clone(), name.clone()))
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<(String, HostId, String)>> {
+        // Every change is one write.
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
 /// Streams a host's sessions to its hub.
 pub struct Replicator {
     /// Where the hub is and how it is pinned.
@@ -139,6 +170,8 @@ pub struct Replicator {
     pub relayed: Arc<OnceLock<Relayed>>,
     /// The way to the hub through its WireGuard, when its address cannot be reached.
     pub route: Arc<HubRoute>,
+    /// What the hub said of itself, from its hello.
+    pub named: Arc<HubNamed>,
 }
 
 /// How far one attempt of the control connection got.
@@ -678,6 +711,7 @@ impl Replicator {
                 HubMessage::Hello(mut hello)
                     if hello.replication_version == REPLICATION_VERSION =>
                 {
+                    self.named.heard(&self.hub.fingerprint, &hello);
                     if backup_only {
                         return Ok((ws, hello, way));
                     }
@@ -1379,6 +1413,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_hub_is_named_only_by_its_own_hello_and_only_once_it_names_itself() {
+        let hello = |id: Option<&str>, name: Option<&str>| HubHello {
+            summary_hashes: Default::default(),
+            artifact_publication: false,
+            task_checks: false,
+            replication_version: REPLICATION_VERSION,
+            build: "herder/0.0.0".into(),
+            acked: Vec::new(),
+            cliproxyapi: None,
+            cliproxyapi_relay: false,
+            relay_grant: None,
+            wireguard: None,
+            host_id: id.map(HostId::new),
+            host_name: name.map(str::to_owned),
+        };
+        let (hub, other) = ("ab".repeat(32), "cd".repeat(32));
+        let named = HubNamed::default();
+        // An older hub, or one that said only half, names nothing.
+        named.heard(&hub, &hello(None, None));
+        named.heard(&hub, &hello(Some("01J9HUB"), None));
+        named.heard(&hub, &hello(None, Some("vault · Hub")));
+        assert_eq!(named.named(&hub), None);
+        named.heard(&hub, &hello(Some("01J9HUB"), Some("vault · Hub")));
+        assert_eq!(
+            named.named(&hub),
+            Some((HostId::new("01J9HUB"), "vault · Hub".to_owned()))
+        );
+        // Another hub, linked since, isn't named by this one's hello.
+        assert_eq!(named.named(&other), None);
+        // A later hello without the fields keeps what the hub said before.
+        named.heard(&hub, &hello(None, None));
+        assert!(named.named(&hub).is_some());
+    }
+
+    #[test]
     fn ten_thousand_unchanged_summaries_need_no_replay_but_a_rename_does() {
         let mut backup = Backup::default();
         let mut summary = SessionSummary {
@@ -1631,6 +1700,7 @@ mod tests {
             commands,
             relayed: Arc::default(),
             route: HubRoute::new(dir.to_owned(), None),
+            named: Default::default(),
         };
         tokio::spawn(replicator.run(shutdown.clone()));
         let ws = tokio::time::timeout(CONNECT_TIMEOUT, connections.recv())

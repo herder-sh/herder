@@ -4800,6 +4800,8 @@ fn hub_fixtures() -> Vec<HubMessage> {
                 address: "10.247.0.3".into(),
                 hub_address: "10.247.0.1:7447".into(),
             }),
+            host_id: Some(HostId::new("01J9HUB")),
+            host_name: Some("homelab · Hub".into()),
         }),
         HubMessage::Hello(HubHello {
             summary_hashes: Default::default(),
@@ -4812,6 +4814,8 @@ fn hub_fixtures() -> Vec<HubMessage> {
             cliproxyapi_relay: true,
             relay_grant: Some(relay_grant()),
             wireguard: None,
+            host_id: None,
+            host_name: None,
         }),
         HubMessage::RelayGrant {
             grant: Some(relay_grant()),
@@ -5358,6 +5362,42 @@ fn one_tap_fields_are_optional_both_ways() {
 #[test]
 fn relay_schemas_match_their_snapshots() {
     assert_schema_snapshot("relay_error.json", &relay_error_schema());
+    assert_schema_snapshot("bridge_hello.json", &bridge_hello_schema());
+}
+
+#[test]
+fn the_bridges_hello_round_trips_and_matches_its_schema() {
+    let machine = BridgeMachine {
+        host_id: HostId::new("01J9HOST"),
+        name: "devbox".into(),
+        fingerprint: "cd".repeat(32),
+    };
+    let hellos = vec![
+        BridgeHello {
+            machine: machine.clone(),
+            hub: Some(BridgeHub {
+                fingerprint: "ab".repeat(32),
+                name: Some("homelab · Hub".into()),
+                host_id: Some(HostId::new("01J9HUB")),
+            }),
+        },
+        BridgeHello {
+            machine: machine.clone(),
+            hub: Some(BridgeHub {
+                fingerprint: "ab".repeat(32),
+                name: None,
+                host_id: None,
+            }),
+        },
+        BridgeHello { machine, hub: None },
+    ];
+    hellos.iter().for_each(assert_round_trips);
+    assert_valid(&bridge_hello_schema(), &hellos);
+    // Unlinked, or a hub that never named itself: the fields are absent.
+    let value = serde_json::to_value(&hellos[2]).unwrap();
+    assert!(value.get("hub").is_none(), "{value}");
+    let value = serde_json::to_value(&hellos[1]).unwrap();
+    assert_eq!(value["hub"], json!({ "fingerprint": "ab".repeat(32) }));
 }
 
 #[test]
@@ -5403,6 +5443,8 @@ fn relay_fields_are_absent_unless_set() {
         cliproxyapi_relay: false,
         relay_grant: None,
         wireguard: None,
+        host_id: None,
+        host_name: None,
     };
     let value = serde_json::to_value(&hello).unwrap();
     assert!(value.get("artifact_publication").is_none());
@@ -5414,6 +5456,8 @@ fn relay_fields_are_absent_unless_set() {
     assert!(value.get("cliproxyapi_relay").is_none());
     assert!(value.get("relay_grant").is_none());
     assert!(value.get("wireguard").is_none());
+    assert!(value.get("host_id").is_none());
+    assert!(value.get("host_name").is_none());
 }
 
 #[test]
