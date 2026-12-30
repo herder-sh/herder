@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>herder · Add a device, redesigned</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#fafafa;color:#1d1d1f;font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+@media (prefers-color-scheme:dark){body{background:#111113;color:#ececef}.doc .muted{color:#9a9aa2!important}.doc table td,.doc table th{border-color:#2c2c30!important}}
+.doc{max-width:1180px;margin:0 auto;padding:36px 20px 80px}
+.doc h1{font-size:26px;font-weight:650;letter-spacing:-.01em;margin:0 0 6px}
+.doc h2{font-size:19px;font-weight:650;margin:56px 0 4px}
+.doc h3{font-size:14px;font-weight:600;margin:28px 0 10px;color:inherit}
+.doc .muted{color:#6e6e73}
+.doc p{max-width:760px;margin:6px 0}
+.doc table{border-collapse:collapse;width:100%;max-width:900px;margin-top:12px;font-size:13.5px}
+.doc table td,.doc table th{border-top:1px solid #e3e3e6;padding:9px 10px;text-align:left;vertical-align:top}
+.doc table th{font-weight:600}
+.strip{display:flex;flex-wrap:wrap;gap:28px 24px;align-items:flex-start}
+.shot{display:flex;flex-direction:column;gap:8px}
+.cap{font-size:12.5px;max-width:360px;color:#1d1d1f}
+@media (prefers-color-scheme:dark){.cap{color:#ececef}}
+.cap b{font-weight:600}
+.flow{font-size:13.5px;line-height:1.9;margin-top:10px}
+.flow code{font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace}
+
+/* ---------- themes ---------- */
+.L{--win:#ececec;--sheet:#f5f5f5;--row:#ffffff;--sep:#e2e2e4;--text:#1d1d1f;--sec:#6e6e73;--ter:#a1a1a6;--accent:#007aff;--btn:#ffffff;--btnb:#d2d2d6;--field:#ffffff;--fieldb:#cfcfd4;--scrim:rgba(0,0,0,.18);--ibg:#f2f2f7;--isheet:#f2f2f7;--irow:#ffffff;--qr:#ffffff;--web:#ffffff;--webcard:#ffffff;--webb:#e4e4e7}
+.D{--win:#1e1e20;--sheet:#2a2a2c;--row:#343436;--sep:#424245;--text:#f2f2f7;--sec:#98989d;--ter:#6b6b70;--accent:#0a84ff;--btn:#4a4a4d;--btnb:#4a4a4d;--field:#1f1f21;--fieldb:#4a4a4d;--scrim:rgba(0,0,0,.45);--ibg:#000000;--isheet:#1c1c1e;--irow:#2c2c2e;--qr:#ffffff;--web:#141416;--webcard:#141416;--webb:#2c2c30}
+.L,.D{color:var(--text)}
+
+/* ---------- Mac ---------- */
+.mac{width:560px;background:var(--win);border-radius:12px;overflow:hidden;position:relative;border:1px solid var(--sep);box-shadow:0 10px 30px rgba(0,0,0,.12)}
+.mac .chrome{height:38px;display:flex;align-items:center;padding:0 14px;gap:7px}
+.mac .chrome i{width:12px;height:12px;border-radius:50%;background:var(--ter);opacity:.5;display:inline-block}
+.mac .under{position:absolute;inset:0;padding:14px 24px 0;opacity:.55}
+.mac .under .t{font-size:20px;font-weight:700}
+.mac .under .s{color:var(--sec);font-size:13px}
+.mac .scrim{position:absolute;inset:38px 0 0 0;background:var(--scrim)}
+.msheet{position:relative;margin:0 auto 22px;width:480px;background:var(--sheet);border-radius:0 0 12px 12px;box-shadow:0 18px 50px rgba(0,0,0,.28);border:.5px solid var(--sep);display:flex;flex-direction:column}
+.msheet .hd{padding:20px 22px 4px;display:flex;gap:10px;align-items:flex-start}
+.msheet .hd .back{color:var(--accent);font-size:13px;margin-top:3px;white-space:nowrap}
+.msheet h4{margin:0;font-size:15px;font-weight:650}
+.msheet .sub{color:var(--sec);font-size:13px;margin-top:2px}
+.msheet .bd{padding:12px 22px 6px;display:flex;flex-direction:column;gap:12px}
+.msheet .ft{padding:14px 22px 18px;display:flex;gap:8px;justify-content:flex-end;align-items:center}
+.msheet .ft .left{margin-right:auto;color:var(--sec);font-size:12.5px}
+.mbtn{font-size:13px;padding:4px 14px;border-radius:6px;background:var(--btn);border:.5px solid var(--btnb);color:var(--text);box-shadow:0 .5px 1px rgba(0,0,0,.08);white-space:nowrap}
+.mbtn.p{background:var(--accent);border-color:var(--accent);color:#fff}
+.mbtn.dis{opacity:1;background:var(--btn);border-color:var(--btnb);color:var(--ter)}
+.link{color:var(--accent)}
+.list{background:var(--row);border-radius:8px;border:.5px solid var(--sep);overflow:hidden}
+.list .r{display:flex;align-items:center;gap:12px;padding:10px 12px;border-top:.5px solid var(--sep)}
+.list .r:first-child{border-top:0}
+.list .r .ic{width:22px;display:grid;place-items:center;color:var(--sec);flex:none}
+.list .r .ic svg{width:20px;height:20px}
+.list .r .k{flex:1;min-width:0}
+.list .r .k .a{font-size:13px;font-weight:500}
+.list .r .k .b{font-size:12px;color:var(--sec)}
+.list .r .v{color:var(--sec);font-size:13px}
+.chev{color:var(--ter);font-size:15px}
+.step{font-size:13.5px;line-height:1.5}
+.step b{font-weight:600}
+.note{font-size:12.5px;color:var(--sec);line-height:1.45}
+.wait{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--sec)}
+.spin{width:13px;height:13px;border-radius:50%;border:1.6px solid var(--ter);border-top-color:transparent;flex:none}
+.code{font:600 15px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em}
+.field{background:var(--field);border:.5px solid var(--fieldb);border-radius:6px;padding:6px 9px;font-size:13px;color:var(--text)}
+.field.big{font:500 20px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.14em;text-align:center;padding:10px}
+.field.phd{color:var(--ter)}
+.cmd{background:var(--field);border:.5px solid var(--fieldb);border-radius:6px;padding:8px 10px;font:12.5px ui-monospace,SFMono-Regular,Menlo,monospace;display:flex;align-items:center;gap:10px}
+.cmd span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seg{display:flex;background:var(--btnb);border-radius:7px;padding:2px;gap:2px;width:max-content}
+.seg div{font-size:12.5px;padding:3px 12px;border-radius:5px;color:var(--text)}
+.seg .on{background:var(--btn);box-shadow:0 .5px 1px rgba(0,0,0,.15)}
+.D .seg{background:#1f1f21}.D .seg .on{background:#5a5a5e}
+.qr{background:#fff;padding:10px;border-radius:8px;width:max-content;border:.5px solid var(--sep)}
+.qr svg{display:block}
+.digits{font:600 26px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:6px 12px;font-size:13px}
+.kv .k{color:var(--sec)}
+.hr{height:.5px;background:var(--sep)}
+.check{display:flex;gap:9px;align-items:flex-start;font-size:13px}
+.check svg{flex:none;margin-top:1px}
+.okc{color:#34c759}.D .okc{color:#30d158}
+.wc{color:#ff9f0a}
+
+/* hub header crop */
+.hubhead{padding:16px 24px 18px;display:flex;align-items:flex-start;gap:8px}
+.hubhead .t{font-size:20px;font-weight:700}
+.hubhead .s{color:var(--sec);font-size:13px}
+.hubhead .sp{flex:1}
+.tabs{display:flex;gap:2px;background:var(--btnb);border-radius:7px;padding:2px;margin:0 24px 16px;width:max-content}
+.tabs div{font-size:12.5px;padding:3px 12px;border-radius:5px}
+.tabs .on{background:var(--btn)}
+.D .tabs{background:#2a2a2c}.D .tabs .on{background:#4a4a4d}
+.menu{position:absolute;right:24px;top:84px;width:220px;background:var(--sheet);border:.5px solid var(--sep);border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.2);padding:5px;font-size:13px}
+.menu div{padding:4px 9px;border-radius:4px}
+
+/* ---------- iPhone ---------- */
+.ph{width:300px;height:620px;border-radius:40px;background:var(--ibg);border:1px solid var(--sep);overflow:hidden;position:relative;box-shadow:0 10px 30px rgba(0,0,0,.12)}
+.ph .sb{height:40px;display:flex;justify-content:space-between;padding:14px 26px 0;font-size:12px;font-weight:600}
+.ph .back{position:absolute;inset:0;background:var(--scrim)}
+.isheet{position:absolute;left:0;right:0;bottom:0;top:52px;background:var(--isheet);border-radius:14px 14px 0 0;display:flex;flex-direction:column}
+.isheet .grab{width:36px;height:5px;border-radius:3px;background:var(--ter);opacity:.5;margin:6px auto 0}
+.isheet .nav{display:flex;align-items:center;justify-content:space-between;padding:10px 16px 6px;font-size:14px}
+.isheet .nav .c{font-weight:600}
+.isheet .nav .l,.isheet .nav .rr{color:var(--accent);min-width:56px}
+.isheet .nav .rr{text-align:right}
+.isheet .ib{padding:8px 16px;display:flex;flex-direction:column;gap:12px;flex:1}
+.isheet h5{font-size:22px;font-weight:700;margin:4px 0 0;letter-spacing:-.01em}
+.ilist{background:var(--irow);border-radius:10px;overflow:hidden}
+.ilist .r{display:flex;align-items:center;gap:12px;padding:11px 12px;border-top:.5px solid var(--sep)}
+.ilist .r:first-child{border-top:0}
+.ilist .ic{width:24px;display:grid;place-items:center;color:var(--sec);flex:none}
+.ilist .k{flex:1}
+.ilist .a{font-size:14.5px}
+.ilist .b{font-size:12px;color:var(--sec)}
+.ibtn{display:block;text-align:center;padding:12px;border-radius:12px;background:var(--accent);color:#fff;font-size:15px;font-weight:600}
+.ibtn.s{background:var(--irow);color:var(--accent)}
+.ifoot{padding:10px 16px 26px;display:flex;flex-direction:column;gap:8px}
+
+/* ---------- GTK ---------- */
+.gtk{width:460px;background:var(--sheet);border-radius:14px;border:1px solid var(--sep);box-shadow:0 10px 30px rgba(0,0,0,.14);font-family:Cantarell,Inter,system-ui,sans-serif}
+.gtk .gh{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;font-size:14px}
+.gtk .gx{font-size:13px;padding:4px 10px;border-radius:7px;background:var(--btnb)}
+.D .gtk .gx{background:#3a3a3d}
+.gtk .gb{padding:6px 18px 16px;display:flex;flex-direction:column;gap:12px}
+.gtk .gf{padding:0 18px 18px}
+.gbtn{display:inline-block;font-size:13px;padding:6px 12px;border-radius:7px;background:var(--btnb)}
+.D .gbtn{background:#3a3a3d}
+/* ---------- web ---------- */
+.web{width:560px;height:520px;background:var(--web);border:1px solid var(--webb);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 10px 30px rgba(0,0,0,.10)}
+.web .url{height:34px;border-bottom:1px solid var(--webb);display:flex;align-items:center;padding:0 12px;gap:8px;font-size:12px;color:var(--sec)}
+.web .url .bar{flex:1;background:var(--ibg);border-radius:6px;padding:4px 10px}
+.D .web .url .bar{background:#222225}
+.web .pg{flex:1;display:flex;align-items:center;justify-content:center;padding:20px}
+.wcard{width:380px;display:flex;flex-direction:column;gap:14px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:650;font-size:15px}
+.brand i{width:18px;height:18px;border-radius:5px;background:var(--text);display:inline-block}
+.wcard h6{font-size:22px;font-weight:650;margin:2px 0 0;letter-spacing:-.01em}
+.wbtn{display:inline-block;padding:9px 16px;border-radius:8px;background:var(--text);color:var(--web);font-weight:550;font-size:14px;text-align:center}
+.wbtn.s{background:transparent;color:var(--text);border:1px solid var(--webb)}
+.wcode{font:600 34px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em}
+</style></head>
+<body>
+<div class="doc">
+  <h1>Adding a device, redesigned</h1>
+  <p class="muted">One button, one question, one step on the new device. Mac, iPhone and Linux share the flow; the web sign-in page needs no link.</p>
+
+  <h2>The flow</h2>
+  <div class="flow">
+    <b>Hub › Add</b> (one button; the menu with “A device of yours / A machine / This Mac” is gone) → <b>What are you adding?</b><br>
+    &nbsp;&nbsp;• <b>Your iPhone or iPad</b> → on the phone: open herder, tap <i>Set up from my other device</i>. It's found nearby; you check the six digits and approve. A QR code is there if it isn't found.<br>
+    &nbsp;&nbsp;• <b>A web browser</b> → on that computer: open <code>app.herder.sh</code> and click Sign in. The browser shows a short code; type it on a device you already use (or scan it with your iPhone), see what asked, approve. No link to copy.<br>
+    &nbsp;&nbsp;• <b>A computer to run agents</b> → on that computer: run one command, in a terminal or over SSH (or, on a Mac not running agents yet, choose <i>This Mac</i>). Copy the link it prints and it appears here, for the approval Add machine has today.<br>
+    Before the step, the sheet says whether the new device can reach your hub, and in one sentence what to do when it can't. Each can't-reach case after it says its cause and one fix.
+  </div>
+
+  <h3>Names, before and after</h3>
+  <table>
+    <tr><th>Before</th><th>After</th></tr>
+    <tr><td>+ Add › A device of yours</td><td>Add › <b>Your iPhone or iPad</b> or <b>A web browser</b></td></tr>
+    <tr><td>+ Add › A machine (Linux or Mac / Kubernetes / Has herder / This Mac)</td><td>Add › <b>A computer to run agents</b> (This Mac · Another computer; Kubernetes and “already runs herder” under <i>Other ways</i>)</td></tr>
+    <tr><td>+ Add › This Mac</td><td>Add › A computer to run agents › <b>This Mac</b>, shown first on a Mac that doesn't run agents yet</td></tr>
+    <tr><td>Phone / Browser / Computer tabs, all showing the same herder://fleet link</td><td>One step per choice. The link stays only behind “Show a QR code” for the phone and “Send a link instead” for a browser on a computer without herder.</td></tr>
+    <tr><td>Web: “Paste a link from a device you already use herder on”</td><td>Web: <b>Sign in</b> shows a code; approve it on any device of yours</td></tr>
+  </table>
+
+  <div id="screens"></div>
+
+  <h2>What it takes</h2>
+  <table>
+    <tr><th>Part</th><th>Change</th></tr>
+    <tr><td>Mac, iPhone, Linux</td><td>One Add button and sheet; the three steps; reachability lines; one string table for all three. Uses what exists: nearby pairing, the fleet link, <code>inspect_login</code>/<code>approve_login</code>, the Add machine approval.</td></tr>
+    <tr><td>Web</td><td>Sign in without a link: the page asks herder on its own computer (the local bridge on 127.0.0.1:7450) which hub it's linked to, then starts the code sign-in through it. A link opened from Send a link signs in without pasting.</td></tr>
+    <tr><td>Later, own item</td><td>A computer joining with one command and no link (a one-time join code in the install command). It needs a new pairing contract, so this redesign keeps Add machine's link, picked up from the clipboard.</td></tr>
+    <tr><td>Contract</td><td>One small, additive <code>[CONTRACT]</code> item in <code>herder-protocol</code>: the bridge's probe answers the page with its hub's name and certificate fingerprint, only for the <code>https://app.herder.sh</code> origin it already admits.</td></tr>
+  </table>
+</div>
+
+<script>
+const I={
+ phone:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M11 18.5h2"/></svg>',
+ globe:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg>',
+ desk:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="1.8"/><path d="M8.5 20h7M12 16v4"/></svg>',
+ laptop:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="5" width="15" height="10.5" rx="1.5"/><path d="M2.5 19h19"/></svg>',
+ ok:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M8 12.3l2.7 2.7L16 9.6"/></svg>',
+ warn:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="M12 7.5v5.5M12 16.5v.3"/></svg>',
+ copy:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>',
+ cam:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 7h3l2-2.5h6L17 7h3v12H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+ plus:'<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+};
+// deterministic QR-like pattern
+function qr(n=25,s=5){let r='',seed=7;const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+ const fin=(x,y)=>{const a=[];for(let i=0;i<7;i++)for(let j=0;j<7;j++){const e=i==0||i==6||j==0||j==6,c=i>=2&&i<=4&&j>=2&&j<=4;if(e||c)a.push([x+i,y+j])}return a};
+ const cells=[...fin(0,0),...fin(n-7,0),...fin(0,n-7)];const inF=(x,y)=>(x<8&&y<8)||(x>n-9&&y<8)||(x<8&&y>n-9);
+ for(let x=0;x<n;x++)for(let y=0;y<n;y++)if(!inF(x,y)&&rnd()>.52)cells.push([x,y]);
+ for(const[x,y]of cells)r+=`<rect x="${x*s}" y="${y*s}" width="${s}" height="${s}"/>`;
+ return `<div class="qr"><svg width="${n*s}" height="${n*s}" fill="#000">${r}</svg></div>`}
+
+const mac=(sheet)=>`<div class="mac"><div class="chrome"><i></i><i></i><i></i><span style="flex:1;text-align:center;font-size:12.5px;font-weight:600;color:var(--sec);margin-right:50px">home-hub</span></div>
+ <div style="position:relative;min-height:140px"><div class="under"><div class="t">Devices</div><div class="s">3 devices signed in</div></div><div class="scrim" style="inset:0"></div>${sheet}</div></div>`;
+const msheet=(title,sub,body,foot,back)=>`<div class="msheet"><div class="hd"><div><h4>${title}</h4>${sub?`<div class="sub">${sub}</div>`:''}</div></div><div class="bd">${body}</div><div class="ft">${back?`<div class="mbtn">Back</div>`:''}${foot}</div></div>`;
+const btn=(t,p,extra='')=>`<div class="mbtn ${p?'p':''} ${extra}">${t}</div>`;
+const row=(ic,a,b,v='<span class="chev">›</span>')=>`<div class="r"><div class="ic">${ic}</div><div class="k"><div class="a">${a}</div>${b?`<div class="b">${b}</div>`:''}</div>${v}</div>`;
+const ok=t=>`<div class="check"><span class="okc">${I.ok}</span><span>${t}</span></div>`;
+const warn=t=>`<div class="check"><span class="wc">${I.warn}</span><span>${t}</span></div>`;
+const S={ // one string table for every client
+ phone:['Your iPhone or iPad','Use herder on your phone'], phoneI:['Another iPhone or iPad','Use herder on your phone'],
+ browser:['A web browser','Use herder at app.herder.sh on any computer'],
+ computer:['A computer to run agents','A Mac or Linux computer'], computerMac:['A computer to run agents','A Mac or Linux computer, or this Mac'],
+ qr:'Show a QR code instead',
+ browserStep:'On that computer, open <b>app.herder.sh</b> and click <b>Sign in</b>. Enter the code it shows:',
+ reach:'Browsers on this Mac, build-box and studio-mac reach home-hub: they run herder. On any other computer, install herder first.',
+ cmd:'curl -fsSL herder.sh/install | sh',
+};
+const details=`<div class="kv"><div class="k">Browser</div><div>Chrome on macOS</div><div class="k">Asked</div><div>12 seconds ago</div></div><div class="note">Approve only a sign-in you just started yourself.</div>`;
+
+const MAC=[
+ ['Hub: one Add button', `<div class="mac"><div class="chrome"><i></i><i></i><i></i></div>
+   <div class="hubhead"><div><div class="t">home-hub</div><div class="s">Connected · 3 machines</div></div><div class="sp"></div>${btn(`<span style="display:inline-flex;gap:5px;align-items:center">${I.plus} Add</span>`)}</div>
+   <div class="tabs"><div>Overview</div><div class="on">Devices</div><div>Machines</div><div>Providers</div></div>
+   <div style="padding:0 24px 22px"><div class="list">${row(I.laptop,'This Mac','This device','')}${row(I.phone,'iPhone 16 Pro','Signed in 2 h ago','')}${row(I.globe,'Chrome on build-box','Signed in yesterday','')}</div></div></div>`,
+   'The menu is gone. <b>Add</b> opens one sheet; on Machines it opens on “A computer to run agents”.'],
+ ['1 · What are you adding?', mac(msheet('Add to herder','What are you adding?',
+   `<div class="list">${row(I.phone,...S.phone)}${row(I.globe,...S.browser)}${row(I.desk,...S.computerMac)}</div>`,
+   btn('Cancel'))),'Three plain choices. No tabs, no link.'],
+ ['Phone · looking nearby', mac(msheet('Add your iPhone or iPad','',
+   `<div class="step">On your phone, open herder and tap <b>Set up from my other device</b>.</div>
+    <div class="wait"><div class="spin"></div>Looking for it nearby. Keep it close to this Mac.</div>`,
+   `<div class="left"><span class="link">${S.qr}</span></div>${btn('Cancel')}`,true)),'One step on the phone. The QR code is the fallback.'],
+ ['Phone · found', mac(msheet('Add your iPhone or iPad','',
+   `<div class="step"><b>iPhone 16 Pro</b> wants to join.</div>
+    <div class="note">Check that it shows the same digits:</div><div class="digits">042 917</div>`,
+   `${btn('Not Now')}${btn('Approve…',true)}`)),'Approve asks for Touch ID; then the phone signs itself in.'],
+ ['Phone · QR code instead', mac(msheet('Add your iPhone or iPad','',
+   `<div style="display:flex;gap:18px;align-items:flex-start">${qr(25,5)}<div style="flex:1;display:flex;flex-direction:column;gap:8px"><div class="step">On your phone, open herder, tap <b>Use a QR code or link instead</b>, then <b>Scan</b>.</div><div class="note">Works for the next 15 minutes. Your phone still asks for your passkey.</div><div class="wait"><div class="spin"></div>Waiting for your phone…</div></div></div>`,
+   `${btn('Cancel')}`,true)),'Smaller code beside its one instruction. Moves on by itself when the phone signs in.'],
+ ['Phone · done', mac(msheet('iPhone 16 Pro is signed in','',
+   `${ok('Signed in to home-hub and its 3 machines')}`,
+   `${btn('Add Another')}${btn('Done',true)}`)),'Every choice ends on what now works.'],
+ ['Browser · enter its code', mac(msheet('Add a web browser','',
+   `<div class="step">${S.browserStep}</div><div class="field big phd">XXXX-XXXX</div><div class="note">${S.reach}</div>`,
+   `<div class="left"><span class="link">No herder on that computer?</span></div>${btn('Cancel')}`,true)),'No link to copy. The last line is the reachability check: the computers whose browsers reach home-hub today.'],
+ ['Browser · code found', mac(msheet('Add a web browser','',
+   `<div class="step">${S.browserStep}</div><div class="field big">KQ7M-T4XD</div><div class="hr"></div>${details}`,
+   `${btn('Cancel')}${btn('Approve…',true)}`,true)),'Valid code: what asked shows in place. One button, then Touch ID.'],
+ ['Browser · wrong or expired code', mac(msheet('Add a web browser','',
+   `<div class="step">${S.browserStep}</div><div class="field big">KQ7M-T4XB</div>${warn('No browser is waiting with this code. Check it, or click Sign in again in the browser for a new one.')}`,
+   `${btn('Cancel')}`,true)),'One sentence, one fix.'],
+ ['Browser · no herder there', mac(msheet('No herder on that computer','',
+   `<div class="step">home-hub is on your home network only, so a browser reaches it only through herder on its own computer.</div>
+    <div class="step">Install herder on that computer and sign it in, then open <b>app.herder.sh</b> there.</div>
+    <div class="note">Or turn on <span class="link">Remote access</span> for home-hub, then send that browser a sign-in link.</div>`,
+   `${btn('Back')}${btn('Close',true)}`)),'Why, and what to do. No addresses.'],
+ ['Browser · sign-in link (hub has Remote access)', mac(msheet('No herder on that computer','',
+   `<div class="step">Open this link in the browser on that computer. It signs in with your passkey; nothing to paste.</div>
+    <div>${btn('Copy Link')}</div>
+    <div class="note">Works for the next 15 minutes.</div>`,
+   `${btn('Back')}${btn('Close',true)}`)),'Only when home-hub has Remote access, so any browser can reach it.'],
+ ['Computer · another computer', mac(msheet('Add a computer to run agents','',
+   `<div class="seg"><div>This Mac</div><div class="on">Another computer</div></div>
+    <div class="step">On that computer, in a terminal or over SSH, run:</div>
+    <div class="cmd"><span>${S.cmd}</span>${I.copy}</div>
+    <div class="step">Copy the link it prints. It appears here.</div>
+    <div class="note">home-hub has Remote access on, so a computer on any network reaches it.</div>`,
+   `<div class="left"><span class="link">Other ways</span></div>${btn('Cancel')}`,true)),'This Mac sits beside it. The note is the reachability check, before you install. Kubernetes and “already runs herder” are under Other ways.'],
+ ['Computer · hub only at home', mac(msheet('Add a computer to run agents','',
+   `<div class="seg"><div>This Mac</div><div class="on">Another computer</div></div>
+    <div class="step">On that computer, in a terminal or over SSH, run:</div>
+    <div class="cmd"><span>${S.cmd}</span>${I.copy}</div>
+    <div class="step">Copy the link it prints. It appears here.</div>
+    ${warn('home-hub is on your home network only. Put that computer on the same network, or turn on <span class="link">Remote access</span>.')}`,
+   `<div class="left"><span class="link">Other ways</span></div>${btn('Cancel')}`,true)),'Said before the install, not after.'],
+ ['Computer · link arrived', mac(msheet('Make build-box yours','',
+   `<div class="kv"><div class="k">Computer</div><div>build-box · Linux</div><div class="k">As</div><div>Your herder passkey</div></div>`,
+   `${btn('Cancel')}${btn('Approve…',true)}`,true)),'Add machine’s approval, unchanged.'],
+ ['Computer · done', mac(msheet('build-box runs agents','',
+   `${ok('Reached from home-hub')}${ok('You own it')}${ok('Backed up to home-hub')}`,
+   `${btn('Add Another')}${btn('Done',true)}`)),''],
+];
+
+const iph=(title,body,foot,{nav=['Cancel','','']}={})=>`<div class="ph"><div class="sb"><span>9:41</span><span>●●●</span></div><div class="back"></div>
+ <div class="isheet"><div class="grab"></div><div class="nav"><span class="l">${nav[0]}</span><span class="c">${nav[1]}</span><span class="rr">${nav[2]}</span></div>
+ <div class="ib">${title?`<h5>${title}</h5>`:''}${body}</div>${foot?`<div class="ifoot">${foot}</div>`:''}</div></div>`;
+const irow=(ic,a,b)=>`<div class="r"><div class="ic">${ic}</div><div class="k"><div class="a">${a}</div><div class="b">${b}</div></div><span class="chev">›</span></div>`;
+const IPH=[
+ ['1 · What are you adding?', iph('Add to herder',`<div class="ilist">${irow(I.phone,...S.phoneI)}${irow(I.globe,...S.browser)}${irow(I.desk,...S.computer)}</div>`,'')],
+ ['Browser · scan or type', iph('',`<div class="step">${S.browserStep.replace('Enter the code it shows:','Scan its QR code, or type its code.')}</div>
+   <div class="field big phd" style="background:var(--irow);border:0;border-radius:10px">XXXX-XXXX</div><div class="note">${S.reach.replace('this Mac','studio-mac').replace('studio-mac, build-box and studio-mac','studio-mac and build-box')}</div>`,
+   `<div class="ibtn s"><span style="display:inline-flex;gap:6px;align-items:center">${I.cam} Scan the Code</span></div>`,{nav:['‹ Back','Add a web browser','']})],
+ ['Browser · code found', iph('',`<div class="field big" style="background:var(--irow);border:0;border-radius:10px">KQ7M-T4XD</div>
+   <div class="ilist"><div class="r"><div class="k"><div class="b">Browser</div><div class="a">Chrome on macOS</div></div></div><div class="r"><div class="k"><div class="b">Asked</div><div class="a">12 seconds ago</div></div></div></div>
+   <div class="note">Approve only a sign-in you just started yourself.</div>`,`<div class="ibtn">Approve with Face ID</div>`,{nav:['‹ Back','Add a web browser','']})],
+ ['iPhone · nearby', iph('',`<div class="step">On your other iPhone or iPad, open herder and tap <b>Set up from my other device</b>.</div><div class="wait"><div class="spin"></div>Looking for it nearby…</div>`,
+   `<div class="ibtn s">${S.qr.replace('Show a QR code instead','Show a QR Code Instead')}</div>`,{nav:['‹ Back','Add an iPhone or iPad','']})],
+ ['New iPhone · its own screen', iph('',`<div class="step">Approve on your Mac. Check that it shows the same digits:</div><div class="digits" style="text-align:center;margin:10px 0">042 917</div><div class="wait" style="justify-content:center"><div class="spin"></div>Waiting for approval…</div>`,
+   `<div class="ibtn s">Use a QR Code or Link Instead</div>`,{nav:['‹ Back','Set Up','']})],
+ ['Computer', iph('',`<div class="step">On that computer, in a terminal or over SSH, run:</div><div class="cmd" style="background:var(--irow);border:0;border-radius:10px;white-space:nowrap;overflow:hidden"><span>${S.cmd}</span>${I.copy}</div><div class="step">It prints a QR code. Scan it here.</div><div class="note">home-hub has Remote access on, so a computer on any network reaches it.</div>`,
+   `<div class="ibtn"><span style="display:inline-flex;gap:6px;align-items:center">${I.cam} Scan the Code</span></div><div class="ibtn s">Paste Link</div>`,{nav:['‹ Back','Add a computer','']})],
+];
+
+const web=(body,url='app.herder.sh')=>`<div class="web"><div class="url"><span>‹ ›</span><div class="bar">${url}</div></div><div class="pg"><div class="wcard"><div class="brand"><i></i>herder</div>${body}</div></div></div>`;
+const WEB=[
+ ['Sign in', web(`<h6>Sign in to herder</h6><div class="step" style="color:var(--sec)">This browser signs in through herder on this computer. A device you already use approves it.</div><div><span class="wbtn">Sign in</span></div><div class="note">No herder yet? <span class="link">Install it</span> or <span class="link">explore the demo</span>. <span class="link">Have a link?</span></div>`),'One button. The bridge is probed inside that click, as the browser requires.'],
+ ['Code to approve', web(`<h6>Approve this browser</h6><div class="step" style="color:var(--sec)">In herder on your Mac or iPhone: Hub › Add › A web browser. Enter this code, or scan it.</div>
+   <div style="display:flex;gap:18px;align-items:center"><div class="wcode">KQ7M-T4XD</div>${qr(21,4)}</div>
+   <div><span class="wbtn s">Approve in herder on this computer</span></div><div class="wait"><div class="spin"></div>Waiting for approval · 9:41 left</div>`),'Short code without vowels or look-alikes, and a QR for the iPhone. Or one tap in herder on this computer.'],
+ ['Signed in', web(`<h6>Signed in</h6>${ok('This browser is signed in to home-hub and its 3 machines.')}<div><span class="wbtn">Open herder</span></div>`),'What the browser shows after approval.'],
+ ['Code expired', web(`<h6>The code expired</h6><div class="step" style="color:var(--sec)">Nobody approved it in 10 minutes.</div><div><span class="wbtn">Get a New Code</span></div>`),''],
+ ['No herder on this computer', web(`<h6>herder isn't running on this computer</h6><div class="step" style="color:var(--sec)">A browser reaches your hub through herder on the same computer. Open herder here, or install it, then try again.</div><div style="display:flex;gap:8px"><span class="wbtn">Try Again</span><span class="wbtn s">Install herder</span></div><div class="note">On someone else's computer? On your Mac or iPhone, choose Hub › Add › A web browser › No herder on that computer?</div>`),'Plain cause, one fix, and the way out for a borrowed computer.'],
+ ['herder here can\'t reach the hub', web(`<h6>Can't reach home-hub</h6><div class="step" style="color:var(--sec)">herder on this computer runs, but can't reach your hub. Join your home network, or turn on Remote access for home-hub, then try again.</div><div><span class="wbtn">Try Again</span></div>`),'Separate from “no herder here”, because the fix differs.'],
+ ['Opened from a sign-in link', web(`<h6>Sign in to home-hub</h6><div class="step" style="color:var(--sec)">From your sign-in link. Your passkey signs this browser in to home-hub and its 3 machines.</div><div><span class="wbtn">Sign in with Passkey</span></div>`,'app.herder.sh/#join'),'The link lands in the page. Nothing to paste.'],
+];
+
+const gtk=(title,body,foot)=>`<div class="gtk"><div class="gh"><span class="gx">Cancel</span><b>${title}</b><span style="width:52px"></span></div><div class="gb">${body}</div>${foot?`<div class="gf">${foot}</div>`:''}</div>`;
+const grow=(a,b)=>`<div class="r"><div class="k"><div class="a">${a}</div><div class="b">${b}</div></div><span class="chev">›</span></div>`;
+const LNX=[
+ ['1 · What are you adding?', gtk('Add to herder',`<div class="note">What are you adding?</div><div class="list" style="border-radius:12px">${grow(...S.phone)}${grow(...S.browser)}${grow(...S.computer)}</div>`,'')],
+ ['Browser', gtk('Add a web browser',`<div class="step">On that computer, open <b>app.herder.sh</b> and click <b>Sign in</b>. Approve the code it shows in herder on your Mac or iPhone.</div><div class="note">Browsers on this computer, build-box and studio-mac reach home-hub: they run herder. On any other computer, install herder first.</div>`,`<span class="gbtn">No herder on that computer?</span>`),'Linux has no passkey, so a Mac or iPhone approves.'],
+ ['Phone', gtk('Add your iPhone or iPad',`<div style="display:flex;gap:16px;align-items:flex-start">${qr(25,4)}<div class="step" style="flex:1">On your phone, open herder, tap <b>Use a QR code or link instead</b>, then <b>Scan</b>.<div class="note" style="margin-top:8px">Works for the next 15 minutes.</div></div></div>`,''),'No nearby pairing on Linux: the QR code is the step.'],
+];
+function strip(list,theme,wrap){return `<div class="strip ${theme}">${list.map(([t,html,c])=>`<div class="shot"><div class="cap"><b>${t}</b>${c?` <span class="muted">· ${c}</span>`:''}</div>${html}</div>`).join('')}</div>`}
+let out='';
+for(const [name,list] of [['Mac',MAC],['iPhone',IPH],['Linux (GTK, libadwaita)',LNX],['Web sign-in page (app.herder.sh)',WEB]]){
+ out+=`<h2>${name}</h2><p class="muted">Light, then dark.</p><h3>Light</h3>${strip(list,'L')}<h3>Dark</h3>${strip(list,'D')}`;
+}
+document.getElementById('screens').innerHTML=out;
+</script>
+</body></html>
