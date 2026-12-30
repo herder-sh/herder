@@ -188,6 +188,11 @@ The owner has not reviewed these yet. Change them here before they are built:
   its lease and reports its end. A run whose lease ran out while the daemon was down stops
   there and moves to another host. So does one whose turn a second restart cut short, as that
   turn does not resume.
+- The daemon saves the runs once more before it exits, after any prompt then being sent to a
+  run's session, and sends none after that. It waits 5 seconds at most for that prompt, so a CLI
+  that never answers does not keep the daemon from exiting; that run is not saved.
+- A host that lost a run and took it again tells the two takes apart: what a session start of
+  the first still reports is dropped.
 
 ### Decided in P36.8
 
