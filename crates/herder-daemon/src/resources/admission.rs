@@ -9,7 +9,10 @@
 //! 3. the one-minute load average is below [`Budget::max_load`], the core count by default
 //!    (`load`);
 //! 4. PSI memory `some avg10` is below [`Budget::max_memory_pressure`] (`pressure`); skipped
-//!    on kernels without `/proc/pressure`.
+//!    on kernels without `/proc/pressure` and on systems without `/proc`, such as macOS.
+//!
+//! Linux reads the host from `/proc` ([`ProcHost`]); other systems through `sysinfo`
+//! ([`SysinfoHost`]).
 //!
 //! A turn the host cannot admit waits in one FIFO queue across all sessions. Waiting turns
 //! are admitted in order when a running turn ends and every [`RECHECK_INTERVAL`]; a turn
@@ -95,10 +98,20 @@ pub struct Reading {
     pub pressure: Option<Pressure>,
 }
 
-/// Where readings of the host come from: [`ProcHost`], or numbers a test injects.
+/// Where readings of the host come from: [`this_host`], or numbers a test injects.
 pub trait ReadHost: Send + Sync + 'static {
     /// Reads the host now.
     fn read(&self) -> anyhow::Result<Reading>;
+}
+
+/// What reads this host: [`ProcHost`] on Linux, where admission sees cgroup limits and memory
+/// pressure; [`SysinfoHost`] elsewhere, such as macOS, which has no `/proc`.
+pub fn this_host() -> Box<dyn ReadHost> {
+    if cfg!(target_os = "linux") {
+        Box::new(ProcHost::default())
+    } else {
+        Box::new(SysinfoHost::default())
+    }
 }
 
 /// Reads this host from `/proc`.
@@ -164,6 +177,70 @@ impl ReadHost for ProcHost {
             pressure,
         })
     }
+}
+
+/// Reads this host through `sysinfo`, for systems without `/proc` such as macOS. It has no
+/// memory pressure to read, so [`Reading::pressure`] is always `None` and only memory, load
+/// and the turn limit bind.
+#[derive(Default)]
+pub struct SysinfoHost {
+    /// Made at the first reading; its CPU times are those of the last CPU sample.
+    state: Mutex<Option<SysinfoState>>,
+}
+
+struct SysinfoState {
+    system: sysinfo::System,
+    /// When the CPU share was last measured, and what it was; readings closer together than
+    /// [`CPU_WINDOW`] repeat it, as `sysinfo` measures nothing over a shorter window.
+    cpu: (Instant, f64),
+}
+
+impl ReadHost for SysinfoHost {
+    fn read(&self) -> anyhow::Result<Reading> {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = Instant::now();
+        let state = match &mut *state {
+            Some(state) => {
+                if now.duration_since(state.cpu.0) >= CPU_WINDOW {
+                    state.system.refresh_cpu_usage();
+                    state.cpu = (now, cpu_share(state.system.global_cpu_usage()));
+                }
+                state
+            }
+            None => {
+                let mut system = sysinfo::System::new()
+                    .map_err(|err| anyhow::anyhow!("reading the host: {err}"))?;
+                // The first sample the share is measured from; there is no window yet.
+                system.refresh_cpu_usage();
+                state.insert(SysinfoState {
+                    system,
+                    cpu: (now, 0.0),
+                })
+            }
+        };
+        state.system.refresh_memory();
+        let memory_total = state.system.total_memory();
+        anyhow::ensure!(memory_total > 0, "the host reports no memory");
+        let load = sysinfo::System::load_average()
+            .map_err(|err| anyhow::anyhow!("reading the load average: {err}"))?;
+        Ok(Reading {
+            memory_total,
+            memory_available: state.system.available_memory().min(memory_total),
+            load_1m: load.one,
+            cpu_percent: state.cpu.1,
+            pressure: None,
+        })
+    }
+}
+
+/// `sysinfo`'s share of all cores busy as a [`Reading::cpu_percent`]: 0 to 100, in tenths of
+/// a percent, 0 when it is not a number.
+fn cpu_share(usage: f32) -> f64 {
+    let usage = f64::from(usage);
+    if usage.is_nan() {
+        return 0.0;
+    }
+    (usage.clamp(0.0, 100.0) * 10.0).round() / 10.0
 }
 
 /// Admits turns within the host's [`Budget`]. Cheap to share as an `Arc`.

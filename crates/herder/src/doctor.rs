@@ -525,11 +525,20 @@ fn service_check(state: Option<service::State>) -> Check {
         Check::fail(
             SUBJECT,
             "installed and enabled but not running",
-            "run: herder service restart; see why it stopped with: journalctl --user -u herder.service"
-                .into(),
+            stopped_hint(cfg!(target_os = "macos")).into(),
         )
     } else {
         Check::pass(SUBJECT, "installed, enabled and running")
+    }
+}
+
+/// How to start a stopped service and find out why it stopped: launchd logs the daemon to a
+/// file on macOS, systemd to the journal on Linux.
+fn stopped_hint(macos: bool) -> &'static str {
+    if macos {
+        "run: herder service restart; see why it stopped in ~/Library/Logs/herder/daemon.log"
+    } else {
+        "run: herder service restart; see why it stopped with: journalctl --user -u herder.service"
     }
 }
 
@@ -1059,6 +1068,19 @@ binary = "{codex}"
                 .starts_with("run: herder service restart")
         );
         assert_eq!(service_check(None).status, Status::Warn);
+    }
+
+    #[test]
+    fn a_stopped_service_points_to_its_own_log() {
+        assert_eq!(
+            stopped_hint(true),
+            "run: herder service restart; see why it stopped in ~/Library/Logs/herder/daemon.log"
+        );
+        assert!(!stopped_hint(true).contains("journalctl"));
+        assert_eq!(
+            stopped_hint(false),
+            "run: herder service restart; see why it stopped with: journalctl --user -u herder.service"
+        );
     }
 
     #[test]

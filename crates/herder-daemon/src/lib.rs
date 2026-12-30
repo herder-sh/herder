@@ -292,7 +292,7 @@ pub async fn serve(
     });
     let admission = Arc::new(resources::Admission::new(
         config.resources.budget(resources::cores()),
-        Box::new(resources::ProcHost::default()),
+        resources::this_host(),
     ));
     sessions.admit_turns(Arc::clone(&admission))?;
     let settings = Arc::new(settings::Settings::new(
