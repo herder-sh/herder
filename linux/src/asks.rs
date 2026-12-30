@@ -507,8 +507,8 @@ fn collect(widget: &gtk::Widget, found: &mut Vec<gtk::Entry>) {
 }
 
 /// An ask as a row of a list: the session that asks, bold, and how long ago; the ask's line
-/// under it, then the session's project where the list does not say it; and its answer. It sits in a `task-card` list, as the sessions do,
-/// and its title opens the session.
+/// under it, then the session's project where the list does not say it; and its answer. It
+/// sits in a `task-card` list, as the sessions do, and its title opens the session.
 // screen: ask-row
 pub fn row(ask: &HubAsk, answers: &Answers, place: &str, now: Timestamp) -> gtk::ListBoxRow {
     let line = gtk::Box::new(gtk::Orientation::Horizontal, 10);
