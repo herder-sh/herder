@@ -226,10 +226,18 @@ final class TranscriptScrollTests {
         await Self.settle(scroll)
         #expect(scroll.height < 0.7 * idle && scroll.height > 1000, "\(scroll.position)\n\(transcriptLog())")
         #expect(scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
+        // Its rounds fold away as more rows come in above.
+        for round in 0..<12 {
+            fleet.applyForTesting(SessionUpdate(events: [script.event(.itemAdded(
+                item: Item(agentMessage: nil, parentCallId: nil, id: "m\(round)", turnId: "n1",
+                           body: .assistantMessage(text: "Part \(round) of the turn."))))], streaming: []), to: script.key)
+            await Self.spin(0.02)
+        }
         fleet.applyForTesting(SessionUpdate(events: [script.event(.turnCompleted(turnId: "n1", usage: nil))], streaming: []), to: script.key)
         await Self.wait { scroll.height > 0.9 * idle }
         await Self.settle(scroll)
         #expect(scroll.height > 0.9 * idle, "\(scroll.position)\n\(transcriptLog())")
+        #expect(drawn(scroll) && !Self.texts(in: scroll).isEmpty, "blank: \(scroll.position)\n\(transcriptLog())")
         #expect(scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
     }
 
@@ -264,13 +272,15 @@ final class TranscriptScrollTests {
     @Test func aWheelUpJustAfterTheTranscriptWentToItsEndMovesAsFarAsScrolled() async throws {
         load()
         let scroll = try await open()
-        let height = scroll.height
         fleet.applyForTesting(SessionUpdate(events: [
             script.event(.turnStarted(turnId: "n1")),
             script.event(.itemAdded(item: Item(agentMessage: nil, parentCallId: nil, id: "m", turnId: "n1",
                                                body: .assistantMessage(text: String(repeating: "word ", count: 200))))),
         ], streaming: []), to: script.key)
-        await Self.wait { scroll.height > height && scroll.atEnd }
+        // By the text, not the height: fewer rows are laid out as a turn runs.
+        func came() -> Bool { scroll.atEnd && Self.texts(in: scroll).contains { $0.0.hasPrefix("word word") } }
+        await Self.wait { came() }
+        try #require(came(), "\(scroll.position)\n\(transcriptLog())")
         // By a text: the turn still running grows below as the view moves, and rows come in above.
         let start = try #require(lastStep(scroll))
         await Self.wheel(scroll, 600)
