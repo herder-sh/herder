@@ -2002,6 +2002,7 @@
                   "place_session",
                   "list_placements",
                   "cancel_placement",
+                  "answer_ask",
                   "list_provider_logins",
                   "start_provider_login",
                   "complete_provider_login",
