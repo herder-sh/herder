@@ -16,7 +16,7 @@ use crate::remote::Reach;
 /// What a problem's button does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fix {
-    /// Show the code a new device of yours scans: Add › A device of yours.
+    /// Show the code a new device of yours scans: Hub › Add.
     AddDevice,
     /// Update herder on these machines when they are idle.
     UpdateHerder(Vec<HostId>),
