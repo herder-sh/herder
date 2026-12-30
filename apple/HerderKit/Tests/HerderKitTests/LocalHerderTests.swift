@@ -28,7 +28,7 @@ struct LocalHerderTests {
         let down = LocalHerderState.down.hubStatus(.connected)
         #expect(!down.hasPrefix("Connected"))
         #expect(down.contains("herder on this Mac isn’t on it"))
-        #expect(LocalHerderState.down.hubStatus(.disconnected) == "Offline")
+        #expect(LocalHerderState.down.hubStatus(.disconnected(error: "unreachable")) == "Offline")
     }
 
     /// Start restarts a Terminal install, installs one where the app runs none of its own,
