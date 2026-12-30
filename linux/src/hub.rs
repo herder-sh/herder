@@ -376,8 +376,9 @@ fn host(address: &str) -> &str {
     rest.split(':').next().unwrap_or(rest)
 }
 
-/// "Reachable from anywhere, at hub.example.com": how far the hub reaches, through which
-/// address. A public address says so only as far as it was seen working.
+/// "Reachable from anywhere, at hub.example.com": how far the hub's addresses reach by
+/// themselves, through which one; [`Reach::covers`] says what this device's routes add. A
+/// public address says so only as far as it was seen working.
 fn reachability(hub: &Machine) -> String {
     let furthest = hub
         .addresses
@@ -851,7 +852,7 @@ impl HubPage {
     /// drawn changed.
     fn refresh(&self) {
         let machines = self.state.borrow().all.clone();
-        let structure = Structure::new(&machines);
+        let mut structure = Structure::new(&machines);
         {
             let mut state = self.state.borrow_mut();
             // A hub not connected is asked again once it is.
@@ -873,6 +874,12 @@ impl HubPage {
             self.ask_people(&machines);
         }
         let reaches = self.reaches(&machines, &structure);
+        for (entry, reach) in structure.hubs.iter_mut().zip(&reaches) {
+            let hub = machines.iter().find(|m| m.host_id == entry.host_id);
+            if let Some(covered) = hub.and_then(|hub| reach.covers(hub)) {
+                entry.reach = covered;
+            }
+        }
         let cards: Vec<String> = reaches
             .iter()
             .map(|reach| format!("{} {:?}", reach.summary(), reach.overall()))

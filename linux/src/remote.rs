@@ -753,6 +753,7 @@ impl HubReach {
 /// A machine with a Tailscale address.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TailscaleMachine {
+    pub host_id: HostId,
     pub name: String,
     pub answering: bool,
     pub last_seen: Option<Timestamp>,
@@ -900,6 +901,7 @@ impl Reach {
                 sightings.push(key.clone());
             }
             tailscale.push(TailscaleMachine {
+                host_id: machine.host_id.clone(),
                 name: machine.name.clone(),
                 answering,
                 last_seen: seen.get(&key),
@@ -1112,6 +1114,96 @@ impl Reach {
         .filter(|(state, _)| *state == State::Working)
         .map(|(_, name)| name.to_owned())
         .collect()
+    }
+
+    /// The hub's row where a route of this device's covers `hub`, the one this reach is
+    /// through: "Reachable from anywhere through your router’s VPN", "Set to be reachable from
+    /// anywhere through herder’s VPN" while none was seen working. `None` when no route covers
+    /// it, or its public address says more.
+    pub fn covers(&self, hub: &Machine) -> Option<String> {
+        // `hub.check` and `hub.address` take the relay's host for a public address of the hub's.
+        let public =
+            |a: &String| matches!(route_kind(a.clone()), RouteKind::Direct | RouteKind::Tunnel);
+        let using = hub
+            .address
+            .as_ref()
+            .filter(|_| hub.connection == ConnectionState::Connected);
+        if using.is_some_and(public) {
+            return None;
+        }
+        // The addresses a connection may use: not one set to Don't Use, nor beside a pinned one.
+        let usable: Vec<&String> = hub
+            .addresses
+            .iter()
+            .filter(|a| !hub.disabled_addresses.contains(a))
+            .filter(|a| hub.pinned_address.as_ref().is_none_or(|pin| pin == *a))
+            .collect();
+        let has = |kind: RouteKind| usable.iter().any(|a| route_kind(a.to_string()) == kind);
+        let mut routes = Vec::new();
+        if has(RouteKind::HubWireGuard) {
+            routes.push((self.options.hub_wireguard_state(), "herder’s VPN"));
+        }
+        // An address through a config is there only when its allowed IPs include the hub's.
+        let through: Vec<&Tunnel> = self
+            .options
+            .imported()
+            .into_iter()
+            .filter(|t| {
+                has(RouteKind::OwnVpn {
+                    tunnel: t.id.clone(),
+                })
+            })
+            .collect();
+        if !through.is_empty() {
+            let up = through.iter().any(|t| t.up);
+            let state = if up { State::Working } else { State::Idle };
+            routes.push((state, "your router’s VPN"));
+        }
+        // Not seen answering on Tailscale, the row says its address alone.
+        if usable.iter().any(|a| Scope::of(a) == Scope::Vpn)
+            && self
+                .tailscale
+                .iter()
+                .any(|m| m.host_id == hub.host_id && (m.answering || m.last_seen.is_some()))
+        {
+            routes.push((State::Working, "Tailscale"));
+        }
+        // A VPN app's routes are not known, only the subnets that answered through it.
+        if usable.iter().any(|a| {
+            route_kind(a.to_string()) == RouteKind::HomeNetwork
+                && ipv4::parse(&host_of(a))
+                    .is_some_and(|ip| self.router_subnets.contains(&ipv4::subnet(ip)))
+        }) {
+            routes.push((self.router_state, "a VPN app on this device"));
+        }
+        if has(RouteKind::CloudflareRelay) {
+            let relayed =
+                using.is_some_and(|a| route_kind(a.clone()) == RouteKind::CloudflareRelay);
+            let state = if relayed {
+                State::Working
+            } else {
+                self.options.relay_state()
+            };
+            routes.push((state, "the Cloudflare relay"));
+        }
+        let named = |states: &[State]| -> Vec<String> {
+            routes
+                .iter()
+                .filter(|(state, _)| states.contains(state))
+                .map(|(_, name)| (*name).to_owned())
+                .collect()
+        };
+        let working = named(&[State::Working]);
+        if !working.is_empty() {
+            return Some(format!(
+                "Reachable from anywhere through {}",
+                joined(&working)
+            ));
+        }
+        // A public address says how it stands itself, over a route only set up.
+        let set = named(&[State::Idle, State::Unseen]);
+        (!set.is_empty() && !hub.addresses.iter().any(public))
+            .then(|| format!("Set to be reachable from anywhere through {}", joined(&set)))
     }
 
     /// Where the fleet is reached from, in one plain sentence: the Hub tab row's title.
@@ -1937,6 +2029,190 @@ mod tests {
         let mut here = on.clone();
         here.options.enrolled = false;
         assert_eq!(here.detail(), "This device joins it on its next connection");
+    }
+
+    /// What the row says of a hub at 172.20.40.200, changed by `hub`, over the page's
+    /// facts: this device's `tunnels`, `interfaces` and what it saw work before.
+    fn hub_row(
+        hub: impl FnOnce(&mut Machine),
+        tunnels: Vec<Tunnel>,
+        interfaces: &[Interface],
+        seen: &[&str],
+    ) -> Option<String> {
+        let mut machine = machine("hub", "herder-hub-0", Vec::new());
+        machine.hosts = vec![
+            serde_json::from_value(json!({ "host_id": "work", "host_name": "work-mbp", "online": true, "last_seen": "2026-11-01T00:00:00Z" }))
+                .expect("a host"),
+        ];
+        machine.addresses = vec!["172.20.40.200:7447".to_owned()];
+        machine.address = Some("172.20.40.200:7447".to_owned());
+        hub(&mut machine);
+        let mut sightings = Sightings::default();
+        let seen: Vec<String> = seen.iter().map(|key| (*key).to_owned()).collect();
+        sightings.record(&seen, "2026-12-01T10:00:00Z".parse().expect("a time"));
+        let mut options = Options {
+            hub: Some(machine.host_id.clone()),
+            tunnels,
+            ..Options::default()
+        };
+        options.read(
+            &serde_json::from_value(
+                json!({ "wireguard": { "endpoint": "home.example.net:51900", "enrolled": true } }),
+            )
+            .expect("remote access"),
+        );
+        let fleet = [machine];
+        Reach::new(
+            &fleet,
+            Some(&fleet[0].host_id),
+            &HashMap::new(),
+            interfaces,
+            &sightings,
+            options,
+            now(),
+        )
+        .covers(&fleet[0])
+    }
+
+    fn tunnel(id: &str, up: bool, hub: Option<&str>) -> Tunnel {
+        Tunnel {
+            id: id.to_owned(),
+            name: id.to_owned(),
+            endpoint: "home.example.net:51820".to_owned(),
+            allowed_ips: vec!["172.20.40.0/24".to_owned()],
+            up,
+            hub: hub.map(HostId::new),
+        }
+    }
+
+    #[test]
+    fn a_hub_an_imported_config_covers_is_reachable_through_the_routers_vpn() {
+        let through = |hub: &mut Machine| {
+            hub.addresses
+                .push("wg://home/172.20.40.200:7447".to_owned());
+        };
+        let home = |up| vec![tunnel("home", up, None)];
+        assert_eq!(
+            hub_row(through, home(true), &[], &[]).as_deref(),
+            Some("Reachable from anywhere through your router’s VPN")
+        );
+        assert_eq!(
+            hub_row(through, home(false), &[], &[]).as_deref(),
+            Some("Set to be reachable from anywhere through your router’s VPN")
+        );
+        // Its allowed IPs leave the hub out, so it has no address through it.
+        assert_eq!(hub_row(|_| {}, home(true), &[], &[]), None);
+        // Another config being up says nothing of the one that covers it.
+        let other = vec![tunnel("home", false, None), tunnel("work", true, None)];
+        assert_eq!(
+            hub_row(through, other, &[], &[]).as_deref(),
+            Some("Set to be reachable from anywhere through your router’s VPN")
+        );
+        // The route set to Don't Use, or another one pinned, carries nothing.
+        let disabled = |hub: &mut Machine| {
+            through(hub);
+            hub.disabled_addresses = vec!["wg://home/172.20.40.200:7447".to_owned()];
+        };
+        assert_eq!(hub_row(disabled, home(true), &[], &[]), None);
+        let pinned = |hub: &mut Machine| {
+            through(hub);
+            hub.pinned_address = Some("172.20.40.200:7447".to_owned());
+        };
+        assert_eq!(hub_row(pinned, home(true), &[], &[]), None);
+    }
+
+    #[test]
+    fn a_hub_other_routes_cover_names_them_as_the_page_does() {
+        let vpn = |hub: &mut Machine| hub.addresses.push("wg://hub/10.247.0.1:7447".to_owned());
+        assert_eq!(
+            hub_row(vpn, vec![tunnel("hub", true, Some("hub"))], &[], &[]).as_deref(),
+            Some("Reachable from anywhere through herder’s VPN")
+        );
+        assert_eq!(
+            hub_row(vpn, vec![tunnel("hub", false, Some("hub"))], &[], &[]).as_deref(),
+            Some("Set to be reachable from anywhere through herder’s VPN")
+        );
+        // Tailscale once the hub itself answered on it.
+        let tailscale = |hub: &mut Machine| hub.addresses.push("100.101.4.2:7447".to_owned());
+        assert_eq!(hub_row(tailscale, Vec::new(), &[], &[]), None);
+        assert_eq!(
+            hub_row(tailscale, Vec::new(), &[], &["tailscale:hub"]).as_deref(),
+            Some("Reachable from anywhere through Tailscale")
+        );
+        assert_eq!(
+            hub_row(tailscale, Vec::new(), &[], &["tailscale:work"]),
+            None
+        );
+        // A VPN app, by the subnets that answered through it.
+        let app = [Interface {
+            name: "wg0".to_owned(),
+            address: ipv4::parse("10.8.0.2").expect("an ip"),
+            netmask: u32::MAX,
+        }];
+        let by_app = "Reachable from anywhere through a VPN app on this device";
+        assert_eq!(
+            hub_row(|_| {}, Vec::new(), &app, &[]).as_deref(),
+            Some(by_app)
+        );
+        assert_eq!(
+            hub_row(|_| {}, Vec::new(), &[], &["vpn:172.20.40.0/24"]).as_deref(),
+            Some(by_app)
+        );
+        assert_eq!(
+            hub_row(|_| {}, Vec::new(), &[], &["vpn:192.168.1.0/24"]),
+            None
+        );
+        // Several, in the page's order; connected through its public address, that alone.
+        let both = |hub: &mut Machine| {
+            tailscale(hub);
+            hub.addresses
+                .push("wg://home/172.20.40.200:7447".to_owned());
+        };
+        let home = || vec![tunnel("home", true, None)];
+        assert_eq!(
+            hub_row(both, home(), &[], &["tailscale:hub"]).as_deref(),
+            Some("Reachable from anywhere through your router’s VPN and Tailscale")
+        );
+        let public = |hub: &mut Machine| {
+            both(hub);
+            hub.addresses.push("wss://hub.example.com".to_owned());
+            hub.address = Some("wss://hub.example.com".to_owned());
+        };
+        assert_eq!(hub_row(public, home(), &[], &["tailscale:hub"]), None);
+    }
+
+    #[test]
+    fn a_hub_with_a_relay_address_is_told_from_one_with_a_public_address() {
+        const RELAY: &str = "relay+wss://herder-relay.example.workers.dev";
+        const PUBLIC: &str = "wss://hub.example.com";
+        let by_relay = Some("Reachable from anywhere through the Cloudflare relay");
+        let row = |addresses: &[&str], using: Option<&str>, tunnels: Vec<Tunnel>| {
+            hub_row(
+                |hub| {
+                    hub.addresses
+                        .extend(addresses.iter().map(|a| (*a).to_owned()));
+                    if let Some(using) = using {
+                        hub.address = Some(using.to_owned());
+                    }
+                },
+                tunnels,
+                &[],
+                &[],
+            )
+        };
+        assert_eq!(row(&[RELAY], Some(RELAY), Vec::new()).as_deref(), by_relay);
+        // The relay first among its addresses hides no real public one.
+        let both = [RELAY, PUBLIC];
+        assert_eq!(row(&both, Some(PUBLIC), Vec::new()), None);
+        assert_eq!(row(&both, Some(RELAY), Vec::new()).as_deref(), by_relay);
+        // A route only set up is said beside the relay's address, not over a public one.
+        let home = "wg://home/172.20.40.200:7447";
+        let idle = || vec![tunnel("home", false, None)];
+        assert_eq!(
+            row(&[home, RELAY], None, idle()).as_deref(),
+            Some("Set to be reachable from anywhere through your router’s VPN")
+        );
+        assert_eq!(row(&[home, RELAY, PUBLIC], None, idle()), None);
     }
 
     #[test]
