@@ -266,7 +266,14 @@ impl Tool {
                  result, publish it before your final reply, e.g. a screenshot or screen \
                  recording of a UI change, the captured output of a CLI or API change, or the \
                  test run of a refactor. Also use it when something reads better as a visual \
-                 than as prose: data as a chart or table, a diagram, side-by-side mocks. Pass \
+                 than as prose: data as a chart or table, a diagram, side-by-side mocks. \
+                 Publish one artifact per subject. When you publish again about a subject you \
+                 already published in this session, pass the `artifact` or `url` that \
+                 `publish` returned: the link stays the same, shows the new version and keeps \
+                 the earlier ones. Put related pieces of one subject, such as a strategy and \
+                 its mockup or a before and an after, in one artifact: as sections or pages of \
+                 one HTML or React document, or as one combined image. Publish a new artifact \
+                 only for a different subject. Pass \
                  exactly one of `path`, a regular file (absolute, or relative to your \
                  working directory) of any type, or `html`, one complete HTML document. A \
                  `.jsx` or `.tsx` file is a React artifact: default-export a component. A \
@@ -290,9 +297,7 @@ impl Tool {
                  or downscale a recording that is larger. Never publish secrets, credentials or customer data: anyone \
                  with the link can open it. Returns `url`, the public link, and `expires_at`; \
                  `url` is absent unless the project permits public artifacts. Put `url` in your \
-                 reply as a Markdown link, never a local file path. To revise an artifact you \
-                 published in this session, pass the `artifact` it returned: the link stays the \
-                 same, shows the new version and keeps the earlier ones. Fails with \
+                 reply as a Markdown link, never a local file path. Fails with \
                  `upload_failed` when the upload fails; retry later."
             }
             Tool::Overview => {

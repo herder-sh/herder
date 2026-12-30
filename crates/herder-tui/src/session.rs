@@ -80,6 +80,9 @@ pub struct Session {
     pub not_backed_up: HashSet<AttachmentId>,
     /// Seq of the latest event folded in; 0 before any.
     pub seq: u64,
+    /// Each versioned artifact the session published: the index in `entries` of its latest
+    /// version's line, and how many versions it published.
+    artifacts: HashMap<herder_protocol::ArtifactId, (usize, usize)>,
 }
 
 /// A prompt sent from this TUI, shown until the daemon journals it.
@@ -281,6 +284,7 @@ impl Session {
             prs: Vec::new(),
             not_backed_up: HashSet::new(),
             seq: 0,
+            artifacts: HashMap::new(),
         }
     }
 
@@ -662,6 +666,7 @@ impl Session {
                 title,
                 url,
                 expires_at,
+                version,
                 ..
             } => {
                 let link = match url {
@@ -671,7 +676,29 @@ impl Session {
                     Some(url) => url,
                     None => "private, no link".to_owned(),
                 };
-                Some(notice(format!("artifact: {title} · {link}"), Tone::Info))
+                let mut text = format!("artifact: {title} · {link}");
+                if let Some(version) = version {
+                    // A later version replaces the earlier one's line, so the artifact shows
+                    // once, at its latest version.
+                    let count = match self.artifacts.remove(&version.artifact_id) {
+                        Some((index, count)) => {
+                            self.entries.remove(index);
+                            for (later, _) in self.artifacts.values_mut() {
+                                if *later > index {
+                                    *later -= 1;
+                                }
+                            }
+                            count + 1
+                        }
+                        None => 1,
+                    };
+                    if count > 1 {
+                        text.push_str(&format!(" · version {count}"));
+                    }
+                    self.artifacts
+                        .insert(version.artifact_id, (self.entries.len(), count));
+                }
+                Some(notice(text, Tone::Info))
             }
             // Chat threads are badged by the apps; the TUI shows nothing for them.
             EventBody::ThreadLinked { .. } | EventBody::Unknown => None,
@@ -1140,6 +1167,49 @@ mod tests {
                 notice("artifact: Settings · https://krowk.com/a/1"),
                 notice("artifact: Old · link expired"),
                 notice("artifact: Report · private, no link"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_later_version_of_an_artifact_replaces_its_line() {
+        let artifact = |title: &str, artifact_id: &str| EventBody::ArtifactPublished {
+            title: title.into(),
+            attachment: herder_protocol::Attachment {
+                attachment_id: herder_protocol::AttachmentId::new("a1"),
+                media_type: herder_protocol::FILE_MEDIA_TYPE.into(),
+                size: 3,
+                name: Some("page.html".into()),
+            },
+            version: Some(herder_protocol::ArtifactVersion {
+                artifact_id: herder_protocol::ArtifactId::new(artifact_id),
+                version_id: herder_protocol::ArtifactVersionId::new(title),
+                base_version_id: None,
+            }),
+            url: Some(format!("https://krowk.com/a/{artifact_id}")),
+            expires_at: None,
+        };
+        let mut session = Session::new(SessionId::new("s1"));
+        session.apply(update(
+            "s1",
+            1,
+            vec![
+                artifact("Plan", "p"),
+                artifact("Chart", "c"),
+                artifact("Plan and mock", "p"),
+            ],
+            vec![],
+        ));
+        session.apply(update("s1", 4, vec![artifact("Final plan", "p")], vec![]));
+        let notice = |text: &str| Entry::Notice {
+            text: text.into(),
+            tone: Tone::Info,
+        };
+        assert_eq!(
+            session.entries,
+            [
+                notice("artifact: Chart · https://krowk.com/a/c"),
+                notice("artifact: Final plan · https://krowk.com/a/p · version 3"),
             ]
         );
     }
