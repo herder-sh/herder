@@ -526,7 +526,7 @@ mod tests {
         let config = config(tmp.path());
         let data = config.data_dir.clone();
         drop(DataDir::open(&data).unwrap());
-        // A run whose lease ran out: it is saved no more.
+        // A run whose lease ran out: noted as to be stopped, it is saved again.
         let run = r#"[{"offer": {"run_id": "run-1", "schedule_id": "job-1", "name": "Nightly",
             "prompt": "Look around.", "project_id": "app", "permission": "ask"},
             "fence": "2026-01-01T00:00:00Z", "session": "session-1", "untold": false}]"#;

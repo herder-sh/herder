@@ -188,6 +188,14 @@ The owner has not reviewed these yet. Change them here before they are built:
   its lease and reports its end. A run whose lease ran out while the daemon was down stops
   there and moves to another host. So does one whose turn a second restart cut short, as that
   turn does not resume.
+- A run given up stays among the saved ones, without its fence, until its session is archived.
+  A stop that fails after 30 seconds, as when a child session's turn still runs, is tried again
+  at the next restart, which first drops what would resume the turns of the session and its
+  children.
+- A person who goes on in a session being stopped, or in one of its children, keeps it: from
+  their prompt, answer or unarchive on, neither the stop under way nor a restart archives it. A
+  prompt queued before the run was given up is part of the run, and an agent's message keeps
+  nothing.
 - The daemon saves the runs once more before it exits, after any prompt then being sent to a
   run's session, and sends none after that.
 - A host that lost a run and took it again tells the two takes apart: what a session start of

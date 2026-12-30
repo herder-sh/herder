@@ -22,7 +22,9 @@
 //! The runs whose sessions work are saved in [`RUNS_FILE`] too. A restart resumes the turn it cut
 //! short, so the host goes on with the run: it renews the lease and reports the run's end. A run
 //! whose lease ran out while the daemon was down stops as any other, and so does one whose turn
-//! a second restart cut short, as that turn does not resume.
+//! a second restart cut short, as that turn does not resume. A run given up stays in the file, to
+//! be stopped, until its session is archived, so a restart meanwhile finishes the stop. A person
+//! who goes on in the session, or in one of its children, keeps it: the stop gives way.
 //!
 //! Owners mark the machine 24/7 and change the permission cap from a client (`set_hub_work`). The change is written to
 //! the config file's `[hub_work]` table and applies at once: the host's facts change, and its
@@ -123,6 +125,12 @@ pub struct HubWork {
     /// How often runs are checkpointed.
     checkpoint_every: Duration,
     runs: Mutex<HashMap<RunId, Held>>,
+    /// The runs given up whose sessions are not archived yet, without a fence. Locked after
+    /// `runs`, when both are.
+    stopping: Mutex<Vec<SavedRun>>,
+    /// Held shared while a session is archived for being in `stopping`, so none is once a person
+    /// took it out.
+    archiving: tokio::sync::RwLock<()>,
     /// How many times this host took a run, which tells one take of a run from the next.
     takes: AtomicU64,
     /// Held shared while a run's session is sent its prompt, until the run is marked to last;
@@ -210,6 +218,8 @@ struct Held {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct SavedRun {
     offer: RunOffer,
+    /// As [`Held::fence`]; `None` once the run was given up, so its session is only to be
+    /// stopped.
     fence: Option<Timestamp>,
     session: SessionId,
     /// Whether the hub is still to be told its session.
@@ -245,6 +255,8 @@ impl HubWork {
             clock: OnceLock::new(),
             checkpoint_every: CHECKPOINT_EVERY,
             runs: Mutex::default(),
+            stopping: Mutex::default(),
+            archiving: tokio::sync::RwLock::new(()),
             takes: AtomicU64::new(0),
             prompting: tokio::sync::RwLock::new(()),
             dir: None,
@@ -514,9 +526,8 @@ impl HubWork {
         } else {
             None
         };
-        let stale = self.lock().remove(&run_id);
+        let stale = self.remove(&mut self.lock(), &run_id);
         if let Some(stale) = stale {
-            self.unsaved.notify_one();
             self.stop(sessions, &run_id, stale, "the hub offers it afresh");
         }
         if let Some(refusal) = refusal {
@@ -568,9 +579,8 @@ impl HubWork {
 
     /// Forgets `run_id`, stopping its session, because of `why`.
     fn give_up(&self, sessions: &SessionManager, run_id: &RunId, why: &str) {
-        let held = self.lock().remove(run_id);
+        let held = self.remove(&mut self.lock(), run_id);
         if let Some(held) = held {
-            self.unsaved.notify_one();
             self.stop(sessions, run_id, held, why);
         }
     }
@@ -587,15 +597,57 @@ impl HubWork {
                 .map(|(run_id, _)| run_id.clone())
                 .collect();
             ids.into_iter()
-                .filter_map(|run_id| runs.remove(&run_id).map(|held| (run_id, held)))
+                .filter_map(|run_id| self.remove(&mut runs, &run_id).map(|held| (run_id, held)))
                 .collect()
         };
-        if !lapsed.is_empty() {
-            self.unsaved.notify_one();
-        }
         for (run_id, held) in lapsed {
             self.stop(sessions, &run_id, held, "its lease ran out unrenewed");
         }
+    }
+
+    /// Takes `run_id` out of `runs`, its session, if one works on it, noted as to be stopped.
+    fn remove(&self, runs: &mut HashMap<RunId, Held>, run_id: &RunId) -> Option<Held> {
+        let held = runs.remove(run_id)?;
+        if !held.ended
+            && let Some(session) = &held.session
+        {
+            self.note_stopping(&held.offer, session);
+        }
+        self.unsaved.notify_one();
+        Some(held)
+    }
+
+    /// Notes `session` of a run given up as to be stopped, by a restart too, until
+    /// [`Self::stopped`].
+    fn note_stopping(&self, offer: &RunOffer, session: &SessionId) {
+        let mut stopping = self.lock_stopping();
+        if !stopping.iter().any(|run| run.session == *session) {
+            stopping.push(SavedRun {
+                offer: offer.clone(),
+                fence: None,
+                session: session.clone(),
+                untold: false,
+            });
+        }
+    }
+
+    /// Whether `session_id` is still to be stopped.
+    fn stops(&self, session_id: &SessionId) -> bool {
+        self.lock_stopping()
+            .iter()
+            .any(|run| run.session == *session_id)
+    }
+
+    /// The session of a run given up is archived, or a person's now: nothing is left to stop.
+    fn stopped(&self, session_id: &SessionId) {
+        self.lock_stopping()
+            .retain(|run| run.session != *session_id);
+        self.unsaved.notify_one();
+    }
+
+    fn lock_stopping(&self) -> MutexGuard<'_, Vec<SavedRun>> {
+        // Every change is one push or retain, so a poisoned list is consistent.
+        self.stopping.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn next_take(&self) -> u64 {
@@ -605,14 +657,11 @@ impl HubWork {
     /// Stops the session of `held`, a run this host gave up, if it started one.
     fn stop(&self, sessions: &SessionManager, run_id: &RunId, held: Held, why: &str) {
         info!(%run_id, "this host no longer has a run from the hub: {why}");
-        let (Some(session_id), Some(by)) = (held.session, self.auth.owner()) else {
+        let Some(session_id) = held.session.filter(|_| !held.ended) else {
             return;
         };
-        if held.ended {
-            return;
-        }
         let sessions = sessions.clone();
-        tokio::spawn(async move { sessions.stop_run_session(by, &session_id).await });
+        tokio::spawn(async move { sessions.stop_given_up(&session_id).await });
     }
 
     /// The runs whose leases need renewing: taken and not ended.
@@ -692,21 +741,24 @@ impl HubWork {
         }
     }
 
-    /// `take` of `run_id` is being released: a restart no longer goes on with it. What its last
-    /// checkpoint pushed; `None` when this host no longer has it.
+    /// `take` of `run_id` is being released: a restart no longer goes on with it, but stops its
+    /// session. What its last checkpoint pushed; `None` when this host no longer has it.
     fn releasing(&self, run_id: &RunId, take: u64) -> Option<Pushed> {
         let mut runs = self.lock();
         let held = runs.get_mut(run_id).filter(|held| held.take == take)?;
         held.lasts = false;
+        if let Some(session) = &held.session {
+            self.note_stopping(&held.offer, session);
+        }
         self.unsaved.notify_one();
         Some(Arc::clone(&held.pushed))
     }
 
-    /// The runs a restart goes on with, in order. One that ended is among them until the hub was
-    /// sent its end.
+    /// The runs a restart goes on with, in order, one that ended among them until the hub was
+    /// sent its end; then those it only stops.
     fn lasting(&self) -> Vec<SavedRun> {
-        let mut runs: Vec<SavedRun> = self
-            .lock()
+        let held = self.lock();
+        let mut runs: Vec<SavedRun> = held
             .values()
             .filter(|held| held.lasts)
             .filter_map(|held| {
@@ -724,6 +776,7 @@ impl HubWork {
             })
             .collect();
         runs.sort_by(|a, b| a.offer.run_id.as_str().cmp(b.offer.run_id.as_str()));
+        runs.extend(self.lock_stopping().iter().cloned());
         runs
     }
 
@@ -747,10 +800,12 @@ impl HubWork {
         })
     }
 
-    /// Holds `run`, which the daemon had when it last stopped, again, unless its lease ran out
-    /// meanwhile: another host may have it. Which take of it this is.
+    /// Holds `run`, which the daemon had when it last stopped, again; which take of it this is.
+    /// Not one given up, or whose lease ran out meanwhile, as another host may have it: its
+    /// session is to be stopped.
     fn hold_again(&self, run: &SavedRun) -> Option<u64> {
         if run.fence.is_none_or(|fence| fence <= self.now()) {
+            self.note_stopping(&run.offer, &run.session);
             return None;
         }
         let take = self.next_take();
@@ -842,7 +897,7 @@ impl SessionManager {
             tokio::spawn(async move {
                 match held {
                     Some(take) => sessions.go_on_with(&work, run, take).await,
-                    None => sessions.stop_lapsed(&work, run).await,
+                    None => sessions.stop_left(run).await,
                 }
             });
         }
@@ -1000,21 +1055,51 @@ impl SessionManager {
         self.follow_run(work, run_id, take, session_id).await;
     }
 
-    /// Stops the session of `run`, whose lease ran out while the daemon was down.
-    async fn stop_lapsed(&self, work: &HubWork, run: SavedRun) {
+    /// Stops the session of `run`, which was given up before the daemon stopped, or whose lease
+    /// ran out while it was down.
+    async fn stop_left(&self, run: SavedRun) {
         let (run_id, session_id) = (run.offer.run_id, run.session);
-        info!(%run_id, %session_id, "this host no longer has a run from the hub: its lease ran out while the daemon was down");
-        // What the restart queued to resume its turn must not run first.
-        let queue = self
-            .inner
-            .journal
-            .set_queued_prompts(session_id.clone(), Vec::new());
-        if let Err(err) = queue.await {
-            warn!(%session_id, "cannot clear the queued prompts: {err:#}");
+        info!(%run_id, %session_id, "stopping the session of a run from the hub this host no longer has, after a restart");
+        // What the restart queued to resume its turn, and its children's, must not run first.
+        let mut tree = vec![session_id.clone()];
+        while let Some(session_id) = tree.pop() {
+            let journal = &self.inner.journal;
+            let queue = journal.set_queued_prompts(session_id.clone(), Vec::new());
+            if let Err(err) = queue.await {
+                warn!(%session_id, "cannot clear the queued prompts: {err:#}");
+            }
+            match journal.children(session_id.clone()).await {
+                Ok(children) => tree.extend(children.into_iter().map(|child| child.session_id)),
+                Err(err) => warn!(%session_id, "cannot read the session's children: {err:#}"),
+            }
         }
-        if let Some(by) = work.auth.owner() {
-            self.stop_run_session(by, &session_id).await;
+        self.stop_given_up(&session_id).await;
+    }
+
+    /// Before a person's prompt, or the like, reaches `session_id`: if it or a session above it is
+    /// to be stopped for a run given up, that session is theirs now, and no longer stopped.
+    pub(super) async fn keep_for_person(&self, session_id: &SessionId) -> Result<(), ErrorInfo> {
+        let Some(work) = self.hub_work() else {
+            return Ok(());
+        };
+        if work.lock_stopping().is_empty() {
+            return Ok(());
         }
+        let _archiving = work.archiving.write().await;
+        let mut next = Some(session_id.clone());
+        while let Some(session_id) = next {
+            work.stopped(&session_id);
+            let session = self.inner.journal.session(session_id).await;
+            next = session.map_err(super::internal)?.and_then(|session| {
+                // A parent on another machine is no session here.
+                session.parent.filter(|_| session.parent_host.is_none())
+            });
+        }
+        // Too late for the last save: the restart would stop it all the same.
+        if self.inner.shutdown.is_cancelled() {
+            return Err(internal("the daemon is shutting down".into()));
+        }
+        Ok(())
     }
 
     /// Goes on with `run`, which a restart of the daemon left, to its end. A turn cut short twice
@@ -1053,9 +1138,7 @@ impl SessionManager {
                 };
                 info!(%run_id, %session_id, "every account of the run's provider hit its limit: releasing it");
                 let pushed = self.push_run(&run_id, &session_id, &pushed).await;
-                if let Some(by) = work.auth.owner() {
-                    self.stop_run_session(by, &session_id).await;
-                }
+                self.stop_given_up(&session_id).await;
                 let checkpoint = pushed.then(|| checkpoint::run_ref(&run_id));
                 work.release(&run_id, take, ReleaseReason::NoAccount, checkpoint);
                 return;
@@ -1117,7 +1200,8 @@ impl SessionManager {
             session_id: session_id.clone(),
         };
         if !work.report(&offer.run_id, take, started) {
-            self.stop_run_session(by, &session_id).await;
+            work.note_stopping(offer, &session_id);
+            self.stop_given_up(&session_id).await;
             return Ok(None);
         }
         let renamed = self
@@ -1143,17 +1227,17 @@ impl SessionManager {
         if self.inner.shutdown.is_cancelled() {
             return Err("the daemon is shutting down".into());
         }
-        self.handle(
-            by,
-            CommandBody::SendPrompt {
-                session_id: session_id.clone(),
-                text,
-                images: Vec::new(),
-                files: Vec::new(),
-            },
-        )
-        .await
-        .map_err(|err| err.message)?;
+        // Not as a command, which would pass for a person going on in the session.
+        let prompt = super::Request::SendPrompt {
+            text,
+            images: Vec::new(),
+            files: Vec::new(),
+            queued: None,
+            prompt_id: None,
+        };
+        self.send(session_id.clone(), Some(by), prompt)
+            .await
+            .map_err(|err| err.message)?;
         work.prompted(&offer.run_id, take);
         Ok(Some(session_id))
     }
@@ -1202,9 +1286,26 @@ impl SessionManager {
             })
     }
 
-    /// Stops the session of a run this host no longer has, as `by`: its turn interrupted,
-    /// then archived, so it runs no more turns.
-    async fn stop_run_session(&self, by: UserId, session_id: &SessionId) {
+    /// Stops the session of a run this host gave up, noted as to be stopped: its turn
+    /// interrupted, then archived, so it runs no more turns. Gives way once a person goes on in it
+    /// ([`Self::keep_for_person`]). If it cannot, a restart tries again.
+    async fn stop_given_up(&self, session_id: &SessionId) {
+        let Some(work) = self.hub_work() else {
+            return;
+        };
+        let Some(by) = work.auth.owner() else {
+            return;
+        };
+        match self.inner.journal.session(session_id.clone()).await {
+            // Archiving it would be refused: it runs no more turns here.
+            Ok(Some(session))
+                if !matches!(
+                    session.status,
+                    SessionStatus::Archived | SessionStatus::Moved
+                ) => {}
+            Ok(_) => return work.stopped(session_id),
+            Err(err) => warn!(%session_id, "cannot read a run's session: {err:#}"),
+        }
         let interrupt = CommandBody::Interrupt {
             session_id: session_id.clone(),
         };
@@ -1215,10 +1316,18 @@ impl SessionManager {
             let archive = CommandBody::ArchiveSession {
                 session_id: session_id.clone(),
             };
-            match self.handle(by.clone(), archive).await {
+            let archived = {
+                let _archiving = work.archiving.read().await;
+                if !work.stops(session_id) {
+                    info!(%session_id, "a person goes on in the session of a run this host gave up");
+                    return;
+                }
+                self.handle(by.clone(), archive).await
+            };
+            match archived {
                 Ok(_) => {
                     info!(%session_id, "stopped the session of a run this host gave up");
-                    return;
+                    return work.stopped(session_id);
                 }
                 // Its turn is still closing.
                 Err(err)
@@ -1540,6 +1649,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_run_given_up_is_saved_as_to_be_stopped_until_its_session_is() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (work, sessions, offer, _shutdown) = host(tmp.path()).await;
+        let session = SessionId::new("session-1");
+        let saved = || -> Vec<(SessionId, bool)> {
+            work.lasting()
+                .into_iter()
+                .map(|run| (run.session, run.fence.is_some()))
+                .collect()
+        };
+
+        // Nothing is awaited in between, so no stop runs meanwhile.
+        working_on(&work, &sessions, &offer, "session-1");
+        assert_eq!(saved(), [(session.clone(), true)]);
+        work.give_up(&sessions, &offer.run_id, "the hub took it back");
+        assert_eq!(saved(), [(session.clone(), false)], "given up");
+        work.stopped(&session);
+        assert_eq!(saved(), []);
+
+        working_on(&work, &sessions, &offer, "session-1");
+        work.lock().get_mut(&offer.run_id).unwrap().fence = Some(work.now());
+        work.fence(&sessions);
+        assert_eq!(saved(), [(session.clone(), false)], "its lease ran out");
+        work.stopped(&session);
+
+        let take = working_on(&work, &sessions, &offer, "session-1");
+        assert!(work.releasing(&offer.run_id, take).is_some());
+        assert_eq!(saved(), [(session.clone(), false)], "out of accounts");
+
+        // Taken again while its old session still stops, it has both.
+        working_on(&work, &sessions, &offer, "session-2");
+        assert_eq!(
+            saved(),
+            [(SessionId::new("session-2"), true), (session, false)]
+        );
+    }
+
+    #[tokio::test]
     async fn a_late_start_failure_is_not_the_next_takes() {
         let tmp = tempfile::tempdir().unwrap();
         let (work, sessions, offer, _shutdown) = host(tmp.path()).await;
@@ -1633,6 +1780,112 @@ mod tests {
             "{events:?}"
         );
         assert!(!work.lock()[&RunId::new("run-1")].lasts);
+    }
+
+    /// A session of the project, `parent`'s child if one is given.
+    async fn session(
+        sessions: &SessionManager,
+        offer: &RunOffer,
+        parent: Option<&SessionId>,
+    ) -> SessionId {
+        let (repo, _) = sessions
+            .resolve_repo(None, Some(offer.project_id.clone()))
+            .unwrap();
+        let request = crate::session::CreateRequest {
+            repo,
+            branch: None,
+            account_id: AccountId::new("main"),
+            model: None,
+            permission_mode: PermissionMode::Ask,
+            parent: parent.cloned(),
+            task: None,
+            failover_pin: None,
+            chat: false,
+            origin: None,
+            remote: None,
+            personal_agent: None,
+            schedule_run: None,
+        };
+        let by = Some(UserId::new("alice"));
+        sessions.create_session(by, request).await.unwrap().0
+    }
+
+    #[tokio::test]
+    async fn a_person_going_on_in_a_session_keeps_it_from_being_stopped() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (work, sessions, offer, _shutdown) = working_host(tmp.path()).await;
+        let work = Arc::new(work);
+        sessions.run_hub_work(Arc::clone(&work)).unwrap();
+        let by = work.auth.owner().unwrap();
+        let parent = session(&sessions, &offer, None).await;
+        let child = session(&sessions, &offer, Some(&parent)).await;
+        let status = async |id: &SessionId| {
+            let session = sessions.inner.journal.session(id.clone()).await;
+            session.unwrap().unwrap().status
+        };
+        let prompt = |session_id: &SessionId| CommandBody::SendPrompt {
+            session_id: session_id.clone(),
+            text: "Look around.".into(),
+            images: Vec::new(),
+            files: Vec::new(),
+        };
+
+        // Archived, then unarchived by a person.
+        work.note_stopping(&offer, &parent);
+        let session_id = parent.clone();
+        let archive = CommandBody::ArchiveSession { session_id };
+        sessions.handle(by.clone(), archive).await.unwrap();
+        assert!(work.stops(&parent), "archiving it is not going on in it");
+        let session_id = parent.clone();
+        let unarchive = CommandBody::UnarchiveSession { session_id };
+        sessions.handle(by.clone(), unarchive).await.unwrap();
+        assert!(!work.stops(&parent));
+        let session_id = child.clone();
+        let unarchive = CommandBody::UnarchiveSession { session_id };
+        sessions.handle(by.clone(), unarchive).await.unwrap();
+
+        // A child's prompt keeps its parent, with which it would be archived; the stop under way
+        // gives way.
+        work.note_stopping(&offer, &parent);
+        sessions.handle(by.clone(), prompt(&child)).await.unwrap();
+        assert!(!work.stops(&parent));
+        sessions.stop_given_up(&parent).await;
+        assert_ne!(status(&parent).await, SessionStatus::Archived);
+        assert_ne!(status(&child).await, SessionStatus::Archived);
+    }
+
+    #[tokio::test]
+    async fn a_restart_stops_a_runs_children_with_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (work, sessions, offer, _shutdown) = working_host(tmp.path()).await;
+        let work = Arc::new(work);
+        sessions.run_hub_work(Arc::clone(&work)).unwrap();
+        let parent = session(&sessions, &offer, None).await;
+        let child = session(&sessions, &offer, Some(&parent)).await;
+        // As a restart queues it to resume the child's turn.
+        let resume = herder_store::QueuedPrompt {
+            prompt_id: herder_protocol::PromptId::new("prompt-1"),
+            agent_message: None,
+            by: None,
+            text: "Look around.".into(),
+            attachments: Vec::new(),
+            retry: false,
+            retry_at: None,
+        };
+        let journal = &sessions.inner.journal;
+        journal
+            .set_queued_prompts(child.clone(), vec![resume])
+            .await
+            .unwrap();
+        work.note_stopping(&offer, &parent);
+        let run = work.lasting().remove(0);
+        let stop = tokio::time::timeout(Duration::from_secs(10), sessions.stop_left(run));
+        stop.await.expect("its child's turn went on");
+        for id in [parent, child] {
+            let session = journal.session(id).await.unwrap().unwrap();
+            assert_eq!(session.status, SessionStatus::Archived);
+        }
+        assert_eq!(work.lasting().len(), 0);
     }
 
     #[test]
