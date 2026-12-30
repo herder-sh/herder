@@ -7,8 +7,8 @@ use std::collections::HashMap;
 
 use herder_client_core::{Client, ConnectionState, Error, Machine};
 use herder_protocol::{
-    CommandBody, CommandResult, HostId, HubWorkSettings, MAX_TURNS_LIMIT, Role, Timestamp,
-    UpdateWhen,
+    CommandBody, CommandResult, HostId, HostWarning, HubWorkSettings, MAX_TURNS_LIMIT, Role,
+    Timestamp, UpdateWhen,
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -17,7 +17,7 @@ use crate::app::Ctx;
 use crate::machine::{self, Answer, MODES, UpdateJob, UpdateProgress};
 use crate::passkey::Passkeys;
 use crate::session_view::Opened;
-use crate::workload;
+use crate::workload::{self, History};
 
 /// What a machine said when asked, or why it did not.
 #[derive(Clone, Debug, PartialEq)]
@@ -165,21 +165,30 @@ pub fn MachinePage(ctx: Ctx, host_id: HostId, open: Callback<Opened>) -> impl In
     }
 }
 
-/// The machine's workload as its hub last heard it: what overloads it, its CPU, load,
-/// memory, swap, disk and uptime. Offline, when it was last seen, and the figures it last
-/// sent, labelled as such. A machine whose hub sends no stats shows no figures.
+/// The machine's workload as its hub last heard it: why it is overloaded in a line of the
+/// warning colour, then CPU and memory over the last ten minutes as two lines, then load
+/// average with its cores, swap, free disk on its worktree volume and uptime as plain rows.
+/// For a machine its hub no longer hears from, when it was last seen and the figures it last
+/// sent, titled as last known, without the lines. A machine whose hub sends no stats shows no
+/// figures.
 // screen: machine-workload
 #[component]
 fn Workload(ctx: Ctx, host_id: HostId) -> impl IntoView {
     let machines = ctx.machines;
-    let heard = Memo::new(move |_| {
-        machines.with(|machines| {
-            let connected = machines
-                .iter()
-                .any(|m| m.host_id == host_id && m.connection == ConnectionState::Connected);
-            (connected, workload::heard(machines, &host_id))
+    let workloads = ctx.workloads;
+    let heard = {
+        let host_id = host_id.clone();
+        Memo::new(move |_| {
+            machines.with(|machines| {
+                let connected = machines
+                    .iter()
+                    .any(|m| m.host_id == host_id && m.connection == ConnectionState::Connected);
+                (connected, workload::heard(machines, &host_id))
+            })
         })
-    });
+    };
+    let history =
+        Memo::new(move |_| workloads.with(|w| w.get(&host_id).cloned().unwrap_or_default()));
     move || {
         let (connected, heard) = heard.get();
         let heard = heard?;
@@ -188,64 +197,126 @@ fn Workload(ctx: Ctx, host_id: HostId) -> impl IntoView {
         if online && heard.stats.is_none() {
             return None;
         }
-        let now = Timestamp::now();
+        // Figures a hub no longer hears are its last known ones.
+        let live = heard.online;
         let seen = (!online).then(|| {
-            view! { <span>{workload::last_seen(heard.last_seen, now)}</span> }
+            row(
+                "Last seen",
+                workload::seen(heard.last_seen, Timestamp::now()),
+                None,
+                false,
+            )
         });
-        let known = heard.stats.as_ref().filter(|_| !heard.online).map(|stats| {
-            view! { <span class="caption secondary-text">{workload::last_known(stats, now)}</span> }
-        });
-        let seen = (seen.is_some() || known.is_some())
-            .then(|| view! { <p class="workload-seen">{seen}{known}</p> });
-        let figures = heard.stats.map(|stats| {
-            let warning = workload::warnings(&stats).map(|warning| {
+        let warning = heard
+            .stats
+            .as_ref()
+            .and_then(workload::warnings)
+            .map(|warning| {
+                view! { <p class="workload-warning" role="status">{warning}</p> }
+            });
+        let trends = heard.stats.as_ref().filter(|_| live).map(|stats| {
+            let memory = (stats.memory_total_bytes > 0).then(|| {
                 view! {
-                    <p class="workload-warning" role="status">
-                        <span class="glyph warning" aria-hidden="true"></span>
-                        {warning}
-                    </p>
+                    <Trend label="Memory" value=workload::memory_share(stats)
+                        warns=stats.warnings.contains(&HostWarning::Swap)
+                        points=Signal::derive(move || history.with(History::memory)) />
                 }
             });
-            let row = |label: &'static str, value: String, detail: Option<String>| {
-                view! {
-                    <div class="kv-row">
-                        <span class="kv-label secondary-text">{label}</span>
-                        <span class="kv-value">
-                            <span>
-                                {value}
-                                {detail.map(|d| view! { <span class="secondary-text">{format!(" · {d}")}</span> })}
-                            </span>
-                        </span>
-                    </div>
-                }
-            };
-            let gauge = |label: &'static str, value: String, share: f64| {
-                view! {
-                    <div class="kv-row usage">
-                        <span class="kv-label secondary-text">{label}</span>
-                        <meter min="0" max="1" low="0.7" high="0.9" optimum="0" value=share.to_string()></meter>
-                        <span class="gauge-value">{value}</span>
-                    </div>
-                }
-            };
             view! {
-                {warning}
-                <div class="kv">
-                    {gauge("CPU", workload::percent(stats.cpu_percent), (stats.cpu_percent / 100.0).clamp(0.0, 1.0))}
-                    {row("Load average", workload::load(&stats), Some(workload::cores(stats.cpu_cores)))}
-                    {gauge("Memory", workload::memory(&stats), workload::memory_share(&stats))}
-                    {row("Swap", workload::swap(&stats), None)}
-                    {row("Disk", workload::disk(&stats), None)}
-                    {row("Uptime", workload::uptime(stats.uptime_secs), None)}
+                <p class="caption secondary-text trends-title">"Last 10 minutes"</p>
+                <div class="card trends">
+                    <Trend label="CPU" value=workload::percent(stats.cpu_percent)
+                        warns=stats.warnings.contains(&HostWarning::Load)
+                        points=Signal::derive(move || history.with(History::cpu)) />
+                    {memory}
                 </div>
             }
         });
+        let figures = heard.stats.as_ref().map(|stats| {
+            let known = (!live).then(|| {
+                let memory = (stats.memory_total_bytes > 0)
+                    .then(|| row("Memory", workload::memory_share(stats), None, false));
+                view! {
+                    {row("CPU", workload::percent(stats.cpu_percent), None, false)}
+                    {memory}
+                }
+            });
+            view! {
+                {known}
+                {row("Load average", workload::load(stats), Some(workload::cores(stats.cpu_cores)),
+                    stats.warnings.contains(&HostWarning::Load))}
+                {row("Swap", workload::swap(stats), None, false)}
+                {row("Disk", workload::disk(stats), None, stats.warnings.contains(&HostWarning::Disk))}
+                {row("Uptime", workload::uptime(stats.uptime_secs), None, false)}
+            }
+        });
+        let title = if live {
+            "Workload"
+        } else {
+            "Last known workload"
+        };
         Some(view! {
-            <Section title="Workload" class="workload">
-                {seen}
-                {figures}
-            </Section>
+            <section class="page-section workload">
+                <h2 class="section-heading">{title}</h2>
+                {warning}
+                {trends}
+                <div class="card padded">
+                    <div class="kv">
+                        {seen}
+                        {figures}
+                    </div>
+                </div>
+            </section>
         })
+    }
+}
+
+/// A figure as a plain row: its name, and the value with its detail, the value in the warning
+/// colour while the host warns of it.
+fn row(label: &'static str, value: String, detail: Option<String>, warns: bool) -> impl IntoView {
+    view! {
+        <div class="kv-row">
+            <span class="kv-label secondary-text">{label}</span>
+            <span class="kv-value">
+                <span>
+                    <span class:warns=warns>{value}</span>
+                    {detail.map(|d| view! { <span class="secondary-text">{format!(" · {d}")}</span> })}
+                </span>
+            </span>
+        </div>
+    }
+}
+
+/// A share over the last ten minutes: its name and the value now over a full-width line, both
+/// in the warning colour while the host warns of it. Only the value until two samples have
+/// come in.
+#[component]
+fn Trend(
+    label: &'static str,
+    value: String,
+    warns: bool,
+    points: Signal<Vec<(Timestamp, f64)>>,
+) -> impl IntoView {
+    // Drawn in a box this wide and stretched to the card's width; the stroke keeps its width.
+    const WIDTH: f64 = 1000.0;
+    const HEIGHT: f64 = 32.0;
+    let path = move || {
+        points
+            .with(|points| workload::sparkline(points, History::WIDTH, History::GAP, WIDTH, HEIGHT))
+    };
+    let drawn = move || points.with(|points| points.len() >= 2);
+    view! {
+        <div class=if warns { "trend warns" } else { "trend" } data-trend=label>
+            <div class="trend-head">
+                <span>{label}</span>
+                <span class="trend-value">{value}</span>
+            </div>
+            <Show when=drawn>
+                <svg class="sparkline" viewBox=format!("0 0 {WIDTH} {HEIGHT}") preserveAspectRatio="none" aria-hidden="true">
+                    <path d=path vector-effect="non-scaling-stroke"></path>
+                </svg>
+            </Show>
+        </div>
     }
 }
 

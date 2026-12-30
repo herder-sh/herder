@@ -1,9 +1,11 @@
 //! The app: the client, the passkeys it signs in with, and the machines as the client last
 //! listed them, which every screen reads.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use herder_client_core::{Client, Demo, Machine};
+use herder_protocol::HostId;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
@@ -14,6 +16,7 @@ use crate::session_view::Opened;
 use crate::shell::Shell;
 use crate::splash::Splash;
 use crate::welcome::Welcome;
+use crate::workload::History;
 
 /// The demo fleet the apps offer, as recorded for them (scripts/record-demo.sh).
 const DEMO: &str = include_str!("../../../apple/HerderKit/Sources/HerderKit/Resources/demo.json");
@@ -34,6 +37,9 @@ pub struct Ctx {
     pub runs: Runs,
     /// The herder updates this browser started, by machine.
     pub updates: HerderUpdates,
+    /// Each machine's CPU and memory over the last ten minutes, from the samples its hub sent
+    /// while this page was open: the hub keeps only the latest, so the lines start with the page.
+    pub workloads: RwSignal<BTreeMap<HostId, History>>,
     /// Whether the client holds loopback addresses back, as it does from a page load until the
     /// person lets the page reach herder on this computer (docs/specs/web-local-bridge.md).
     pub loopback_held: RwSignal<bool>,
@@ -116,6 +122,9 @@ fn mount(loopback: bool) {
 /// What every screen works with, over `client`, its machines following the client's.
 fn ctx(client: Client, passkeys: Passkeys, loopback_held: bool) -> Ctx {
     let machines = RwSignal::new(client.machines());
+    let mut histories = BTreeMap::new();
+    machines.with_untracked(|now| crate::workload::record(now, &mut histories));
+    let workloads = RwSignal::new(histories);
     let updates = HerderUpdates::new(client.clone(), passkeys.clone());
     let watched = client.clone();
     spawn_local(async move {
@@ -124,6 +133,12 @@ fn ctx(client: Client, passkeys: Passkeys, loopback_held: bool) -> Ctx {
         while changes.next().await {
             let now = watched.machines();
             updates.record(&now);
+            // Only a new sample redraws the lines.
+            let recorded = workloads
+                .try_update_untracked(|histories| crate::workload::record(&now, histories));
+            if recorded == Some(true) {
+                workloads.notify();
+            }
             if machines.try_set(now).is_some() {
                 break;
             }
@@ -135,6 +150,7 @@ fn ctx(client: Client, passkeys: Passkeys, loopback_held: bool) -> Ctx {
         client,
         passkeys,
         machines,
+        workloads,
         loopback_held: RwSignal::new(loopback_held),
         shown: StoredValue::new(Vec::new()),
     }

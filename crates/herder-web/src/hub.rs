@@ -35,7 +35,7 @@ pub fn is_hub(machine: &Machine) -> bool {
 
 /// The Hub's structure: each hub with the machines that sync to it, then the machines that
 /// sync to none.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Structure {
     pub hubs: Vec<HubEntry>,
     /// The machines that sync to no hub.
@@ -43,7 +43,7 @@ pub struct Structure {
 }
 
 /// A hub: its name, this browser's connection to it and what it keeps.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct HubEntry {
     pub host_id: HostId,
     pub name: String,
@@ -59,8 +59,8 @@ pub struct HubEntry {
 }
 
 /// A machine that runs sessions: its name, how it stands, whether you are a member there,
-/// and how many sessions run on it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// and how many sessions run on it, then its workload while its hub hears from it.
+#[derive(Clone, Debug, PartialEq)]
 pub struct MachineRow {
     pub host_id: HostId,
     pub name: String,
@@ -68,11 +68,55 @@ pub struct MachineRow {
     pub online: bool,
     pub member: bool,
     pub running: usize,
-    /// "CPU 34% · 12.1 / 32 GB · 3 agents": its figures while its hub sees it online, and
-    /// the agents running on it; `None` when it has neither.
-    pub workload: Option<String>,
-    /// What overloads it, while its hub sees it online: "High load · Low memory".
-    pub warning: Option<String>,
+    /// Its CPU and memory now, while its hub sees it online; `None` without stats.
+    pub figures: Option<Figures>,
+    /// Why it is overloaded, while its hub sees it online: "High load", the first reason.
+    pub reason: Option<&'static str>,
+    /// When a hub last heard from it, for an offline machine's row.
+    pub last_seen: Option<Timestamp>,
+}
+
+/// A machine's CPU and memory in use now, each 0 to 100, and whether its host warns of
+/// either: of CPU with high load, of memory with swapping.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Figures {
+    pub cpu: f64,
+    pub cpu_warns: bool,
+    /// `None` while the host does not say its memory.
+    pub memory: Option<f64>,
+    pub memory_warns: bool,
+}
+
+impl Figures {
+    pub fn of(stats: &herder_protocol::HostStats) -> Self {
+        use herder_protocol::HostWarning;
+        Figures {
+            cpu: stats.cpu_percent.clamp(0.0, 100.0),
+            cpu_warns: stats.warnings.contains(&HostWarning::Load),
+            memory: (stats.memory_total_bytes > 0).then(|| crate::workload::memory_percent(stats)),
+            memory_warns: stats.warnings.contains(&HostWarning::Swap),
+        }
+    }
+}
+
+impl MachineRow {
+    /// Its secondary line: how this browser reaches it ("Connected · Member"), or, offline,
+    /// when it was last seen and nothing more: "Offline · 12 min ago".
+    pub fn line(&self, now: Timestamp) -> String {
+        if !self.offline() {
+            let member = if self.member { " · Member" } else { "" };
+            return format!("{}{member}", self.reach);
+        }
+        match self.last_seen {
+            Some(seen) => format!("Offline · {}", crate::workload::seen(seen, now)),
+            None => "Offline".to_owned(),
+        }
+    }
+
+    /// Whether neither this browser nor a hub reaches it.
+    pub fn offline(&self) -> bool {
+        self.reach == "Offline"
+    }
 }
 
 impl Structure {
@@ -94,9 +138,11 @@ impl Structure {
                     .count();
                 // Figures of a machine its hub sees offline would be stale: its page has them,
                 // labelled as last known.
-                let stats = crate::workload::heard(machines, &machine.host_id)
+                let hub_heard = crate::workload::heard(machines, &machine.host_id);
+                let stats = hub_heard
+                    .as_ref()
                     .filter(|heard| heard.online)
-                    .and_then(|heard| heard.stats);
+                    .and_then(|heard| heard.stats.as_ref());
                 MachineRow {
                     host_id: machine.host_id.clone(),
                     name: machine.name.clone(),
@@ -113,8 +159,9 @@ impl Structure {
                     online: machine.connection == ConnectionState::Connected,
                     member: machine.role == Some(Role::Member),
                     running,
-                    workload: crate::workload::row_line(stats.as_ref(), running),
-                    warning: stats.as_ref().and_then(crate::workload::warnings),
+                    figures: stats.map(Figures::of),
+                    reason: stats.and_then(crate::workload::reason),
+                    last_seen: hub_heard.as_ref().map(|heard| heard.last_seen),
                 }
             })
             .collect();

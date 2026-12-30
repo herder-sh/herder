@@ -364,39 +364,125 @@ select {
   }
 }
 
-/* A machine's workload: plain figures, small native gauges, its warnings in the warning
-   colour (docs/specs/machine-workload.md). */
+/* A machine's workload (docs/specs/machine-workload.md): plain words and figures, and at most
+   two bare lines, CPU and memory over the last ten minutes on a fixed 0–100% scale. A line is
+   a 1.25 px stroke with round caps and joins, in the secondary colour, or the warning colour
+   while its figure is a warning: no fill, axes, dots or box. Colour is only ever a warning's
+   words or a warned-of figure. */
+
+.sparkline {
+  display: block;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 
 .workload-warning {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   margin: 0;
+  padding: 0 2px;
   color: var(--warning);
-  font-weight: 600;
 }
 
-.task-line.workload-warning {
-  font-size: 12px;
+.machine-line .reason {
+  color: var(--warning);
 }
 
-.task-line.workload-warning .glyph.warning {
-  width: 11px;
-  height: 10px;
+/* A row's figures: columns of fixed width, so the rows' figures line up, sitting on the
+   baseline of the words under them. */
+
+.machine-figures {
   flex: none;
+  display: flex;
+  align-items: last baseline;
+  gap: 12px;
+  height: 36px;
 }
 
-.workload-seen {
+.machine-figures .figure {
   display: flex;
   flex-direction: column;
-  margin: 0;
+  gap: 4px;
 }
 
-.workload .kv-row.usage meter {
-  flex: 0 1 120px;
+.machine-figures .metric {
+  width: 44px;
+  color: var(--muted-foreground);
 }
 
-.workload .gauge-value {
-  flex: 1;
-  min-width: 0;
+.machine-figures .metric .sparkline {
+  width: 44px;
+  height: 20px;
+}
+
+.machine-figures .figure-text {
+  font-size: 11px;
+  line-height: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.machine-figures .agents {
+  width: 36px;
+  gap: 0;
+  align-items: flex-end;
+}
+
+.machine-figures .count {
+  font-size: 13px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.machine-figures .warns,
+.workload .warns {
+  color: var(--warning);
+}
+
+/* The page: a line per share, full width, under its name and value now. */
+
+.workload .trends-title {
+  margin: 4px 0 0;
+  padding: 0 2px;
+}
+
+.trend {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  color: var(--muted-foreground);
+}
+
+.trend + .trend {
+  border-top: 1px solid var(--border);
+}
+
+.trend-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.trend-head > :first-child {
+  color: var(--foreground);
+}
+
+.trend-value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.trend .sparkline {
+  width: 100%;
+  height: 32px;
+}
+
+@media (max-width: 600px) {
+  .machine-figures {
+    gap: 8px;
+  }
 }
