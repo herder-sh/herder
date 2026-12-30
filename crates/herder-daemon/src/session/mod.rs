@@ -1418,6 +1418,15 @@ impl SessionManager {
                 });
             }
         };
+        if matches!(
+            request,
+            Request::SendPrompt { .. }
+                | Request::SendQueuedNow { .. }
+                | Request::AnswerQuestion { .. }
+                | Request::Unarchive
+        ) {
+            self.keep_for_person(&session_id).await?;
+        }
         self.send(session_id, Some(by), request).await
     }
 

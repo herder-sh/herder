@@ -1,0 +1,7 @@
+# A run of a scheduled job whose turn hits its account's limit; a person then goes on in its session.
+{"expect": {"type": "send_prompt", "turn_id": "turn", "text": "Run the nightly job."}}
+{"emit": {"type": "turn_started", "turn_id": "turn"}}
+{"emit": {"type": "turn_failed", "turn_id": "turn", "error": {"class": "limit_reached", "message": "5-hour limit reached"}}}
+{"expect": {"type": "send_prompt", "turn_id": "turn", "text": "Go on with this instead."}}
+{"emit": {"type": "turn_started", "turn_id": "turn"}}
+{"expect": {"type": "shutdown"}}

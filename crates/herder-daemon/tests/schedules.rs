@@ -1661,12 +1661,34 @@ async fn a_run_whose_host_runs_out_of_accounts_is_released_and_finishes_elsewher
     );
 }
 
-/// The daemon restarts while it gives a run up, here as its accounts are out and `origin` takes
-/// long over the checkpoint: it finishes the stop, and the session does not go on.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_run_being_given_up_when_its_daemon_restarts_is_stopped() {
-    let tmp = tempfile::tempdir().unwrap();
-    let origin = origin(tmp.path());
+/// A host that is giving a run up, as its accounts are out, while `origin` takes long over the
+/// checkpoint.
+struct GivingUp {
+    hub: Hub,
+    laptop: HostDaemon,
+    clock: TestClock,
+    origin: PathBuf,
+    dir: PathBuf,
+    config: HubConfig,
+    session: SessionId,
+}
+
+/// Waits until the runs the host at `dir` saved are as `is` says.
+async fn saved_when(dir: &Path, is: impl Fn(&str) -> bool) {
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    loop {
+        let saved = std::fs::read_to_string(dir.join("hub-runs.json"));
+        if saved.as_deref().is_ok_and(&is) {
+            return;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "saved: {saved:?}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// Starts a host in `tmp`, its fake on `script`, and has it give a run up.
+async fn giving_up(tmp: &Path, script: &'static str) -> GivingUp {
+    let origin = origin(tmp);
     // Until the test's directory goes, no push ends.
     let hook = origin.join("hooks/pre-receive");
     std::fs::create_dir_all(origin.join("hooks")).unwrap();
@@ -1677,14 +1699,14 @@ async fn a_run_being_given_up_when_its_daemon_restarts_is_stopped() {
     .unwrap();
     std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
     let clock = TestClock::at("2027-01-15T02:59:00Z");
-    let hub = Hub::start(&tmp.path().join("hub"), 0, &clock).await;
-    let (dir, config) = (tmp.path().join("laptop"), hub.host_config("laptop"));
-    let options = || Options {
+    let hub = Hub::start(&tmp.join("hub"), 0, &clock).await;
+    let (dir, config) = (tmp.join("laptop"), hub.host_config("laptop"));
+    let options = Options {
         clock: Some(clock.clone()),
-        ..cloned("scheduled_run_limit.jsonl", &origin)
+        ..cloned(script, &origin)
     };
     let laptop =
-        HostDaemon::start_with(&dir, "laptop", "alice", on(), config.clone(), options()).await;
+        HostDaemon::start_with(&dir, "laptop", "alice", on(), config.clone(), options).await;
     hub.online(&["laptop"]).await;
     hub.enable().await;
     let when = ScheduleTime::At(at("2027-01-16T00:00:00Z"));
@@ -1696,22 +1718,64 @@ async fn a_run_being_given_up_when_its_daemon_restarts_is_stopped() {
     let session = runs[0].session_id.clone().unwrap();
 
     // Saved with its fence once its prompt was sent, the run has none once it is given up.
-    let saved = || std::fs::read_to_string(dir.join("hub-runs.json"));
-    let saved_when = async |what: &str, is: &dyn Fn(&str) -> bool| {
-        let deadline = tokio::time::Instant::now() + TIMEOUT;
-        while !saved().is_ok_and(|saved| is(&saved)) {
-            let now = saved();
-            assert!(tokio::time::Instant::now() < deadline, "{what}: {now:?}");
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    };
-    saved_when("not given up", &|saved| !saved.contains(r#""fence":""#)).await;
+    saved_when(&dir, |saved| !saved.contains(r#""fence":""#)).await;
     assert_ne!(laptop.status(&session).await, SessionStatus::Archived);
-    laptop.runtime.kill().await;
+    GivingUp {
+        hub,
+        laptop,
+        clock,
+        origin,
+        dir,
+        config,
+        session,
+    }
+}
 
-    let laptop = HostDaemon::start_with(&dir, "laptop", "alice", on(), config, options()).await;
-    laptop.status_when(&session, SessionStatus::Archived).await;
-    saved_when("still to be stopped", &|saved| saved == "[]").await;
+/// The daemon restarts while it gives a run up: it finishes the stop, and the session does not
+/// go on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_being_given_up_when_its_daemon_restarts_is_stopped() {
+    let tmp = tempfile::tempdir().unwrap();
+    let up = giving_up(tmp.path(), "scheduled_run_limit.jsonl").await;
+    up.laptop.runtime.kill().await;
+
+    let options = Options {
+        clock: Some(up.clock.clone()),
+        ..cloned("scheduled_run_limit.jsonl", &up.origin)
+    };
+    let laptop = HostDaemon::start_with(&up.dir, "laptop", "alice", on(), up.config, options).await;
+    laptop
+        .status_when(&up.session, SessionStatus::Archived)
+        .await;
+    saved_when(&up.dir, |saved| saved == "[]").await;
+    drop(up.hub);
+}
+
+/// A person goes on in the session of a run being given up: a restart neither archives it nor
+/// drops their work.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_a_person_goes_on_in_outlives_its_run_across_a_restart() {
+    let tmp = tempfile::tempdir().unwrap();
+    let up = giving_up(tmp.path(), "scheduled_run_limit_then_person.jsonl").await;
+    let prompt = CommandBody::SendPrompt {
+        session_id: up.session.clone(),
+        text: "Go on with this instead.".into(),
+        images: Vec::new(),
+        files: Vec::new(),
+    };
+    up.laptop.command(prompt).await;
+    up.laptop.turns_reach(&up.session, 2).await;
+    saved_when(&up.dir, |saved| saved == "[]").await;
+    up.laptop.runtime.kill().await;
+
+    let options = Options {
+        clock: Some(up.clock.clone()),
+        ..cloned("scheduled_run_resumed.jsonl", &up.origin)
+    };
+    let laptop = HostDaemon::start_with(&up.dir, "laptop", "alice", on(), up.config, options).await;
+    laptop.turns_reach(&up.session, 3).await;
+    laptop.status_when(&up.session, SessionStatus::Idle).await;
+    drop(up.hub);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
