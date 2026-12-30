@@ -2788,6 +2788,48 @@ async fn a_hub_a_browser_cant_reach_is_signed_in_to_through_herder_on_this_compu
 }
 
 #[wasm_bindgen_test]
+async fn a_link_whose_hub_gives_no_pass_signs_in_through_herder_on_this_computer() {
+    let (Some(daemon), Some(hub)) = (daemon(), option_env!("HERDER_BROWSER_HUB_ADDRESS")) else {
+        wasm_bindgen_test::console_log!("no daemon given: run examples/browser_daemon first");
+        return;
+    };
+    let profile = format!("herder-web-bridge-nopass-{}", js_sys::Date::now());
+    let (root, handle, client) = mount_holding_loopback(&profile, passkeys(daemon.passkey));
+    let credential = daemon.passkey.split('.').next().unwrap();
+    // As the apps share a hub that gives no sign-in pass: the hub without its id, and the
+    // daemon behind it by the hub's full id, which the browser knows no way to.
+    let link = format!(
+        "herder://fleet?person=alice&passkey={credential}&host={}&fp={}&name=browser-hub\
+         &host=10.0.0.3%3A7447&host=hub%3A%2F%2Fbrowser-hub&fp={}&name=browser-test",
+        String::from(js_sys::encode_uri_component(hub)),
+        daemon.hub_fingerprint,
+        daemon.fingerprint
+    );
+    type_into(&find(&root, "textarea#paste").await, &link);
+    click(&root, "button[data-action=passkey]").await;
+    find(
+        &root,
+        "nav.sidebar .machines button[data-host=\"browser-hub\"] .reach.online",
+    )
+    .await;
+    let machines = client.machines();
+    let hub = machines
+        .iter()
+        .find(|machine| machine.fingerprint == daemon.hub_fingerprint)
+        .expect("the hub, signed in to through the bridge");
+    let bridge = herder_web::bridge::url(daemon.hub_fingerprint).unwrap();
+    assert_eq!(hub.address.as_deref(), Some(bridge.as_str()));
+    assert!(
+        machines
+            .iter()
+            .any(|machine| machine.fingerprint == daemon.fingerprint),
+        "the daemon behind it, signed in to with the hub"
+    );
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
 async fn a_code_asked_through_herder_on_this_computer_offers_its_app_to_approve_it() {
     let (Some(daemon), Some(hub)) = (daemon(), option_env!("HERDER_BROWSER_HUB_ADDRESS")) else {
         wasm_bindgen_test::console_log!("no daemon given: run examples/browser_daemon first");
