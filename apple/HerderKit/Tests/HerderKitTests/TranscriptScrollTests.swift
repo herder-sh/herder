@@ -216,6 +216,31 @@ final class TranscriptScrollTests {
         #expect(scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
     }
 
+    /// Every row laid out costs on each round that streams.
+    @Test func asATurnRunsFewerRowsAreLaidOutAtTheEnd() async throws {
+        load()
+        let scroll = try await open()
+        let idle = scroll.height
+        fleet.applyForTesting(SessionUpdate(events: [script.event(.turnStarted(turnId: "n1"))], streaming: []), to: script.key)
+        await Self.wait { scroll.height < 0.7 * idle }
+        await Self.settle(scroll)
+        #expect(scroll.height < 0.7 * idle && scroll.height > 1000, "\(scroll.position)\n\(transcriptLog())")
+        #expect(scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
+        // Its rounds fold away as more rows come in above.
+        for round in 0..<12 {
+            fleet.applyForTesting(SessionUpdate(events: [script.event(.itemAdded(
+                item: Item(agentMessage: nil, parentCallId: nil, id: "m\(round)", turnId: "n1",
+                           body: .assistantMessage(text: "Part \(round) of the turn."))))], streaming: []), to: script.key)
+            await Self.spin(0.02)
+        }
+        fleet.applyForTesting(SessionUpdate(events: [script.event(.turnCompleted(turnId: "n1", usage: nil))], streaming: []), to: script.key)
+        await Self.wait { scroll.height > 0.9 * idle }
+        await Self.settle(scroll)
+        #expect(scroll.height > 0.9 * idle, "\(scroll.position)\n\(transcriptLog())")
+        #expect(drawn(scroll) && !Self.texts(in: scroll).isEmpty, "blank: \(scroll.position)\n\(transcriptLog())")
+        #expect(scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
+    }
+
     @Test func aSessionOpenedAsItsHistoryLoadsStaysAtItsEnd() async throws {
         show()
         load()
@@ -227,19 +252,18 @@ final class TranscriptScrollTests {
     @Test func scrolledUpTheReaderKeepsTheirPlaceAsOutputComes() async throws {
         load()
         let scroll = try await open()
-        // By the view's top: the rows the move brings into view are drawn as it moves, so the
-        // transcript's height, and with it the distance from the end, settles only after.
-        let start = scroll.top
+        // By what they read: more rows come in above as they stand still, and below as a turn runs.
+        let start = try #require(lastStep(scroll))
         try await transcriptScroll.moveUp(scroll, by: 600)
         await Self.settle(scroll)
-        let top = scroll.top
-        try #require(abs(start - top - 600) <= 1, "\(scroll.position)\n\(transcriptLog())")
+        let up = try #require(lastStep(scroll))
+        try #require(abs(up - start - 600) <= 1, "\(start) to \(up): \(scroll.position)\n\(transcriptLog())")
         await reply(turn: "n1", words: 200)
-        #expect(scroll.top == top)
+        #expect(lastStep(scroll).map { abs($0 - up) <= 1 } == true, "\(scroll.position)\n\(transcriptLog())")
         for words in stride(from: 0, to: 400, by: 40) {
             await stream(turn: "n2", words: words)
         }
-        #expect(scroll.top == top)
+        #expect(lastStep(scroll).map { abs($0 - up) <= 1 } == true, "\(scroll.position)\n\(transcriptLog())")
     }
 
     /// A wheel's first tick moves the view before its scroll phase says so: a moment after the
@@ -248,17 +272,19 @@ final class TranscriptScrollTests {
     @Test func aWheelUpJustAfterTheTranscriptWentToItsEndMovesAsFarAsScrolled() async throws {
         load()
         let scroll = try await open()
-        let height = scroll.height
         fleet.applyForTesting(SessionUpdate(events: [
             script.event(.turnStarted(turnId: "n1")),
             script.event(.itemAdded(item: Item(agentMessage: nil, parentCallId: nil, id: "m", turnId: "n1",
                                                body: .assistantMessage(text: String(repeating: "word ", count: 200))))),
         ], streaming: []), to: script.key)
-        await Self.wait { scroll.height > height && scroll.atEnd }
-        // By the view's top: the turn still running grows below as the view moves.
-        let top = scroll.top
+        // By the text, not the height: fewer rows are laid out as a turn runs.
+        func came() -> Bool { scroll.atEnd && Self.texts(in: scroll).contains { $0.0.hasPrefix("word word") } }
+        await Self.wait { came() }
+        try #require(came(), "\(scroll.position)\n\(transcriptLog())")
+        // By a text: the turn still running grows below as the view moves, and rows come in above.
+        let start = try #require(lastStep(scroll))
         await Self.wheel(scroll, 600)
-        #expect(abs(top - scroll.top - 600) <= 1, "\(scroll.position)\n\(transcriptLog())")
+        #expect(lastStep(scroll).map { abs($0 - start - 600) <= 1 } == true, "\(scroll.position)\n\(transcriptLog())")
     }
 
     /// On a busy Mac a wheel's tick moves the view once its scroll counts as over, and before its
@@ -269,13 +295,13 @@ final class TranscriptScrollTests {
         // Past the transcript's own last move, which the wheel comes after.
         Self.runLoop(0.5)
         let clip = scroll.contentView
-        let top = scroll.top
+        let top = scroll.top, start = try #require(lastStep(scroll))
         Fleet.scrolled(up: true)
         Fleet.lastScroll -= 1.2 * Fleet.scrollSettles
         clip.scroll(to: NSPoint(x: clip.bounds.minX, y: top - 50))
         scroll.reflectScrolledClipView(clip)
         await Self.settle(scroll)
-        #expect(abs(top - scroll.top - 50) <= 1, "\(scroll.position)\n\(transcriptLog())")
+        #expect(lastStep(scroll).map { abs($0 - start - 50) <= 1 } == true, "\(scroll.position)\n\(transcriptLog())")
     }
 
     /// A text selection dragged past the top scrolls with no wheel and no scroll phase: the
@@ -790,8 +816,13 @@ final class TranscriptScrollTests {
         Self.texts(in: scroll).first { $0.0 == text }.map { $0.1 }
     }
 
+    /// How far from the view's top the last prompt of `load`'s session is, in view or not.
+    private func lastStep(_ scroll: NSScrollView) -> CGFloat? {
+        Self.texts(in: scroll, inView: false).first { $0.0 == "Next step 99." }.map { $0.1 }
+    }
+
     /// The texts the transcript draws in view, each with how far from the view's top it is.
-    private static func texts(in scroll: NSScrollView) -> [(String, CGFloat)] {
+    private static func texts(in scroll: NSScrollView, inView: Bool = true) -> [(String, CGFloat)] {
         guard let document = scroll.documentView else { return [] }
         let visible = scroll.documentVisibleRect
         func walk(_ view: NSView) -> [NSTextView] {
@@ -799,7 +830,7 @@ final class TranscriptScrollTests {
         }
         return walk(document).compactMap { text in
             let frame = text.convert(text.bounds, to: document)
-            guard frame.intersects(visible), !text.string.isEmpty else { return nil }
+            guard !inView || frame.intersects(visible), !text.string.isEmpty else { return nil }
             return (text.string, (frame.minY - visible.minY).rounded())
         }
     }

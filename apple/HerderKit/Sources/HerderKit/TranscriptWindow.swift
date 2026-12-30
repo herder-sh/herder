@@ -10,24 +10,52 @@ struct TranscriptWindow: Equatable {
     /// The most blocks kept once the reader stands still up the transcript.
     static let most = 300
 
+    /// How many blocks go at a time above the session's end as a turn streams.
+    private static let step = 6
+
+    /// A turn runs. The blocks at the session's end are fewer then: on every round that comes
+    /// SwiftUI measures them all again, and looks each through for the focus.
+    var turnRuns = false
+    /// The least of them laid out then, by the `step`; see `fit`.
+    private var steps = 5
+
     /// The first block laid out; `nil` for the session's last ones, as they come.
     private var first: String?
     /// How many are, from `first` on.
     private var rows = 0
 
     /// The blocks laid out. At the end, the last two pages and what comes until the next is full,
-    /// so that a block that comes does not take one away above it.
+    /// so that a block that comes does not take one away above it; as a turn runs, the last `steps`.
     func range(in blocks: [TranscriptBlock]) -> Range<Int> {
         guard let start = start(in: blocks) else {
-            return max(0, (blocks.count / Self.page - 2) * Self.page)..<blocks.count
+            let start = turnRuns ? (blocks.count / Self.step - steps) * Self.step : (blocks.count / Self.page - 2) * Self.page
+            return max(0, start)..<blocks.count
         }
         return start..<min(blocks.count, start + rows)
     }
 
     func reachesEnd(in blocks: [TranscriptBlock]) -> Bool { range(in: blocks).upperBound == blocks.count }
 
-    /// Follows the session's end.
-    mutating func followEnd() { self = Self() }
+    /// Follows the session's end, with as many blocks as at first: those that came since the
+    /// reader left it may be shorter.
+    mutating func followEnd() {
+        first = nil
+        rows = 0
+        steps = max(steps, Self().steps)
+    }
+
+    /// How many blocks the end of a turn that runs needs: those of the last three views, one in
+    /// view and two for a scroll up until more are there. `tops` are the laid-out rows' distances
+    /// from the end's bottom to their tops, the last row's first; `view` is the view's height.
+    /// Three to spare: a tall row can be most of those views, and goes as the next blocks come,
+    /// before the rows left are looked at. Never more than two pages, as when none runs.
+    mutating func fit(_ tops: some Collection<CGFloat>, view: CGFloat) {
+        guard view > 0, !tops.isEmpty else { return }
+        let rows = tops.enumerated().first { $0.element >= 3 * view }.map { $0.offset + 1 } ?? tops.count + Self.step
+        let needed = min(max(1, (rows + 3 + Self.step - 1) / Self.step), 2 * Self.page / Self.step)
+        // Not down by one: rows of other heights that come would have it go to and fro.
+        if needed > steps || needed < steps - 1 { steps = needed }
+    }
 
     /// Keeps to the blocks laid out now, whatever comes.
     mutating func hold(in blocks: [TranscriptBlock]) {

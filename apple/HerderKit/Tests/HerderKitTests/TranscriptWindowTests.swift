@@ -1,3 +1,4 @@
+import Foundation
 @testable import HerderKit
 import Testing
 
@@ -15,6 +16,82 @@ struct TranscriptWindowTests {
         #expect(window.range(in: blocks(0..<91)) == 30..<91)
         #expect(window.range(in: blocks(0..<3000)) == 2940..<3000)
         #expect(window.reachesEnd(in: blocks(0..<3000)))
+    }
+
+    /// Each block laid out costs on every round a turn streams.
+    @Test func asATurnRunsFewerBlocksAreLaidOut() {
+        var window = TranscriptWindow()
+        window.turnRuns = true
+        #expect(window.range(in: blocks(0..<35)) == 0..<35)
+        #expect(window.range(in: blocks(0..<36)) == 6..<36)
+        #expect(window.range(in: blocks(0..<41)) == 6..<41)
+        #expect(window.range(in: blocks(0..<3000)) == 2970..<3000)
+        // Back at the end of the same turn, and once it is over.
+        window.hold(in: blocks(0..<3000))
+        window.followEnd()
+        #expect(window.range(in: blocks(0..<3000)) == 2970..<3000)
+        window.turnRuns = false
+        #expect(window.range(in: blocks(0..<3000)) == 2940..<3000)
+        // Up the transcript a turn that starts takes none away.
+        window.hold(in: blocks(0..<3000))
+        window.turnRuns = true
+        #expect(window.range(in: blocks(0..<3000)) == 2940..<3000)
+    }
+
+    @Test func asATurnRunsThreeViewsOfRowsAreLaidOut() {
+        let all = blocks(0..<3000)
+        /// The distances from the end to the tops of `count` rows `height` tall.
+        func tops(_ count: Int, _ height: CGFloat) -> [CGFloat] { (1...count).map { CGFloat($0) * height } }
+        var window = TranscriptWindow()
+        // Before the turn starts, by the two pages there.
+        window.fit(tops(60, 200), view: 500)
+        #expect(window.range(in: all) == 2940..<3000)
+        window.turnRuns = true
+        #expect(window.range(in: all) == 2988..<3000)
+        // The same rows fit as they are, and with one step less as others come.
+        window.fit(tops(12, 200), view: 500)
+        #expect(window.range(in: all) == 2988..<3000)
+        window.fit(tops(12, 800), view: 500)
+        #expect(window.range(in: all) == 2988..<3000)
+        // A taller window: more until they do, and no more than two pages.
+        window.fit(tops(12, 200), view: 1000)
+        #expect(window.range(in: all) == 2976..<3000)
+        window.fit(tops(24, 200), view: 1000)
+        #expect(window.range(in: all) == 2976..<3000)
+        for rows in [24, 36, 48, 60, 60] { window.fit(tops(rows, 20), view: 1000) }
+        #expect(window.range(in: all) == 2940..<3000)
+        // As many again when the reader is back at the end.
+        window.hold(in: all)
+        window.followEnd()
+        #expect(window.range(in: all) == 2940..<3000)
+        // Nothing laid out says nothing.
+        window.fit([], view: 1000)
+        window.fit(tops(3, 2000), view: 0)
+        #expect(window.range(in: all) == 2940..<3000)
+        // One row taller than three views; back at the end later, shorter ones may have come.
+        window.fit(tops(1, 5000), view: 1000)
+        #expect(window.range(in: all) == 2994..<3000)
+        window.hold(in: all)
+        window.followEnd()
+        #expect(window.range(in: all) == 2970..<3000)
+    }
+
+    /// A row that is most of the three views goes with the next blocks: those left fill a view.
+    @Test func aTallRowThatGoesLeavesTheViewFull() {
+        for tall in stride(from: 4, through: 40, by: 3) {
+            var window = TranscriptWindow()
+            window.turnRuns = true
+            var worst = CGFloat.infinity
+            for count in 100..<400 {
+                let all = blocks(0..<count)
+                func height(_ index: Int) -> CGFloat { index % tall == 0 ? 2500 : 72 }
+                let shown = window.range(in: all)
+                worst = min(worst, shown.reduce(0) { $0 + height($1) })
+                var top: CGFloat = 0
+                window.fit(shown.reversed().map { top += height($0); return top }, view: 577)
+            }
+            #expect(worst >= 577, "every \(tall): \(worst)")
+        }
     }
 
     @Test func heldNothingThatComesChangesWhatIsLaidOut() {

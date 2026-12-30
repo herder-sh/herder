@@ -259,6 +259,7 @@ private struct SessionPane: View {
         .onChange(of: opened) { old, _ in
             followsEnd = true
             window = TranscriptWindow()
+            window.turnRuns = model?.turn != nil
             place.reset()
             showsTerminal = false
             find = TranscriptFind()
@@ -269,6 +270,7 @@ private struct SessionPane: View {
             fleet.unwatch(old, by: viewId)
             fleet.watch(opened, by: viewId)
         }
+        .onChange(of: model?.turn != nil, initial: true) { _, runs in window.turnRuns = runs }
         .onAppear { fleet.watch(opened, by: viewId) }
         .task(id: key) { await fleet.showLatest(key) }
         .onDisappear { fleet.unwatch(opened, by: viewId) }
@@ -927,6 +929,7 @@ private struct FollowsEnd: ViewModifier {
         #if os(iOS)
         near.moved(place.frames, visible: whereItIs(state).visible)
         #endif
+        if follows { fitWindow(state.container.height) }
         let readerMoves = scrolling || moving.now || handJustMoved || wheeled
         guard !follows, !readerMoves || place.cameAbove else {
             let now = whereItIs(state)
@@ -971,6 +974,23 @@ private struct FollowsEnd: ViewModifier {
             log.kept(drift: nil, key: key)
             proxy.scrollTo(id, anchor: .top)
         }
+    }
+
+    /// At the end, tells the window how many rows a turn needs there, by the frames of those laid
+    /// out: before one starts too, so that it does not begin with too few.
+    private func fitWindow(_ height: CGFloat) {
+        let shown = latest.blocks[window.range(in: latest.blocks)]
+        guard let end = shown.last.flatMap({ place.frames[$0.id]?.maxY }) else { return }
+        var tops: [CGFloat] = []
+        for block in shown.reversed() {
+            // Not laid out yet: once it is.
+            guard let frame = place.frames[block.id] else { return }
+            tops.append(end - frame.minY)
+            if end - frame.minY >= 3 * height { break }
+        }
+        var fitted = window
+        fitted.fit(tops, view: height)
+        if fitted != window { window = fitted }
     }
 
     /// Lays out the rows ahead once the view has stood still for half a second. By the view, not
