@@ -47,14 +47,15 @@ jobs:
       - name: Install toolchain from rust-toolchain.toml
         run: rustup show active-toolchain || rustup toolchain install
       # The Linux app (linux/) builds on GTK 4 and libadwaita, and its window tests need a
-      # display.
-      - name: Install GTK, libadwaita and Xvfb
+      # display. GTK plays recordings with GStreamer's playbin3, from its base plugins, and
+      # aborts without it.
+      - name: Install GTK, libadwaita, GStreamer's base plugins and Xvfb
         run: |
           # The runner image's Microsoft repo sometimes answers 403, failing the update;
           # nothing here comes from it.
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends libgtk-4-dev libadwaita-1-dev xvfb
+          sudo apt-get install -y -q --no-install-recommends libgtk-4-dev libadwaita-1-dev gstreamer1.0-plugins-base xvfb
       # The Durable Object relay (deploy/cloudflare-relay) runs in a local workerd, for its
       # own tests and the Rust end-to-end tests through it.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
