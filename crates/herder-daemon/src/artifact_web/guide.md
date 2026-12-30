@@ -67,6 +67,14 @@ above it on a phone) or a document (one column of about 70 characters).
 For a bespoke visual (a poster, a game, a diagram) write your own CSS instead; it publishes
 the same way.
 
+## One artifact per subject
+
+When you publish again about a subject you already published in this session, pass the
+`artifact` or `url` that `publish` returned. The link stays the same, opens the new version and
+keeps the earlier ones. Put related pieces of one subject, such as a strategy and its mockup or
+a before and an after, in one artifact: as sections or tabs of one page, or as one combined
+image. Publish a new artifact only for a different subject.
+
 ## Check it before you publish
 
 Every `publish` adds a version that stays in the artifact's history, so a draft with a wrong

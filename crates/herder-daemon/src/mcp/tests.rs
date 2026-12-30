@@ -191,6 +191,8 @@ async fn a_session_lists_and_calls_the_tools_through_the_shim() {
     assert!(instructions.contains("posts the file itself into the chat"));
     // It knows how to style a page before writing it, not only once `publish` is loaded.
     assert!(instructions.contains("Tailwind classes and lucide icons"));
+    // It updates the artifact it published about a subject rather than adding a second one.
+    assert!(instructions.contains("Keep one artifact per subject"));
     client
         .write(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
         .await;
