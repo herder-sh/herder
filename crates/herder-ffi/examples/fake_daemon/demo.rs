@@ -1338,20 +1338,22 @@ struct Daemon {
 }
 
 /// The scripts the prompts play: `fixtures/demo` where the daemon was compiled, else in the
-/// checkout whose `target` it is in. CI builds it on one Mac and unpacks it on another, where the
-/// path it was compiled at does not exist.
+/// checkout whose `target` it is in, else in the one it was started from. CI builds it on one Mac
+/// and unpacks it on another, where the path it was compiled at does not exist; the screenshot
+/// jobs unpack it outside the checkout.
 fn scripts() -> Result<PathBuf> {
     let compiled = Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/demo");
     if compiled.is_dir() {
         return Ok(compiled);
     }
-    let exe = std::env::current_exe()?;
+    let (exe, started) = (std::env::current_exe()?, std::env::current_dir()?);
     exe.ancestors()
+        .chain(started.ancestors())
         .map(|dir| dir.join("crates/herder-ffi/fixtures/demo"))
         .find(|dir| dir.is_dir())
         .with_context(|| {
             format!(
-                "no demo scripts in {} or beside the daemon",
+                "no demo scripts in {}, beside the daemon or where it was started",
                 compiled.display()
             )
         })
