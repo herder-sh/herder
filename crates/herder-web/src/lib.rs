@@ -79,6 +79,8 @@ mod board;
 #[cfg(target_arch = "wasm32")]
 mod bots_view;
 #[cfg(target_arch = "wasm32")]
+mod card_motion;
+#[cfg(target_arch = "wasm32")]
 mod composer;
 #[cfg(target_arch = "wasm32")]
 mod fetch;

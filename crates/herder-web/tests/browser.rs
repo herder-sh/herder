@@ -3631,3 +3631,106 @@ async fn a_project_and_the_hub_show_their_asks_at_the_top() {
     drop(handle);
     root.remove();
 }
+
+/// The keyframes of the animations running on `el`, as JSON.
+fn animations_on(el: &Element) -> Vec<String> {
+    let get = js_sys::Reflect::get(el, &"getAnimations".into())
+        .unwrap()
+        .unchecked_into::<js_sys::Function>();
+    let running = js_sys::Array::from(&get.call0(el).unwrap());
+    running
+        .iter()
+        .map(|animation| {
+            let effect = js_sys::Reflect::get(&animation, &"effect".into()).unwrap();
+            let frames = js_sys::Reflect::get(&effect, &"getKeyframes".into())
+                .unwrap()
+                .unchecked_into::<js_sys::Function>()
+                .call0(&effect)
+                .unwrap();
+            js_sys::JSON::stringify(&frames).unwrap().into()
+        })
+        .collect()
+}
+
+/// Sends t09 back from Checking to Working on the board, and gives the animations then on its
+/// card in Working and on a card in Needs you, which stays where it was.
+async fn send_t09_back() -> (Vec<String>, Vec<String>) {
+    let fixture: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("tasks_board.json")).unwrap();
+    let mut sent_back = fixture
+        .iter()
+        .find(|answer| answer["result"]["type"] == "ledger")
+        .unwrap()["result"]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["entry_id"] == "t09")
+        .unwrap()
+        .clone();
+    sent_back.as_object_mut().unwrap().remove("checking");
+    let why = "Spaces still go missing in Safari";
+    let (root, handle) = tasks_app(vec![(
+        serde_json::json!({ "type": "reply_to_task", "entry_id": "t09", "text": why, "send_back": true }),
+        serde_json::json!({ "type": "ledger_entry", "entry": sent_back }),
+    )]);
+    click(&root, "button[data-action=tasks]").await;
+    find(&root, ".column[data-col=checking] [data-card='entry:t09']").await;
+    click(&root, "[data-card='entry:t09']").await;
+    click(&root, ".task-panel button[data-action=send-back]").await;
+    type_into(&find(&root, "[data-reply=send-back] textarea").await, why);
+    click(&root, "button[data-action=send-back-confirm]").await;
+    let moved = find(&root, ".column[data-col=working] [data-card='entry:t09']").await;
+    let still = find(&root, ".column[data-col=needs] [data-card]").await;
+    let seen = (animations_on(&moved), animations_on(&still));
+    drop(handle);
+    root.remove();
+    seen
+}
+
+#[wasm_bindgen_test]
+async fn a_card_glides_to_its_new_column_and_the_rest_stay_still() {
+    let (moved, still) = send_t09_back().await;
+    assert_eq!(moved.len(), 1, "{moved:?}");
+    assert!(moved[0].contains("translate("), "{moved:?}");
+    assert!(still.is_empty(), "{still:?}");
+}
+
+#[wasm_bindgen_test]
+async fn reduced_motion_moves_a_card_without_animating_it() {
+    let window = web_sys::window().unwrap();
+    let real = js_sys::Reflect::get(&window, &"matchMedia".into()).unwrap();
+    let reduced = js_sys::Function::new_with_args(
+        "real",
+        "return function (query) { \
+           return query.includes('prefers-reduced-motion') \
+             ? { matches: true, media: query } : real.call(window, query); }",
+    )
+    .call1(&wasm_bindgen::JsValue::NULL, &real)
+    .unwrap();
+    js_sys::Reflect::set(&window, &"matchMedia".into(), &reduced).unwrap();
+    let (moved, _) = send_t09_back().await;
+    js_sys::Reflect::set(&window, &"matchMedia".into(), &real).unwrap();
+    assert!(moved.is_empty(), "{moved:?}");
+}
+
+#[wasm_bindgen_test]
+async fn changing_how_the_board_shows_moves_no_card() {
+    let (root, handle) = tasks_app(Vec::new());
+    click(&root, "button[data-action=tasks]").await;
+    find(&root, ".column[data-col=done] [data-card]").await;
+    // Lanes put every card in a lane, without a card gliding there.
+    click(&root, "button[data-action=lanes]").await;
+    let laned = find(&root, "[data-lane] [data-card]").await;
+    assert!(animations_on(&laned).is_empty());
+    let cards = root.query_selector_all("[data-card]").unwrap();
+    for at in 0..cards.length() {
+        let card: Element = cards.item(at).unwrap().unchecked_into();
+        assert!(
+            animations_on(&card).is_empty(),
+            "{:?}",
+            card.get_attribute("data-card")
+        );
+    }
+    drop(handle);
+    root.remove();
+}

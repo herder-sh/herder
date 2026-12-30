@@ -21,6 +21,7 @@ use wasm_bindgen::JsCast;
 use crate::app::Ctx;
 use crate::asks::HubAsk;
 use crate::asks_view::{AskAnswers, Asks};
+use crate::card_motion;
 use crate::fleet::{self, Place};
 use crate::hub;
 use crate::hub_page_view::ask;
@@ -771,8 +772,23 @@ pub fn TasksPage(tasks: TasksData, open_session: Callback<Opened>) -> impl IntoV
         })
     };
 
+    // How the person looks at the board: a change to it moves cards without animating them.
+    let board_view = move || {
+        format!(
+            "{:?} {:?} {} {} {}",
+            project.get(),
+            area.get(),
+            search.get(),
+            lanes.get(),
+            all_done.get()
+        )
+    };
+    // Whether there is a board to draw, so a refresh draws the cards again, not the board.
+    let loaded = Memo::new(move |_| {
+        hub.with(|hub| hub.is_some()) && entries.with(|entries| entries.is_some())
+    });
     let board = move || {
-        if hub.with(|hub| hub.is_none()) || (!entries.with(|e| e.is_some())) {
+        if !loaded.get() {
             return ().into_any();
         }
         if narrow.get() {
@@ -808,6 +824,8 @@ pub fn TasksPage(tasks: TasksData, open_session: Callback<Opened>) -> impl IntoV
                 selected=selected
                 all_done=all_done
                 act=act
+                board_ref=board_ref
+                view=Signal::derive(board_view)
             />
         }
         .into_any()
@@ -1185,14 +1203,29 @@ fn DesktopBoard(
     selected: RwSignal<Option<CardKey>>,
     all_done: RwSignal<bool>,
     act: Callback<(Card, CardAct)>,
+    board_ref: NodeRef<leptos::html::Div>,
+    view: Signal<String>,
 ) -> impl IntoView {
     let collapsed = RwSignal::new(BTreeSet::<String>::new());
+    let drawn_view = StoredValue::new(None::<String>);
     let card_view = move |card: Card, lane: Option<LaneBy>| {
         let key = card.key.clone();
         let chosen = Signal::derive(move || selected.get().as_ref() == Some(&key));
         view! { <TaskCard card=card lane=lane selected=chosen act=act /> }.into_any()
     };
     move || {
+        // Where each card is now, read before it is drawn again, to move the cards that moved;
+        // none when the person changed how they look at the board.
+        // Tracked, so the view drawn is always the one shown.
+        let view_now = view.get();
+        let same_view = drawn_view.get_value().as_ref() == Some(&view_now);
+        drawn_view.set_value(Some(view_now));
+        let before = board_ref
+            .get_untracked()
+            .filter(|_| same_view)
+            .map(|board| card_motion::spots(&board))
+            .unwrap_or_default();
+        card_motion::after_redraw(board_ref, before);
         let cards = shown.get();
         let all = all_done.get();
         let on: Vec<Card> = cards

@@ -9077,6 +9077,71 @@ fn the_task_page_shows_the_spec_and_sends_it_back() {
 }
 
 #[gtk::test]
+fn a_card_that_changes_stage_is_the_same_widget_in_its_new_column() {
+    use crate::task_board::fixtures;
+    let (window, _, _) = board_window();
+    let title = "Streamed replies lose spaces in Ask";
+    board_shows(&window, title);
+    let before = board_card(&window, title);
+    let checking = before.parent().expect("its revealer");
+    assert!(checking.is::<gtk::Revealer>());
+    let checking_cell = checking.parent().expect("its cell");
+    // The checker failed it: back to Working.
+    let mut entries = fixtures::entries();
+    let spaces = entries
+        .iter_mut()
+        .find(|e| e.entry_id.as_str() == "t-spaces")
+        .expect("t-spaces");
+    spaces.spec.status = herder_protocol::LedgerStatus::Active;
+    window
+        .tasks_for_test()
+        .took_ledger_for_test(HostId::new(fixtures::HUB), entries);
+    let after = board_card(&window, title);
+    assert_eq!(after, before);
+    let revealer = after
+        .parent()
+        .and_downcast::<gtk::Revealer>()
+        .expect("its revealer");
+    let cell = revealer.parent().expect("its new cell");
+    assert_ne!(cell, checking_cell);
+    // It slides open there.
+    assert!(revealer.reveals_child() && !revealer.is_child_revealed());
+    // The card's widgets show the task as it is now, in Working.
+    assert!(
+        !card_texts(&window, title)
+            .iter()
+            .any(|t| t.contains("Checker"))
+    );
+}
+
+#[gtk::test]
+fn without_animations_a_card_that_changes_stage_shows_at_once() {
+    use crate::task_board::fixtures;
+    let (window, _, _) = board_window();
+    let title = "Streamed replies lose spaces in Ask";
+    board_shows(&window, title);
+    let settings = gtk::Settings::default().expect("settings");
+    let animated = settings.is_gtk_enable_animations();
+    settings.set_gtk_enable_animations(false);
+    let mut entries = fixtures::entries();
+    entries
+        .iter_mut()
+        .find(|e| e.entry_id.as_str() == "t-spaces")
+        .expect("t-spaces")
+        .spec
+        .status = herder_protocol::LedgerStatus::Active;
+    window
+        .tasks_for_test()
+        .took_ledger_for_test(HostId::new(fixtures::HUB), entries);
+    let revealer = board_card(&window, title)
+        .parent()
+        .and_downcast::<gtk::Revealer>()
+        .expect("its revealer");
+    settings.set_gtk_enable_animations(animated);
+    assert!(revealer.is_child_revealed());
+}
+
+#[gtk::test]
 fn answer_and_the_area_picker_reach_the_agents_task() {
     let (window, sent, _) = board_window();
     board_shows(&window, "Upsell quiz experiment");
