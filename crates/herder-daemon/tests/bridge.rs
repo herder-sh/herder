@@ -642,7 +642,7 @@ async fn upgrade(port: u16, path: &str, origin: Option<&str>, host: Option<&str>
 
 /// The bridge refuses another site's page, a request with no page, a name rebound to loopback,
 /// and a fingerprint of neither the hub nor the host, each before it dials anything; and a
-/// request that is no WebSocket upgrade at all.
+/// request that is no WebSocket upgrade at all. The web app's probe opens and dials nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_bridge_refuses_what_is_not_the_web_app_without_dialling() {
     let fleet = Fleet::start(false, true).await;
@@ -676,11 +676,18 @@ async fn the_bridge_refuses_what_is_not_the_web_app_without_dialling() {
             &bridge_path(&"ef".repeat(32)),
             404,
         ),
+        // The web app's probe opens, so the page learns herder runs here, but dials nothing.
         (
             Some(WEB_APP),
             Some(host.as_str()),
             &"/bridge/".to_owned(),
-            404,
+            101,
+        ),
+        (
+            Some("https://evil.example"),
+            Some(host.as_str()),
+            &"/bridge/".to_owned(),
+            403,
         ),
     ] {
         assert_eq!(

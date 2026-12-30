@@ -37,7 +37,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use herder_protocol::{RelayError, RelayErrorCode, Timestamp, bridge_target};
+use herder_protocol::{RelayError, RelayErrorCode, Timestamp, bridge_path, bridge_target};
 use tokio::io::{AsyncRead, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
@@ -158,6 +158,10 @@ impl Bridge {
 enum Target {
     Hub,
     Own,
+    /// The web app's probe, `/bridge/` with no machine: answered and closed at once, without a
+    /// dial, so the page learns that herder runs on this computer. A browser tells a WebSocket
+    /// that opened from one refused, but not a refusal from nothing listening.
+    Probe,
 }
 
 /// Why a request is refused, before any dial: its HTTP status, and for the log.
@@ -183,6 +187,9 @@ fn admit(
     });
     if !origin_ok {
         return Err((403, "its Origin is not the web app's"));
+    }
+    if path.split_once('?').map_or(path, |(path, _)| path) == bridge_path("") {
+        return Ok(Target::Probe);
     }
     match bridge_target(path) {
         Some(target) if Some(target) == hub => Ok(Target::Hub),
@@ -255,6 +262,11 @@ async fn serve<B: Backend>(
         Err((status, why)) => {
             info!(origin, path, "refused a bridge stream: {why}");
             let _ = upgrade.refuse(status, None).await;
+        }
+        Ok(Target::Probe) => {
+            if let Ok(mut ws) = upgrade.accept(frames()).await {
+                let _ = tokio::time::timeout(REQUEST_TIMEOUT, ws.close(None)).await;
+            }
         }
         Ok(Target::Own) => own(upgrade, peer, &bridge, shared, cancel).await,
         Ok(Target::Hub) => {
@@ -461,10 +473,16 @@ mod tests {
         ] {
             assert_eq!(admits(web, host, &to_hub), Err(403), "{host:?}");
         }
-        // A fingerprint neither the hub's nor this daemon's, or none.
+        // The web app's probe, which names no machine, is answered.
+        assert_eq!(admits(web, host, "/bridge/"), Ok(Target::Probe));
+        assert_eq!(
+            admits(Some("https://evil.example"), host, "/bridge/"),
+            Err(403)
+        );
+        // A fingerprint neither the hub's nor this daemon's, or none at all.
         for path in [
             format!("/bridge/{}", "ef".repeat(32)),
-            "/bridge/".to_owned(),
+            "/bridge".to_owned(),
             "/".to_owned(),
             format!("/gateway/{}", hub()),
         ] {

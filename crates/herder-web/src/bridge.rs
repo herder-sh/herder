@@ -125,6 +125,47 @@ pub fn reached_nothing(err: &str) -> bool {
     err == UNREACHABLE
 }
 
+/// What the page's probe of herder on this computer found: whether its bridge answered. A
+/// bridge opens the probe and closes it; one that predates that refuses it, and to the page a
+/// refusal is the same as nothing listening.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Found {
+    /// herder on this computer answered.
+    Herder,
+    /// Nothing answered: no herder runs here, or one older than the probe that opens.
+    Nothing,
+    /// The page is on this computer itself, where nothing is probed.
+    Unprobed,
+}
+
+/// The address a browser can't reach of the first of `targets` [`through`] would take through
+/// the bridge: in practice the hub of a pasted link, on its home network only.
+pub fn home_address(targets: &[FleetMachine]) -> Option<String> {
+    through(targets.to_vec())
+        .into_iter()
+        .find(|machine| machine.hosts.first().is_some_and(|host| is_bridge(host)))
+        .and_then(|machine| machine.hosts.into_iter().nth(1))
+}
+
+/// What the page says when a sign-in through the bridge reached nothing at `address`, the
+/// hub's, as `found` says of herder on this computer; `None` to keep P40.30's words, for a page
+/// that probed nothing. A browser opens no plain address but its own computer's, so with no
+/// herder here, being on the home network doesn't help it: herder here does.
+pub fn reached_nothing_words(found: Found, address: &str) -> Option<String> {
+    match found {
+        Found::Nothing => Some(format!(
+            "This browser can't reach {address}: your hub is on your home network only. Start \
+             or update herder on this computer, then try again."
+        )),
+        Found::Herder => Some(format!(
+            "herder on this computer can't reach your hub at {address} either. Join your home \
+             network, or check that the hub is on and that this computer is linked to it, then \
+             try again."
+        )),
+        Found::Unprobed => None,
+    }
+}
+
 /// Where the browser's `loopback-network` permission stands for this page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Permission {
@@ -190,7 +231,8 @@ mod browser {
     use futures_util::future::{Either, select};
 
     use super::{
-        DENIED, NO_ANSWER, Permission, UNANSWERED, local_page, probe_timeout, probe_url, refused,
+        DENIED, Found, NO_ANSWER, Permission, UNANSWERED, local_page, probe_timeout, probe_url,
+        refused,
     };
 
     /// The page's `loopback-network` permission, read so that an unknown name counts as
@@ -233,11 +275,11 @@ mod browser {
 
     /// Readies the page to reach herder on this computer, from a click: reads the permission,
     /// then opens the bridge with no machine so the browser asks the person (`asking` runs
-    /// first), and waits until it closes. Fails, saying what to do, when the browser refuses
-    /// or is Safari.
-    pub async fn prepare(asking: impl FnOnce()) -> Result<(), String> {
+    /// first), and waits until it closes, noting whether it opened first: herder answered.
+    /// Fails, saying what to do, when the browser refuses or is Safari.
+    pub async fn prepare(asking: impl FnOnce()) -> Result<Found, String> {
         if on_this_computer() {
-            return Ok(());
+            return Ok(Found::Unprobed);
         }
         let before = permission().await;
         if before == Permission::Denied {
@@ -259,12 +301,20 @@ mod browser {
             }
         });
         probe.set_onclose(Some(on_close.as_ref().unchecked_ref()));
+        let opened = Rc::new(std::cell::Cell::new(false));
+        let on_open = {
+            let opened = Rc::clone(&opened);
+            Closure::<dyn FnMut()>::new(move || opened.set(true))
+        };
+        probe.set_onopen(Some(on_open.as_ref().unchecked_ref()));
         // Whatever holds the port may never close it: the page stops waiting, so the person
         // can try again.
         let timeout = gloo_timers::future::sleep(probe_timeout(before.may_ask()));
         let closed = matches!(select(wait, std::pin::pin!(timeout)).await, Either::Left(_));
         probe.set_onclose(None);
+        probe.set_onopen(None);
         drop(on_close);
+        drop(on_open);
         if !closed {
             let _ = probe.close();
             return Err(NO_ANSWER.to_owned());
@@ -274,7 +324,8 @@ mod browser {
         match permission().await {
             Permission::Denied => Err(DENIED.to_owned()),
             Permission::Prompt => Err(UNANSWERED.to_owned()),
-            Permission::Granted | Permission::Unknown => Ok(()),
+            Permission::Granted | Permission::Unknown if opened.get() => Ok(Found::Herder),
+            Permission::Granted | Permission::Unknown => Ok(Found::Nothing),
         }
     }
 }
@@ -284,6 +335,32 @@ mod tests {
     use super::*;
 
     const HUB: &str = "AB12000000000000000000000000000000000000000000000000000000000000";
+
+    #[test]
+    fn a_hub_on_the_home_network_only_is_named_by_its_address() {
+        let hub = FleetMachine::at(vec!["172.20.40.200:7447".into()], HUB.into());
+        let behind = FleetMachine::at(vec!["hub://hub-1".into()], "cd".repeat(32));
+        let address = home_address(&[hub, behind.clone()]).unwrap();
+        assert_eq!(address, "172.20.40.200:7447");
+        // Nothing goes through the bridge: no address to name.
+        assert_eq!(home_address(&[behind]), None);
+
+        // Neither the hub nor herder on this computer answered.
+        assert_eq!(
+            reached_nothing_words(Found::Nothing, &address).unwrap(),
+            "This browser can't reach 172.20.40.200:7447: your hub is on your home network \
+             only. Start or update herder on this computer, then try again."
+        );
+        // herder here answered, and couldn't reach the hub either.
+        let said = reached_nothing_words(Found::Herder, &address).unwrap();
+        assert!(
+            said.starts_with("herder on this computer can't reach your hub at 172.20.40.200:7447"),
+            "{said}"
+        );
+        assert!(said.contains("Join your home network"), "{said}");
+        // A page on this computer probed nothing: P40.30's words stay.
+        assert_eq!(reached_nothing_words(Found::Unprobed, &address), None);
+    }
 
     #[test]
     fn only_a_login_through_the_bridge_is_offered_to_the_herder_app() {
