@@ -12,6 +12,7 @@
 //! the host the placement rules pick, and waits, saying why, while none fits.
 
 use std::net::SocketAddr;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -1658,6 +1659,59 @@ async fn a_run_whose_host_runs_out_of_accounts_is_released_and_finishes_elsewher
         [stopped],
         "the host out of accounts was not handed the run again"
     );
+}
+
+/// The daemon restarts while it gives a run up, here as its accounts are out and `origin` takes
+/// long over the checkpoint: it finishes the stop, and the session does not go on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_being_given_up_when_its_daemon_restarts_is_stopped() {
+    let tmp = tempfile::tempdir().unwrap();
+    let origin = origin(tmp.path());
+    // Until the test's directory goes, no push ends.
+    let hook = origin.join("hooks/pre-receive");
+    std::fs::create_dir_all(origin.join("hooks")).unwrap();
+    std::fs::write(
+        &hook,
+        "#!/bin/sh\nwhile [ -e \"$0\" ]; do sleep 0.1; done\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let clock = TestClock::at("2027-01-15T02:59:00Z");
+    let hub = Hub::start(&tmp.path().join("hub"), 0, &clock).await;
+    let (dir, config) = (tmp.path().join("laptop"), hub.host_config("laptop"));
+    let options = || Options {
+        clock: Some(clock.clone()),
+        ..cloned("scheduled_run_limit.jsonl", &origin)
+    };
+    let laptop =
+        HostDaemon::start_with(&dir, "laptop", "alice", on(), config.clone(), options()).await;
+    hub.online(&["laptop"]).await;
+    hub.enable().await;
+    let when = ScheduleTime::At(at("2027-01-16T00:00:00Z"));
+    let job_id = hub.add(job("Nightly", when, 3600)).await;
+    hub.run_now(&job_id).await;
+    let runs = hub
+        .runs_when(&job_id, |runs| runs[0].session_id.is_some())
+        .await;
+    let session = runs[0].session_id.clone().unwrap();
+
+    // Saved with its fence once its prompt was sent, the run has none once it is given up.
+    let saved = || std::fs::read_to_string(dir.join("hub-runs.json"));
+    let saved_when = async |what: &str, is: &dyn Fn(&str) -> bool| {
+        let deadline = tokio::time::Instant::now() + TIMEOUT;
+        while !saved().is_ok_and(|saved| is(&saved)) {
+            let now = saved();
+            assert!(tokio::time::Instant::now() < deadline, "{what}: {now:?}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    saved_when("not given up", &|saved| !saved.contains(r#""fence":""#)).await;
+    assert_ne!(laptop.status(&session).await, SessionStatus::Archived);
+    laptop.runtime.kill().await;
+
+    let laptop = HostDaemon::start_with(&dir, "laptop", "alice", on(), config, options()).await;
+    laptop.status_when(&session, SessionStatus::Archived).await;
+    saved_when("still to be stopped", &|saved| saved == "[]").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
