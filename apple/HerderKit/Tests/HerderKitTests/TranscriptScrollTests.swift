@@ -278,6 +278,58 @@ final class TranscriptScrollTests {
         #expect(abs(top - scroll.top - 50) <= 1, "\(scroll.position)\n\(transcriptLog())")
     }
 
+    /// A text selection dragged past the top scrolls with no wheel and no scroll phase: the
+    /// transcript took it for its own content's move, and went back to the end under the drag, here
+    /// as a turn streams.
+    @Test func aSelectionDraggedUpFromTheEndLeavesTheReaderWhereItTookThem() async throws {
+        load()
+        let scroll = try await open()
+        let text = try #require(Self.textView(in: scroll))
+        let start = scroll.top
+        // What the text view's own loop does as the mouse is held past the top. Not that loop: once
+        // it had run, it could stop the tests' main loop, and the run ended there as if it had passed.
+        let clip = scroll.contentView
+        let drag = try #require(NSEvent.mouseEvent(
+            with: .leftMouseDragged, location: NSPoint(x: 100, y: clip.convert(clip.bounds, to: nil).maxY + 30), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+            clickCount: 1, pressure: 1))
+        for words in 1...20 {
+            _ = text.autoscroll(with: drag)
+            await stream(turn: "n0", words: words)
+        }
+        let top = scroll.top
+        #expect(start - top >= 20 * 20, "\(scroll.position)\n\(transcriptLog())")
+        await expectKept(scroll, at: top)
+    }
+
+    /// Page Up scrolls as a selection's drag does: it was undone the same way.
+    @Test func aPageUpFromTheEndLeavesTheReaderWhereItTookThem() async throws {
+        load()
+        let scroll = try await open()
+        let text = try #require(Self.textView(in: scroll))
+        try #require(window.makeFirstResponder(text))
+        let start = scroll.top
+        let pageUp = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [.function], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: "\u{F72C}", charactersIgnoringModifiers: "\u{F72C}",
+            isARepeat: false, keyCode: 116))
+        text.keyDown(with: pageUp)
+        await Self.settle(scroll)
+        let top = scroll.top
+        #expect(start - top > scroll.contentView.bounds.height / 2, "\(scroll.position)\n\(transcriptLog())")
+        await expectKept(scroll, at: top)
+    }
+
+    /// The view stays at `top` as a reply comes and another streams.
+    private func expectKept(_ scroll: NSScrollView, at top: CGFloat) async {
+        await Self.settle(scroll)
+        #expect(scroll.top == top, "\(scroll.position)\n\(transcriptLog())")
+        await reply(turn: "n1", words: 200)
+        #expect(scroll.top == top, "a reply came: \(scroll.position)\n\(transcriptLog())")
+        for words in stride(from: 0, to: 200, by: 40) { await stream(turn: "n2", words: words) }
+        #expect(scroll.top == top, "a reply streamed: \(scroll.position)\n\(transcriptLog())")
+    }
+
     /// Drawing a page more each time the reader neared the top of what was drawn put them back
     /// at the top of it, which drew another: one scroll up went all the way to the start.
     @Test func scrollingUpMovesAsFarAsScrolled() async throws {
@@ -723,6 +775,14 @@ final class TranscriptScrollTests {
             await Self.wheel(scroll, 100)
         }
         throw CocoaError(.fileNoSuchFile)
+    }
+
+    /// The first message in view that a reader can select in.
+    private static func textView(in scroll: NSScrollView) -> NSTextView? {
+        func walk(_ view: NSView) -> [NSTextView] {
+            view.subviews.flatMap { ($0 as? CodeCopyTextView).map { [$0] } ?? walk($0) }
+        }
+        return walk(scroll).first { !$0.visibleRect.isEmpty && !$0.string.isEmpty }
     }
 
     /// Where the text `text` is drawn, from the top of the transcript's view; `nil` out of view.
