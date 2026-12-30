@@ -7,6 +7,8 @@ use leptos::prelude::*;
 use wasm_bindgen::JsValue;
 
 use crate::app::Ctx;
+use crate::asks::HubAsk;
+use crate::asks_view::{AskRow, Asks};
 use crate::board::TaskRow;
 use crate::lists::{self, Listed, Sort};
 use crate::session_view::Opened;
@@ -130,13 +132,20 @@ pub fn SortMenu(sort: RwSignal<Sort>, choices: [Sort; 3]) -> impl IntoView {
 }
 
 /// A list's tasks: each section under its heading.
-/// `empty` says why there is nothing.
+/// `empty` says why there is nothing; nothing when it is empty itself.
 #[component]
-pub fn Tasks(listed: Memo<Listed>, open: Callback<Opened>, empty: &'static str) -> impl IntoView {
+pub fn Tasks(
+    listed: Memo<Listed>,
+    open: Callback<Opened>,
+    #[prop(into)] empty: Signal<&'static str>,
+) -> impl IntoView {
     let sections = move || {
         let listed = listed.get();
         if listed.sections.is_empty() {
-            return view! { <p class="empty">{empty}</p> }.into_any();
+            let empty = empty.get();
+            return (!empty.is_empty())
+                .then(|| view! { <p class="empty">{empty}</p> })
+                .into_any();
         }
         listed
             .sections
@@ -171,7 +180,8 @@ pub fn Tasks(listed: Memo<Listed>, open: Callback<Opened>, empty: &'static str) 
     }
 }
 
-/// A project's tasks, or the chats: its sort, then its tasks.
+/// A project's tasks, or the chats: its sort, then the asks of its sessions, answered in
+/// place, then its tasks.
 // screen: project-sessions
 #[component]
 pub fn ProjectSessions(
@@ -179,17 +189,39 @@ pub fn ProjectSessions(
     sort: RwSignal<Sort>,
     open: Callback<Opened>,
     chats: bool,
+    #[prop(optional)] asks: Option<Memo<Option<Vec<HubAsk>>>>,
 ) -> impl IntoView {
     let empty = if chats {
         "No chats yet. Start one with New session."
     } else {
         "No sessions in this project yet."
     };
+    let shared = use_context::<Asks>();
+    let asked = move || {
+        let list = asks?.get().filter(|list| !list.is_empty())?;
+        let shared = shared?;
+        let rows = list
+            .into_iter()
+            .map(|ask| view! { <AskRow asks=shared ask=ask /> })
+            .collect_view();
+        Some(view! {
+            <section class="board-section asks-section">
+                <h2 class="section-heading attention">"Needs you"</h2>
+                <ul class="sessions card">{rows}</ul>
+            </section>
+        })
+    };
+    let nothing = Memo::new(move |_| {
+        listed.with(|l| l.sections.is_empty())
+            && asks.is_none_or(|asks| asks.with(|a| a.as_ref().is_none_or(Vec::is_empty)))
+    });
+    let tasks_empty = move || if nothing.get() { empty } else { "" };
     view! {
         <div class="list-tools">
             <SortMenu sort=sort choices=Sort::SESSIONS />
         </div>
-        <Tasks listed=listed open=open empty=empty />
+        {asked}
+        <Tasks listed=listed open=open empty=Signal::derive(tasks_empty) />
     }
 }
 

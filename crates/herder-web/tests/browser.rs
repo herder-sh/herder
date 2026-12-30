@@ -3052,6 +3052,13 @@ async fn an_owner_sees_a_newer_herder_and_updates_while_a_member_sees_only_the_v
 fn tasks_app(
     more: Vec<(serde_json::Value, serde_json::Value)>,
 ) -> (Element, leptos::mount::UnmountHandle<impl Mountable>) {
+    mount_demo(Client::open_demo(
+        serde_json::from_value(tasks_demo(more)).unwrap(),
+    ))
+}
+
+/// The demo [`tasks_app`] mounts.
+fn tasks_demo(more: Vec<(serde_json::Value, serde_json::Value)>) -> serde_json::Value {
     let (mut demo, _) = agent_demo(None);
     let now = js_sys::Date::new_0().to_iso_string().as_string().unwrap();
     let fixture = include_str!("tasks_board.json").replace("NOW", &now);
@@ -3074,7 +3081,7 @@ fn tasks_app(
     ] {
         storage.remove_item(kept).unwrap();
     }
-    mount_demo(Client::open_demo(serde_json::from_value(demo).unwrap()))
+    demo
 }
 
 /// The `data-card` of every card under `selector`, in order.
@@ -3420,6 +3427,207 @@ async fn an_owner_adds_an_area_to_a_project() {
     click(&root, "button[data-action=areas-done]").await;
     gone(&root, "[data-sheet=areas]").await;
     find(&root, "[data-area=web-docs]").await;
+    drop(handle);
+    root.remove();
+}
+
+/// The hub's pending asks in the demo (`docs/specs/asks.md`): an approval of a session no task
+/// names, a question with choices of task t07's session, and a question to reply to.
+fn pending_asks() -> serde_json::Value {
+    serde_json::json!([
+        {
+            "host_id": "devbox", "session_id": "01MAEHNC0WZ67DEC5SQ2KBPJT7",
+            "project_id": "github.com/acme/infra", "title": "Roll back the staging deploy",
+            "request": {
+                "type": "approval", "approval_id": "ap1",
+                "summary": "Run `kubectl rollout undo deployment/api -n staging`",
+            },
+            "asked_at": "2026-12-28T09:00:00Z",
+        },
+        {
+            "host_id": "devbox", "session_id": "01MAEHNBMT713AHNBNWGTY6P0T",
+            "project_id": "github.com/acme/web", "title": "Pricing page shows USD in the EU",
+            "entry_id": "t07",
+            "request": {
+                "type": "question", "question_id": "qp1",
+                "text": "Keep the clustered pins, or show every pin?\nClustering hides the small shops.",
+                "choices": ["Keep clusters", "Show every pin"],
+            },
+            "asked_at": "2026-12-28T09:05:00Z",
+        },
+        {
+            "host_id": "devbox", "session_id": "01MAEHNA1MQSK2W04FJ2BWBJ77",
+            "project_id": "github.com/acme/api", "title": "Rate-limit the public API per key",
+            "request": {
+                "type": "question", "question_id": "qp2",
+                "text": "How many requests a minute should a free key get?", "choices": [],
+            },
+            "asked_at": "2026-12-28T09:10:00Z",
+        },
+    ])
+}
+
+/// The Tasks board's demo with [`pending_asks`] on its hub, which takes Allow on the approval.
+fn asks_app() -> (Element, leptos::mount::UnmountHandle<impl Mountable>) {
+    let mut demo = tasks_demo(vec![(
+        serde_json::json!({
+            "type": "answer_ask", "host_id": "devbox", "session_id": "01MAEHNC0WZ67DEC5SQ2KBPJT7",
+            "answer": { "type": "approval", "approval_id": "ap1", "decision": "allow" },
+        }),
+        serde_json::json!({ "type": "applied" }),
+    )]);
+    demo["machines"][3]["machine"]["pending_asks"] = pending_asks();
+    mount_demo(Client::open_demo(serde_json::from_value(demo).unwrap()))
+}
+
+#[wasm_bindgen_test]
+async fn pending_asks_are_answered_on_the_tasks_board() {
+    let (root, handle) = asks_app();
+    click(&root, "button[data-action=tasks]").await;
+    find(&root, ".column[data-col=done] [data-card]").await;
+    let approval = "ask:devbox/01MAEHNC0WZ67DEC5SQ2KBPJT7/approval:ap1";
+    let reply = "ask:devbox/01MAEHNA1MQSK2W04FJ2BWBJ77/question:qp2";
+    // A card per ask above the ledger's own, oldest first: the task's own card for t07, which
+    // left Working for it.
+    assert_eq!(
+        cards_in(&root, ".column[data-col=needs]"),
+        [
+            approval,
+            "entry:t07",
+            reply,
+            "entry:t02",
+            "entry:t03",
+            "entry:t01"
+        ]
+    );
+    assert_eq!(text_of(&root, ".badge.tasks-needs"), "6");
+    let at = |card: &str| format!("[data-card='{card}']");
+    assert_eq!(
+        text_of(&root, &format!("{} .card-ask", at(approval))),
+        "Run `kubectl rollout undo deployment/api -n staging`"
+    );
+    assert_eq!(
+        text_of(&root, &format!("{} .card-title", at(approval))),
+        "Roll back the staging deploy"
+    );
+    assert_eq!(
+        text_of(&root, &format!("{} .card-place", at(approval))),
+        "infra"
+    );
+    // The task's card says the ask's first line, with its choices, and not its own button.
+    assert_eq!(
+        text_of(&root, "[data-card='entry:t07'] .card-ask"),
+        "Keep the clustered pins, or show every pin?"
+    );
+    assert_eq!(
+        root.query_selector_all("[data-card='entry:t07'] button[data-action=ask-choice]")
+            .unwrap()
+            .length(),
+        2
+    );
+    assert!(
+        root.query_selector("[data-card='entry:t07'] [data-action=ask]")
+            .unwrap()
+            .is_none()
+    );
+    // A question without choices takes a reply.
+    find(&root, &format!("{} .ask-reply input", at(reply))).await;
+
+    // Enter on a card's button is the button's: it does not open the card.
+    press_in(
+        &find(
+            &root,
+            "[data-card='entry:t07'] button[data-action=ask-choice]",
+        )
+        .await,
+        "Enter",
+    );
+    gloo_timers::future::sleep(Duration::from_millis(300)).await;
+    assert!(root.query_selector(".task-panel").unwrap().is_none());
+
+    // Allow goes to the hub; the buttons stay off until the ask leaves the list.
+    click(
+        &root,
+        &format!("{} button[data-action=ask-allow]", at(approval)),
+    )
+    .await;
+    find(
+        &root,
+        &format!("{} button[data-action=ask-allow]:disabled", at(approval)),
+    )
+    .await;
+    find(
+        &root,
+        &format!("{} button[data-action=ask-deny]:disabled", at(approval)),
+    )
+    .await;
+    // An answer the hub refuses says so briefly, and the card can be answered again.
+    click(
+        &root,
+        "[data-card='entry:t07'] button[data-action=ask-choice]",
+    )
+    .await;
+    find_text(
+        &root,
+        "[data-card='entry:t07'] .ask-error",
+        "Couldn’t answer",
+    )
+    .await;
+    find(
+        &root,
+        "[data-card='entry:t07'] button[data-action=ask-choice]:enabled",
+    )
+    .await;
+    // The board stays: answering did not open the task.
+    assert!(root.query_selector(".task-panel").unwrap().is_none());
+    drop(handle);
+    root.remove();
+}
+
+#[wasm_bindgen_test]
+async fn a_project_and_the_hub_show_their_asks_at_the_top() {
+    let (root, handle) = asks_app();
+    // The project's sessions' asks head its list, and their sessions leave its waiting group.
+    click(&root, "button[data-project='github.com/acme/infra']").await;
+    let row = find(&root, ".asks-section [data-ask-row]").await;
+    assert!(
+        row.text_content()
+            .unwrap()
+            .contains("Roll back the staging deploy")
+    );
+    assert!(
+        row.query_selector("button[data-action=ask-allow]")
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(
+        root.query_selector_all(".asks-section [data-ask-row]")
+            .unwrap()
+            .length(),
+        1
+    );
+    assert!(
+        root.query_selector(".task-list [data-session='01MAEHNC0WZ67DEC5SQ2KBPJT7']")
+            .unwrap()
+            .is_none()
+    );
+    // The agent's line, with no request of its own, names the oldest ask, with its answers.
+    find_text(
+        &root,
+        ".agent-line-text.attention",
+        "Roll back the staging deploy: Run `kubectl rollout undo",
+    )
+    .await;
+    find(&root, ".agent-line-answers button[data-action=ask-allow]").await;
+    // The Hub's Needs you lists every ask.
+    click(&root, "button[data-action=hub]").await;
+    find(&root, ".needs-you .asks [data-ask-row]").await;
+    assert_eq!(
+        root.query_selector_all(".needs-you .asks [data-ask-row]")
+            .unwrap()
+            .length(),
+        3
+    );
     drop(handle);
     root.remove();
 }

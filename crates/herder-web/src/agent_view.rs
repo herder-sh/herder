@@ -16,6 +16,7 @@ use wasm_bindgen::JsCast as _;
 
 use crate::agent_line::{self, Key};
 use crate::app::Ctx;
+use crate::asks_view::{AskAnswers, Asks};
 use crate::composer::{Attached, Thumbnails, catch_images};
 use crate::fleet::{Place, SessionRow};
 use crate::lists;
@@ -529,16 +530,37 @@ fn tone_class(tone: Tone) -> &'static str {
 #[component]
 pub fn AgentLine(agent: MyAgent) -> impl IntoView {
     let name = Signal::derive(move || agent.name.get().unwrap_or_default());
+    // With no request of its own, the line names the oldest ask on the hubs' list, with its
+    // answers or Open (docs/specs/asks.md).
+    let asks = use_context::<Asks>();
+    let named = Memo::new(move |_| {
+        let free = agent
+            .line
+            .with(|line| line.as_ref().map(|l| l.badge.is_none()))?;
+        free.then(|| asks?.oldest()).flatten()
+    });
+    let line = Memo::new(move |_| {
+        let line = agent.line.get()?;
+        Some(match named.get() {
+            Some((ask, error)) => Line {
+                tone: if error.is_some() {
+                    Tone::Error
+                } else {
+                    Tone::Attention
+                },
+                text: error.unwrap_or_else(|| format!("{}: {}", ask.title(), ask.line())),
+                badge: Some(Badge::NeedsYou),
+                answers: Answers::None,
+            },
+            None => line,
+        })
+    });
     // Each part follows its own piece, so the line keeps the keyboard while its words change.
-    let shows = Memo::new(move |_| agent.line.with(Option::is_some));
+    let shows = Memo::new(move |_| line.with(Option::is_some));
     let part = move |of: fn(&Line) -> String| {
-        move || {
-            agent
-                .line
-                .with(|line| line.as_ref().map(of).unwrap_or_default())
-        }
+        move || line.with(|line| line.as_ref().map(of).unwrap_or_default())
     };
-    let badge = Memo::new(move |_| agent.line.with(|line| line.as_ref()?.badge));
+    let badge = Memo::new(move |_| line.with(|line| line.as_ref()?.badge));
     let badge = move || {
         let (class, words, glyph) = match badge.get()? {
             Badge::NeedsYou => ("needs-you", "Needs you", "!"),
@@ -548,8 +570,14 @@ pub fn AgentLine(agent: MyAgent) -> impl IntoView {
             <span class=format!("agent-badge {class}") role="img" aria-label=words title=words>{glyph}</span>
         })
     };
-    let answers = Memo::new(move |_| agent.line.with(|line| Some(line.as_ref()?.answers.clone())));
+    let answers = Memo::new(move |_| line.with(|line| Some(line.as_ref()?.answers.clone())));
+    let named_ask =
+        Memo::new(move |_| named.with(|named| named.as_ref().map(|(ask, _)| ask.clone())));
     let answers = move || {
+        if let (Some(ask), Some(asks)) = (named_ask.get(), asks) {
+            return view! { <AskAnswers asks=asks ask=ask class="secondary small" line=true /> }
+                .into_any();
+        }
         match answers.get() {
         None | Some(Answers::None) => ().into_any(),
         Some(Answers::Chat(label)) => view! {

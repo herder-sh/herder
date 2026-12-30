@@ -1070,3 +1070,44 @@
   display: flex;
   flex-direction: column;
 }
+
+/* A card's ask from the hub: its answers, plain buttons on the card itself. */
+.card-answers {
+  margin-top: 8px;
+}
+
+.card-answers .ask-answers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.card-answers .ask-reply {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+/* As tall as the board's small buttons (button.small). */
+.card-answers .ask-reply input {
+  height: 28px;
+  font-size: 11px;
+}
+
+.card-answers .ask-reply input {
+  flex: 1;
+  min-width: 0;
+  padding: 0 8px;
+  border: 1px solid var(--tk-stroke-strong);
+  border-radius: 6px;
+  background: var(--tk-card);
+  color: var(--tk-text);
+}
+
+.card-answers .ask-error {
+  flex-basis: 100%;
+  font-size: 11px;
+}

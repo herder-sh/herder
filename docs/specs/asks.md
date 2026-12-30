@@ -96,6 +96,11 @@ One list feeds every surface, so an answer anywhere clears the ask everywhere.
   apps post a local notification for each new ask while they run.
 - **Sessions list:** the Needs you group counts a session only while it has an ask on the
   list, while a hub is connected.
+- **The web app (P45.6)** has the same surfaces, and its Hub › Needs you lists every ask as a
+  row too. It notifies through the browser: while the page is hidden, once per ask, and only
+  after the person allowed it with Turn on, which Hub › Needs you offers while asks wait and
+  the browser has not asked yet. Its Sessions list still counts a session that needs a login
+  or whose turn failed: neither is an ask.
 - Design: restrained and native (`apple/HerderKit/DESIGN.md`). No tinted or amber surfaces, no
   glows, and no card in a card. An ask reads as a row with plain buttons.
 

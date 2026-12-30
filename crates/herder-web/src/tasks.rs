@@ -13,6 +13,7 @@ use herder_protocol::{
     SessionStatus, TaskState, Timestamp, Tracker, TrackerTask,
 };
 
+use crate::asks::HubAsk;
 use crate::fleet::Place;
 
 /// A column of the board.
@@ -99,7 +100,12 @@ impl Column {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum CardKey {
     Entry(LedgerEntryId),
-    Item { tracker: Tracker, task_id: String },
+    Item {
+        tracker: Tracker,
+        task_id: String,
+    },
+    /// A session's ask that names no task on the board, by its [`crate::asks::AskId::attr`].
+    Ask(String),
 }
 
 impl CardKey {
@@ -108,6 +114,7 @@ impl CardKey {
         match self {
             CardKey::Entry(id) => format!("entry:{id}"),
             CardKey::Item { tracker, task_id } => format!("{}:{task_id}", tracker.as_str()),
+            CardKey::Ask(id) => format!("ask:{id}"),
         }
     }
 }
@@ -206,6 +213,9 @@ pub struct Card {
     pub project: Option<(ProjectId, String)>,
     pub area: Option<(AreaId, String)>,
     pub ask: Option<Ask>,
+    /// The hub's ask it shows, in place of `ask`: a card of the Needs you column, answered on
+    /// the card (`docs/specs/asks.md`).
+    pub pending: Option<HubAsk>,
     pub live: Option<Live>,
     pub checks: CheckCount,
     pub pr: Option<Pr>,
@@ -240,7 +250,8 @@ impl Card {
         if words.is_empty() {
             return true;
         }
-        let haystack = format!("{} {}", self.title, self.place()).to_lowercase();
+        let asks = self.pending.as_ref().map(HubAsk::line).unwrap_or_default();
+        let haystack = format!("{} {} {asks}", self.title, self.place()).to_lowercase();
         words.split_whitespace().all(|word| haystack.contains(word))
     }
 }
@@ -290,6 +301,8 @@ pub struct Sources<'a> {
     pub machines: &'a BTreeMap<HostId, String>,
     /// The start of today, in the person's time zone.
     pub today: Timestamp,
+    /// The hub's pending asks, oldest first.
+    pub asks: &'a [HubAsk],
 }
 
 impl Sources<'_> {
@@ -318,7 +331,8 @@ impl Sources<'_> {
 }
 
 /// Every card of the board: the native tasks that are not dropped, and the tracker items no
-/// native task stands for.
+/// native task stands for; then a card per pending ask: the card of the ask's task when it is
+/// on the board and shows no other ask, else a card of the session that asks.
 pub fn cards(sources: &Sources) -> Vec<Card> {
     let mut cards: Vec<Card> = sources
         .entries
@@ -332,7 +346,57 @@ pub fn cards(sources: &Sources) -> Vec<Card> {
             .filter(|item| !stands_for(sources.entries, item))
             .filter_map(|item| item_card(sources, item)),
     );
+    for ask in sources.asks {
+        let task = ask.ask.entry_id.as_ref().and_then(|id| {
+            cards
+                .iter_mut()
+                .find(|card| card.key == CardKey::Entry(id.clone()) && card.pending.is_none())
+        });
+        match task {
+            Some(card) => {
+                card.column = Column::NeedsYou;
+                card.pending = Some(ask.clone());
+            }
+            None => cards.push(ask_card(sources, ask)),
+        }
+    }
     cards
+}
+
+/// The card of a session's ask that names no task on the board: titled by the session, in its
+/// project.
+fn ask_card(sources: &Sources, ask: &HubAsk) -> Card {
+    let title = ask
+        .ask
+        .title
+        .clone()
+        .filter(|title| !title.trim().is_empty())
+        .or_else(|| {
+            sources
+                .sessions
+                .get(&ask.ask.session_id)
+                .map(|seen| seen.title.clone())
+        })
+        .unwrap_or_else(|| "Session".to_owned());
+    Card {
+        key: CardKey::Ask(ask.id().attr()),
+        title,
+        column: Column::NeedsYou,
+        stage: Column::Working,
+        project: Some(sources.project(&ask.ask.project_id)),
+        area: None,
+        ask: None,
+        pending: Some(ask.clone()),
+        live: None,
+        checks: CheckCount::default(),
+        pr: None,
+        tracker: None,
+        intake: None,
+        start: false,
+        from_message: false,
+        today: false,
+        updated: Some(ask.ask.asked_at),
+    }
 }
 
 /// Whether a native task stands for `item`: the hub names one, or one not dropped completes
@@ -386,6 +450,7 @@ fn entry_card(sources: &Sources, entry: &LedgerEntry) -> Option<Card> {
         area: area.map(|(_, area)| area),
         from_message: !spec.from.is_empty() && spec.refs.is_empty() && live.is_none(),
         ask,
+        pending: None,
         live,
         checks,
         pr,
@@ -609,6 +674,7 @@ fn item_card(sources: &Sources, item: &TrackerTask) -> Option<Card> {
         project,
         area,
         ask,
+        pending: None,
         live,
         checks: CheckCount::default(),
         pr: item.pr_url.as_ref().map(|url| Pr {
@@ -664,18 +730,24 @@ pub fn on_board(card: &Card, all_done: bool) -> bool {
     card.column != Column::Done || card.today || all_done
 }
 
-/// The cards of each column, in [`Column::ALL`]'s order: the latest change first, and the
-/// tracker items, which have no time, after the native tasks by title.
+/// The cards of each column, in [`Column::ALL`]'s order: the hub's asks first, oldest first;
+/// then the latest change first, and the tracker items, which have no time, after the native
+/// tasks by title.
 pub fn columns(cards: &[Card]) -> [Vec<Card>; 5] {
     let mut columns: [Vec<Card>; 5] = Default::default();
     for card in cards {
         columns[card.column.index()].push(card.clone());
     }
+    let asked = |card: &Card| card.pending.as_ref().map(|ask| ask.ask.asked_at);
     for column in &mut columns {
-        column.sort_by(|a, b| {
-            b.updated
+        column.sort_by(|a, b| match (asked(a), asked(b)) {
+            (Some(a), Some(b)) => a.cmp(&b),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => b
+                .updated
                 .cmp(&a.updated)
-                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+                .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())),
         });
     }
     columns
@@ -970,6 +1042,7 @@ mod tests {
         projects: Vec<(ProjectId, String)>,
         sessions: BTreeMap<SessionId, SessionSeen>,
         machines: BTreeMap<HostId, String>,
+        asks: Vec<HubAsk>,
     }
 
     impl World {
@@ -999,6 +1072,7 @@ mod tests {
                 projects: vec![(api, "api".into()), (web, "web".into())],
                 sessions,
                 machines: BTreeMap::new(),
+                asks: Vec::new(),
             }
         }
 
@@ -1011,12 +1085,76 @@ mod tests {
                 sessions: &self.sessions,
                 machines: &self.machines,
                 today: at("2026-12-28T00:00:00Z"),
+                asks: &self.asks,
             })
         }
     }
 
     fn titles(cards: &[Card]) -> Vec<&str> {
         cards.iter().map(|card| card.title.as_str()).collect()
+    }
+
+    #[test]
+    fn each_pending_ask_is_a_needs_you_card_above_the_ledgers() {
+        use crate::asks::tests::{approval, question};
+        let mut world = World::new();
+        let mut failed = entry("1", "Fix the header", LedgerStatus::Active);
+        failed.check_failures = 2;
+        failed.spec.criteria = vec![LedgerCriterion {
+            text: "Padding".into(),
+            state: LedgerCriterionState::Failed,
+            evidence: None,
+        }];
+        world.entries = vec![failed, entry("2", "Write the docs", LedgerStatus::Active)];
+        let hub = HostId::new("hub");
+        // An ask of task 2, and one of a session no task names.
+        let mut of_task = question(
+            "s2",
+            "Which tone?\nMore",
+            &["Plain", "Warm"],
+            "2026-12-28T09:30:00Z",
+        );
+        of_task.entry_id = Some(LedgerEntryId::new("2"));
+        let mut loose = approval("s-api", "Run `cargo test`", "2026-12-28T09:00:00Z");
+        loose.title = None;
+        loose.project_id = ProjectId::new("github.com/acme/api");
+        world.asks = vec![
+            HubAsk {
+                hub: hub.clone(),
+                ask: loose.clone(),
+            },
+            HubAsk { hub, ask: of_task },
+        ];
+        let cards = world.cards();
+        let needs = &columns(&cards)[Column::NeedsYou.index()];
+        // The asks first, oldest first, then the ledger's own.
+        assert_eq!(
+            titles(needs),
+            ["Rate limits", "Write the docs", "Fix the header"]
+        );
+        let session_card = &needs[0];
+        assert_eq!(session_card.key, CardKey::Ask(world.asks[0].id().attr()));
+        assert_eq!(session_card.place(), "api");
+        assert_eq!(
+            session_card.pending.as_ref().map(HubAsk::line).as_deref(),
+            Some("Run `cargo test`")
+        );
+        // The task's own card shows its ask, and stays its stage underneath.
+        assert_eq!(needs[1].key, CardKey::Entry(LedgerEntryId::new("2")));
+        assert_eq!(needs[1].stage, Column::Working);
+        assert_eq!(
+            needs[1].pending.as_ref().map(HubAsk::line).as_deref(),
+            Some("Which tone?")
+        );
+        // Searching finds an ask by what it says.
+        let found = shown(
+            &cards,
+            &Filter {
+                search: "cargo".into(),
+                ..Filter::default()
+            },
+        );
+        assert_eq!(titles(&found), ["Rate limits"]);
     }
 
     #[test]
