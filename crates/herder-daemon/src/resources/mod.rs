@@ -68,7 +68,9 @@ use tracing::{info, warn};
 
 use crate::fanout::Fanout;
 
-pub use admission::{Admission, Budget, Hold, Parked, Permit, ProcHost, ReadHost, Reading, Ticket};
+pub use admission::{
+    Admission, Budget, Hold, Parked, Permit, ReadHost, Reading, Ticket, this_host,
+};
 pub use cgroup::Sample;
 pub use docker::Docker;
 
@@ -398,6 +400,22 @@ impl Scopes {
     /// Reads the host and probes once for a systemd user session that can run scopes. Without
     /// one, or when the host cannot be read, sessions run without limits and a warning says so.
     pub async fn detect(config: ResourcesConfig) -> Self {
+        if !cfg!(target_os = "linux") {
+            info!(
+                "per-session resource limits need systemd, so they are Linux-only; agent CLIs \
+                 on this host run without them, within capacity admission's turn, memory and \
+                 load limits"
+            );
+            return Self::new(
+                config,
+                Host {
+                    memory_total: 0,
+                    cores: 1,
+                    nice: 0,
+                },
+                false,
+            );
+        }
         let probed = match Host::read() {
             Ok(host) => probe(run_in_scope)
                 .await

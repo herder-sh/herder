@@ -401,6 +401,7 @@ fn proc_files_are_parsed() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn this_host_reads_from_proc() {
     let host = ProcHost::default();
     let reading = host.read().unwrap();
@@ -410,6 +411,40 @@ fn this_host_reads_from_proc() {
     assert_eq!(reading.cpu_percent, 0.0, "a first reading has no window");
     let pressure = std::path::Path::new("/proc/pressure/memory").exists();
     assert_eq!(reading.pressure.is_some(), pressure);
+}
+
+#[test]
+fn sysinfo_reads_this_host_without_pressure() {
+    let host = SysinfoHost::default();
+    let first = host.read().unwrap();
+    assert!(first.memory_total > 0);
+    assert!(first.memory_available > 0, "some memory is always free");
+    assert!(first.memory_available <= first.memory_total);
+    assert!(first.load_1m.is_finite() && first.load_1m >= 0.0);
+    assert_eq!(first.cpu_percent, 0.0, "a first reading has no window");
+    assert_eq!(first.pressure, None);
+
+    std::thread::sleep(CPU_WINDOW.max(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL));
+    let second = host.read().unwrap();
+    assert!((0.0..=100.0).contains(&second.cpu_percent));
+    assert_eq!(second.memory_total, first.memory_total);
+}
+
+#[test]
+fn this_host_reads_where_it_runs() {
+    let reading = this_host().read().unwrap();
+    assert!(reading.memory_total > 0);
+    assert!(reading.memory_available <= reading.memory_total);
+}
+
+#[test]
+fn cpu_share_is_a_percent_in_tenths() {
+    assert_eq!(cpu_share(0.0), 0.0);
+    assert_eq!(cpu_share(37.26), 37.3);
+    assert_eq!(cpu_share(100.0), 100.0);
+    assert_eq!(cpu_share(130.0), 100.0, "never more than every core");
+    assert_eq!(cpu_share(-1.0), 0.0);
+    assert_eq!(cpu_share(f32::NAN), 0.0);
 }
 
 #[tokio::test]
