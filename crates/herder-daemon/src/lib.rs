@@ -196,7 +196,7 @@ pub async fn serve(
     let hub_work =
         session::hub_work::HubWork::new(Arc::clone(&auth), config.path.clone(), config.hub_work)
             .remember_in(data_dir.root().to_owned());
-    sessions.run_hub_work(Arc::new(hub_work))?;
+    let last_save = sessions.run_hub_work(Arc::new(hub_work))?;
     let secrets = Arc::new(hub::HostSecrets::default());
     sessions.use_secrets(Arc::clone(&secrets))?;
     sessions
@@ -427,6 +427,9 @@ pub async fn serve(
     }
     server.run_tunneled(listeners, tunnel, shutdown).await;
     terminals.close_all();
+    if let Err(err) = last_save.await {
+        warn!("cannot save the hub's runs: {err}");
+    }
     info!("herder daemon stopped");
     Ok(())
 }
@@ -454,16 +457,15 @@ pub fn host_name() -> String {
 mod tests {
     use super::*;
 
-    #[tokio::test]
-    async fn serve_returns_once_shutdown_is_cancelled() {
-        let tmp = tempfile::tempdir().unwrap();
-        let config = Config {
-            path: tmp.path().join("daemon.toml"),
+    /// A daemon's config, everything under `dir`.
+    fn config(dir: &std::path::Path) -> Config {
+        Config {
+            path: dir.join("daemon.toml"),
             listen: vec!["127.0.0.1:0".parse().unwrap()],
             tunnel: Some("127.0.0.1:0".parse().unwrap()),
             bridge: None,
             public_addresses: Vec::new(),
-            data_dir: tmp.path().join("data"),
+            data_dir: dir.join("data"),
             profile_dir: None,
             log: config::LogConfig::default(),
             migrated: Vec::new(),
@@ -487,7 +489,13 @@ mod tests {
             bots: Vec::new(),
             self_update: None,
             telemetry: Default::default(),
-        };
+        }
+    }
+
+    #[tokio::test]
+    async fn serve_returns_once_shutdown_is_cancelled() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = config(tmp.path());
         let shutdown = CancellationToken::new();
         let task = tokio::spawn({
             let shutdown = shutdown.clone();
@@ -510,5 +518,35 @@ mod tests {
         assert!(tmp.path().join("data/tls/cert.pem").is_file());
         assert!(tmp.path().join("data/control.sock").exists());
         assert!(tmp.path().join("data/mcp.sock").exists());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn serve_returns_only_after_the_last_save_of_the_hubs_runs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let config = config(tmp.path());
+        let data = config.data_dir.clone();
+        drop(DataDir::open(&data).unwrap());
+        // A run whose lease ran out: noted as to be stopped, it is saved again.
+        let run = r#"[{"offer": {"run_id": "run-1", "schedule_id": "job-1", "name": "Nightly",
+            "prompt": "Look around.", "project_id": "app", "permission": "ask"},
+            "fence": "2026-01-01T00:00:00Z", "session": "session-1", "untold": false}]"#;
+        std::fs::write(data.join("hub-runs.json"), run).unwrap();
+        // The save blocks opening this until something reads it.
+        let pipe = data.join(".hub-runs.json.tmp");
+        nix::unistd::mkfifo(&pipe, nix::sys::stat::Mode::S_IRWXU).unwrap();
+        let shutdown = CancellationToken::new();
+        shutdown.cancel();
+        let mut task = tokio::spawn(async move {
+            let (adapters, probes) = (session::Adapters::new(), usage::Probes::new());
+            let accounts = session::Accounts::new();
+            serve(&config, adapters, probes, accounts, None, shutdown).await
+        });
+        let early = tokio::time::timeout(std::time::Duration::from_secs(5), &mut task).await;
+        // Open for both, it lets every save through, the last and one before it. Opened before the
+        // assertion, so a failure does not leave a save blocked.
+        let mut both = std::fs::OpenOptions::new();
+        let _reader = both.read(true).write(true).open(pipe).unwrap();
+        assert!(early.is_err(), "serve returned before the save: {early:?}");
+        task.await.unwrap().unwrap();
     }
 }
