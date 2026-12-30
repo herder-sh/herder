@@ -1139,6 +1139,17 @@ pub(crate) fn two_hubs() -> Vec<herder_client_core::Machine> {
     ]
 }
 
+/// [`two_hubs`], the first at an address the config of [`RemoteOps`] covers, the second not.
+pub(crate) fn hubs_with_one_covered() -> Vec<herder_client_core::Machine> {
+    let mut machines = two_hubs();
+    machines[0].addresses = vec![
+        "172.20.40.200:7447".to_owned(),
+        "wg://home-router/172.20.40.200:7447".to_owned(),
+    ];
+    machines[1].addresses = vec!["10.0.9.4:7447".to_owned()];
+    machines
+}
+
 /// The machines this device was asked to sign in to, by a link's dialog.
 pub type Logins = Rc<RefCell<Vec<herder_client_core::FleetMachine>>>;
 
@@ -1471,6 +1482,30 @@ fn hub_overview_shows_a_machine_this_device_is_not_signed_in_to() {
             .any(|text| text.contains("K7Q-4PD"))
     });
     assert!(!closed.get(), "closed before it showed the code");
+}
+
+/// The hub's row agrees with Remote access: a hub the imported config covers is reachable
+/// through it, and one it does not cover stays on its network only.
+#[gtk::test]
+fn a_hubs_row_says_the_vpn_that_covers_it() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    window.set_ops(Rc::new(RemoteOps(Rc::default())));
+    window.show_machines(&hubs_with_one_covered());
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.root().present();
+    window.hub_section_for_test(crate::hub::Section::Machines);
+    settle(Duration::from_millis(50));
+    let texts = window.hub_texts();
+    for wanted in [
+        "Connected\nReachable from anywhere through your router’s VPN\nKeeps session copies, secrets and provider logins",
+        "Connected\nReachable on its network only\nKeeps session copies, secrets and provider logins",
+    ] {
+        assert!(
+            texts.iter().any(|text| text == wanted),
+            "{wanted} in {texts:?}"
+        );
+    }
 }
 
 #[gtk::test]
