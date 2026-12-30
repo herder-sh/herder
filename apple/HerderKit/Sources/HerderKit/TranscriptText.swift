@@ -793,6 +793,25 @@ final class CodeCopyTextView: NSTextView, NSPopoverDelegate {
         updateCommentButton()
     }
 
+    override func autoscroll(with event: NSEvent) -> Bool {
+        notingScroll { super.autoscroll(with: event) }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        notingScroll { super.keyDown(with: event) }
+    }
+
+    /// Notes a scroll `body` makes as a wheel's: a selection dragged past the view's edge, or
+    /// Page Up, is the reader's hand too, with no wheel or scroll phase to say so. The transcript
+    /// took the move for its own content's, and went back to its end.
+    private func notingScroll<Result>(_ body: () -> Result) -> Result {
+        let clip = enclosingScrollView?.contentView
+        let before = clip?.bounds.minY
+        let result = body()
+        if let before, let now = clip?.bounds.minY, now != before { Fleet.scrolled(up: now < before, byText: true) }
+        return result
+    }
+
     override func copy(_ sender: Any?) {
         let range = selectedRange()
         guard let textStorage, selectedRanges.count == 1, range.length > 0,

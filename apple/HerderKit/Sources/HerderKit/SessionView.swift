@@ -1197,6 +1197,12 @@ private struct FollowsEnd: ViewModifier {
                 }
                 #if os(macOS)
                 if follows, next.move == .none, !state.fits, state.container.height < old.container.height { backToEndOnceShorter() }
+                // A text view moves the scroll view itself, which macOS 27 then takes back to the
+                // end as content comes: SwiftUI is told where it is. Unless `keepPushedRow` moves it.
+                if !follows, position.y == nil, Fleet.lastScrollByText, Date.now.timeIntervalSince(Fleet.lastScroll) < 1,
+                   state.offsetY != old.offsetY {
+                    scroll(toOffset: whereItIs(state).offsetY)
+                }
                 #endif
             }
             .onChange(of: follows) { _, follows in
