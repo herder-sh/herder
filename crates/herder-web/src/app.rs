@@ -67,11 +67,14 @@ impl Ctx {
 
     /// Readies the page to reach herder on this computer, from a click, then lets the client
     /// dial loopback addresses. `asking` runs when the browser asks the person.
-    pub async fn reach_this_computer(&self, asking: impl FnOnce()) -> Result<(), String> {
-        crate::bridge::prepare(asking).await?;
+    pub async fn reach_this_computer(
+        &self,
+        asking: impl FnOnce(),
+    ) -> Result<crate::bridge::Found, String> {
+        let found = crate::bridge::prepare(asking).await?;
         self.client.allow_loopback();
         self.loopback_held.try_set(false);
-        Ok(())
+        Ok(found)
     }
 }
 

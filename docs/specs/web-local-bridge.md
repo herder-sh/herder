@@ -256,8 +256,11 @@ the inner connection, as it does to every connection. The bridge adds limits of 
      settings, then try again."
   3. If the state is `granted` or `prompt`, or the query throws because the browser doesn't
      know the name (Chrome before 145, Firefox before 153, Safari), it first constructs a
-     `WebSocket` to `ws://127.0.0.1:7450/bridge/` itself. With no target, the bridge refuses
-     it without a dial. Safari throws a `SecurityError` from the constructor; that is how the
+     `WebSocket` to `ws://127.0.0.1:7450/bridge/` itself. With no target, the bridge answers
+     it and closes it at once, without a dial (#1704): a page can't tell a refused WebSocket
+     from nothing listening, but it can tell one that opened, so the probe says whether
+     herder runs on this computer. A bridge from before #1704 refuses it, which reads as
+     nothing listening. Safari throws a `SecurityError` from the constructor; that is how the
      web app recognizes Safari, rather than by user agent. Verify this at implementation. In
      the `prompt` state, this probe is what raises Chrome's or Firefox's prompt, and it
      happens inside the click.
@@ -302,6 +305,18 @@ the inner connection, as it does to every connection. The bridge adds limits of 
     machine has no address…".
   - Several machines, no hub: "None of these machines has an address a browser can reach.
     Give one a wss:// address (remote access), or sign in from the herder app."
+
+  Where the page probed the bridge (not on a page served from this computer), it says
+  instead, in grey, which of the two didn't answer, naming the hub's address from the link
+  (#1704):
+  - The probe didn't open: "This browser can't reach *&lt;address&gt;*: your hub is on your
+    home network only. Start or update herder on this computer, then try again." A browser
+    opens no plain address but its own computer's, so joining the home network alone doesn't
+    help it.
+  - The probe opened, and the bridge reached nothing: "herder on this computer can't reach
+    your hub at *&lt;address&gt;* either. Join your home network, or check that the hub is on
+    and that this computer is linked to it, then try again."
+  - A hub that answered and refused says its own reason, as any sign-in does.
 
   In Safari, the Safari message replaces it: "Open this page in Chrome or Firefox, or use the
   herder app." The permission-denied message above is the bridge's own.
