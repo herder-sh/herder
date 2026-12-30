@@ -8681,11 +8681,17 @@ pub(crate) fn board_window_as(role: herder_protocol::Role) -> (MainWindow, Sent,
                     entry: entry.clone(),
                 })
             }
+            // A session made up to refuse answers.
+            CommandBody::AnswerAsk { session_id, .. } if session_id.as_str() == "s-refused" => {
+                Err("the host is busy".to_owned())
+            }
+            CommandBody::AnswerAsk { .. } => Ok(CommandResult::Applied),
             _ => crate::jobs::fixtures::answer(&command).ok_or_else(|| "unsupported".to_owned()),
         };
         if matches!(
             command,
             CommandBody::StartTask { .. }
+                | CommandBody::AnswerAsk { .. }
                 | CommandBody::ReplyToTask { .. }
                 | CommandBody::PutLedgerEntry { .. }
                 | CommandBody::ChangeProjectArea { .. }
@@ -9482,4 +9488,312 @@ fn machines_show_their_workload_and_agents_working() {
     let texts = window.hub_texts();
     assert!(!texts.iter().any(|text| text == "Workload"), "{texts:?}");
     assert!(has(&texts, "Release notes for 2.4"), "{texts:?}");
+}
+
+/// The board's fleet with home-hub listing `asks` as its pending asks.
+pub(crate) fn asking_fleet(
+    asks: Vec<herder_protocol::PendingAsk>,
+) -> Vec<herder_client_core::Machine> {
+    let mut fleet = board_fleet(herder_protocol::Role::Owner);
+    for machine in &mut fleet {
+        if machine.host_id.as_str() == crate::task_board::fixtures::HUB {
+            machine.pending_asks = asks.clone();
+        }
+    }
+    fleet
+}
+
+/// An approval of the pins task's session and a question of a session no task holds, both
+/// in trip-planner, as home-hub lists them.
+pub(crate) fn board_asks() -> Vec<herder_protocol::PendingAsk> {
+    use crate::asks::fixtures::{approval, of_task, question, titled};
+    use crate::task_board::fixtures::{TRIP, at};
+    vec![
+        titled(
+            of_task(
+                approval(
+                    "devbox",
+                    "s-pins",
+                    "a-pins",
+                    "Bash: npm run e2e",
+                    TRIP,
+                    at(2),
+                ),
+                "t-pins",
+            ),
+            "Map pins vanish after zooming out",
+        ),
+        titled(
+            question(
+                "devbox",
+                "s-copy",
+                "q-copy",
+                "Which wording for the empty state?\nBoth fit.",
+                &["Nothing planned yet", "Plan your first trip"],
+                TRIP,
+                at(4),
+            ),
+            "Empty-state copy",
+        ),
+    ]
+}
+
+/// The buttons labelled `label` under `widget`.
+fn buttons_in(widget: &gtk::Widget, label: &str) -> Vec<gtk::Button> {
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(widget, &mut buttons);
+    buttons.retain(|b| b.label().as_deref() == Some(label) && b.is_visible());
+    buttons
+}
+
+#[gtk::test]
+fn each_pending_ask_tops_needs_you_and_is_answered_in_place() {
+    let (window, sent, _) = board_window();
+    window.show_machines(&asking_fleet(board_asks()));
+    board_shows(&window, "Empty-state copy");
+    // Two asks above the ledger's five, the pins task moved over from Working.
+    assert_eq!(heads(&window, "tasks-column-head")[0], "Needs you 7");
+    // The task's card says the ask under its title, and answers it.
+    let pins = card_texts(&window, "Map pins vanish after zooming out");
+    assert_eq!(
+        &pins[..3],
+        [
+            "Map pins vanish after zooming out",
+            "Bash: npm run e2e",
+            "trip-planner · Bugs"
+        ]
+    );
+    assert!(has(&pins, "Allow") && has(&pins, "Deny"), "{pins:?}");
+    let copy = card_texts(&window, "Empty-state copy");
+    assert_eq!(
+        &copy[..3],
+        [
+            "Empty-state copy",
+            "Which wording for the empty state?",
+            "trip-planner"
+        ]
+    );
+    assert!(has(&copy, "Plan your first trip"), "{copy:?}");
+    // The first cards of Needs you are the asks, oldest first.
+    let texts = window.tasks_texts();
+    let at = |title: &str| texts.iter().position(|t| t == title).expect(title);
+    assert!(at("Map pins vanish after zooming out") < at("Empty-state copy"));
+    assert!(at("Empty-state copy") < at("Hotel card spacing on phones"));
+    // Allow goes to the hub as answer_ask; nothing on the card can be pressed meanwhile.
+    press_on_card(&window, "Map pins vanish after zooming out", "Allow");
+    let card = board_card(&window, "Map pins vanish after zooming out");
+    let allow = buttons_in(card.upcast_ref(), "Allow");
+    assert!(
+        !allow[0].is_sensitive(),
+        "the answer's buttons are off while it goes"
+    );
+    settle(Duration::from_millis(50));
+    let answers: Vec<(HostId, CommandBody)> = sent
+        .borrow()
+        .iter()
+        .filter(|(_, c)| matches!(c, CommandBody::AnswerAsk { .. }))
+        .cloned()
+        .collect();
+    assert_eq!(
+        answers,
+        [(
+            HostId::new(crate::task_board::fixtures::HUB),
+            CommandBody::AnswerAsk {
+                host_id: HostId::new("devbox"),
+                session_id: herder_protocol::SessionId::new("s-pins"),
+                answer: herder_protocol::SessionAnswerBody::Approval {
+                    approval_id: herder_protocol::ApprovalId::new("a-pins"),
+                    decision: herder_protocol::ApprovalDecision::Allow,
+                },
+            }
+        )]
+    );
+    // A choice answers the question with its index.
+    press_on_card(&window, "Empty-state copy", "Plan your first trip");
+    settle(Duration::from_millis(50));
+    assert!(sent.borrow().iter().any(|(_, c)| matches!(
+        c,
+        CommandBody::AnswerAsk {
+            answer: herder_protocol::SessionAnswerBody::Question {
+                answer: herder_protocol::Answer::Choice { index: 1 },
+                ..
+            },
+            ..
+        }
+    )));
+    // Once the hub drops them, the pins task is back in Working and the session's card gone.
+    window.show_machines(&asking_fleet(Vec::new()));
+    until("the asks gone", || {
+        settle(Duration::from_millis(10));
+        !has(&window.tasks_texts(), "Empty-state copy")
+    });
+    assert_eq!(heads(&window, "tasks-column-head")[0], "Needs you 5");
+}
+
+#[gtk::test]
+fn a_refused_answer_says_so_and_takes_answers_again() {
+    use crate::asks::fixtures::{approval, titled};
+    let (window, _, _) = board_window();
+    let ask = titled(
+        approval(
+            "devbox",
+            "s-refused",
+            "a1",
+            "Bash: rm -rf build",
+            crate::task_board::fixtures::TRIP,
+            crate::task_board::fixtures::at(1),
+        ),
+        "Clean the build",
+    );
+    window.show_machines(&asking_fleet(vec![ask]));
+    board_shows(&window, "Clean the build");
+    press_on_card(&window, "Clean the build", "Deny");
+    until("the refusal", || {
+        settle(Duration::from_millis(10));
+        has(
+            &card_texts(&window, "Clean the build"),
+            "Couldn’t send the answer: the host is busy.",
+        )
+    });
+    let card = board_card(&window, "Clean the build");
+    let deny = buttons_in(card.upcast_ref(), "Deny");
+    assert!(
+        deny[0].is_sensitive(),
+        "a refused answer takes answers again"
+    );
+}
+
+#[gtk::test]
+fn a_projects_list_tops_with_its_sessions_asks() {
+    let (window, sent, _) = board_window();
+    let mut asks = board_asks();
+    // An ask of another project shows on the Board, not in trip-planner.
+    asks.push(crate::asks::fixtures::titled(
+        crate::asks::fixtures::approval(
+            "devbox",
+            "s-r5",
+            "a-r5",
+            "Bash: cargo publish",
+            crate::jobs::fixtures::PROJECT,
+            crate::task_board::fixtures::at(6),
+        ),
+        "Publish the crate",
+    ));
+    window.show_machines(&asking_fleet(asks));
+    window.pick_for_test(crate::lists::Section::Project(
+        herder_protocol::ProjectId::new(crate::task_board::fixtures::TRIP),
+    ));
+    until("the project's asks", || {
+        settle(Duration::from_millis(10));
+        has(&window.list_texts(), "Bash: npm run e2e")
+    });
+    let texts = window.list_texts();
+    assert_eq!(texts[0], "Needs you  2", "{texts:?}");
+    assert!(has(&texts, "Which wording for the empty state?"));
+    assert!(!has(&texts, "Bash: cargo publish"), "{texts:?}");
+    // Answered in place, as on the board.
+    let list = window.list_for_test();
+    buttons_in(&list, "Deny")[0].emit_clicked();
+    settle(Duration::from_millis(50));
+    assert!(sent.borrow().iter().any(|(_, c)| matches!(
+        c,
+        CommandBody::AnswerAsk {
+            answer: herder_protocol::SessionAnswerBody::Approval {
+                decision: herder_protocol::ApprovalDecision::Deny,
+                ..
+            },
+            ..
+        }
+    )));
+    // The Board has all three, and counts them.
+    window.pick_for_test(crate::lists::Section::Board);
+    until("the board's asks", || {
+        settle(Duration::from_millis(10));
+        has(&window.list_texts(), "Bash: cargo publish")
+    });
+    assert_eq!(window.list_texts()[0], "Needs you  3");
+}
+
+#[gtk::test]
+fn the_agents_line_names_the_oldest_ask_when_it_has_none_of_its_own() {
+    use crate::asks::fixtures::{approval, titled};
+    let (mut fleet, updates) = crate::screenshots::agent_fleet();
+    let window = MainWindow::new(None);
+    window.set_sender(Rc::new(|_, _| {
+        Box::pin(async { Ok(CommandResult::Applied) })
+    }));
+    // The agent's hub lists two asks of the person's own session.
+    for machine in &mut fleet {
+        if machine.host_id.as_str() == "hub" {
+            machine.role = Some(herder_protocol::Role::Owner);
+            machine.pending_asks = vec![
+                titled(
+                    approval(
+                        "h1",
+                        "s-theme",
+                        "a2",
+                        "Bash: git push",
+                        "p",
+                        Timestamp::from_second(1_800_000_100).expect("a time"),
+                    ),
+                    "Dark theme",
+                ),
+                titled(
+                    approval(
+                        "h1",
+                        "s-theme",
+                        "a1",
+                        "Bash: npm test",
+                        "p",
+                        Timestamp::from_second(1_800_000_000).expect("a time"),
+                    ),
+                    "Dark theme",
+                ),
+            ];
+        }
+    }
+    window.show_machines(&fleet);
+    for (key, update) in &updates {
+        window.apply(key, update);
+    }
+    until("the line names the ask", || {
+        settle(Duration::from_millis(10));
+        has(&window.agent_line().texts(), "Dark theme: Bash: npm test")
+    });
+    let texts = window.agent_line().texts();
+    assert!(has(&texts, "Allow") && has(&texts, "Deny"), "{texts:?}");
+}
+
+#[gtk::test]
+fn a_reply_being_typed_outlives_the_board_drawn_anew() {
+    use crate::asks::fixtures::{question, titled};
+    let (window, _, _) = board_window();
+    let mut asks = board_asks();
+    asks.push(titled(
+        question(
+            "devbox",
+            "s-alert",
+            "q-alert",
+            "Subject line?",
+            &[],
+            crate::task_board::fixtures::TRIP,
+            crate::task_board::fixtures::at(6),
+        ),
+        "Price alert email",
+    ));
+    window.show_machines(&asking_fleet(asks));
+    board_shows(&window, "Price alert email");
+    let entry = || {
+        let mut entries: Vec<gtk::Entry> = Vec::new();
+        crate::window::find_all_for_test(
+            board_card(&window, "Price alert email").upcast_ref(),
+            &mut entries,
+        );
+        entries.remove(0)
+    };
+    entry().set_text("Prices dropped");
+    // Another card's answer draws the board anew.
+    press_on_card(&window, "Map pins vanish after zooming out", "Allow");
+    settle(Duration::from_millis(50));
+    assert_eq!(entry().text(), "Prices dropped");
 }

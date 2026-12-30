@@ -4294,3 +4294,99 @@ fn workload_screenshots() {
     }
     style.set_color_scheme(adw::ColorScheme::ForceDark);
 }
+
+/// The hub's pending asks (P45.5), answered in place: the Tasks board's Needs you column with
+/// an approval on a task's card and two questions of sessions no task holds, trip-planner's
+/// list with its asks at the top, the Sessions list's Needs you group, and the agent's line
+/// naming the oldest ask; each in dark and light.
+/// `cargo test -p herder-gtk asks_screenshots -- --ignored` writes them to
+/// `docs/screenshots/p45-5/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn asks_screenshots() {
+    use crate::task_board::fixtures::{TRIP, at};
+    use herder_protocol::ProjectId;
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let dir = out_dir("p45-5");
+    let style = adw::StyleManager::default();
+    let mut asks = crate::view_tests::board_asks();
+    asks.push(crate::asks::fixtures::titled(
+        crate::asks::fixtures::question(
+            "devbox",
+            "s-alert",
+            "q-alert",
+            "What should the price alert's subject line say?",
+            &[],
+            TRIP,
+            at(6),
+        ),
+        "Price alert email",
+    ));
+    let (window, _, _) = crate::view_tests::board_window();
+    window.show_machines(&crate::view_tests::asking_fleet(asks.clone()));
+    window.set_size(1480, 980);
+    settle(Duration::from_millis(1000));
+    for (scheme, name) in [
+        (adw::ColorScheme::ForceDark, "dark"),
+        (adw::ColorScheme::ForceLight, "light"),
+    ] {
+        style.set_color_scheme(scheme);
+        window.pick_for_test(crate::lists::Section::Tasks);
+        window.tasks_for_test().filter(None);
+        crate::view_tests::press_tasks_button(&window, "No lanes");
+        settle(Duration::from_millis(800));
+        capture(
+            &window.root(),
+            &dir.join(format!("tasks-needs-you-{name}.png")),
+        );
+        window.pick_for_test(crate::lists::Section::Project(ProjectId::new(TRIP)));
+        settle(Duration::from_millis(800));
+        capture(&window.root(), &dir.join(format!("project-{name}.png")));
+        window.pick_for_test(crate::lists::Section::Board);
+        settle(Duration::from_millis(800));
+        capture(&window.root(), &dir.join(format!("sessions-{name}.png")));
+    }
+
+    // The agent's line, its own requests none, names the oldest ask.
+    let (mut fleet, updates) = agent_fleet();
+    for machine in &mut fleet {
+        if machine.host_id.as_str() == "hub" {
+            machine.role = Some(herder_protocol::Role::Owner);
+            machine.pending_asks = vec![crate::asks::fixtures::titled(
+                crate::asks::fixtures::approval(
+                    "h1",
+                    "s-theme",
+                    "a1",
+                    "Bash: npm run build",
+                    "github.com/acme/app",
+                    Timestamp::now(),
+                ),
+                "Dark theme",
+            )];
+        }
+    }
+    let line_window = MainWindow::new(None);
+    line_window.set_sender(std::rc::Rc::new(|_, _| {
+        Box::pin(async { Ok(herder_protocol::CommandResult::Applied) })
+    }));
+    line_window.show_machines(&fleet);
+    for (key, update) in &updates {
+        line_window.apply(key, update);
+    }
+    line_window.root().present();
+    line_window.set_size(1100, 640);
+    for (scheme, name) in [
+        (adw::ColorScheme::ForceDark, "dark"),
+        (adw::ColorScheme::ForceLight, "light"),
+    ] {
+        style.set_color_scheme(scheme);
+        settle(Duration::from_millis(1000));
+        capture(
+            &line_window.root(),
+            &dir.join(format!("agent-line-{name}.png")),
+        );
+    }
+}

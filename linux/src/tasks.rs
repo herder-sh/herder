@@ -25,6 +25,7 @@ use herder_protocol::{
     SessionId, SessionStatus, TaskSection, TaskState, Tracker, TrackerTask,
 };
 
+use crate::asks::{Answers, AskId, Standing};
 use crate::design::{self, Kind, Tone};
 use crate::session_view::Sender;
 pub use crate::task_board::HubTask;
@@ -171,6 +172,8 @@ struct Drawn {
     projects: Vec<(ProjectId, String)>,
     chips: Vec<(Option<AreaId>, String, usize)>,
     owner: bool,
+    /// Where the answer to each ask on the board stands.
+    standing: Vec<(AskId, Standing)>,
 }
 
 /// What the page shows in place of the board.
@@ -208,6 +211,8 @@ struct State {
     drawn: Option<Drawn>,
     /// Set while the toolbar's widgets are set from the state, not by the person.
     syncing: bool,
+    /// Sends the answers to the asks on the board.
+    answers: Answers,
 }
 
 /// The Tasks board. Cheap to clone.
@@ -371,6 +376,13 @@ impl TasksPage {
 
     pub fn set_facts(&self, facts: Facts) {
         self.state.borrow_mut().facts = Some(facts);
+    }
+
+    /// What answers the asks on the board; the board redraws as their answers go.
+    pub fn set_answers(&self, answers: Answers) {
+        let page = self.clone();
+        answers.connect_changed(Rc::new(move || page.redraw()));
+        self.state.borrow_mut().answers = answers;
     }
 
     #[cfg(test)]
@@ -608,8 +620,16 @@ impl TasksPage {
         }
     }
 
-    /// Opens `key`'s page over the board.
+    /// Opens `key`'s page over the board; an ask with no task opens its session.
     pub fn open(&self, key: Option<CardKey>) {
+        if let Some(CardKey::Ask(_)) = &key {
+            let ask = key.as_ref().and_then(|key| self.card(key)?.pending);
+            if let Some(ask) = ask {
+                let answers = self.state.borrow().answers.clone();
+                answers.open(&ask);
+            }
+            return;
+        }
         self.state.borrow_mut().open = key;
         self.redraw();
     }
@@ -943,13 +963,19 @@ impl TasksPage {
                 None => &no_facts,
             };
             let today = task_board::today();
+            let asks = crate::asks::all(&machines);
             let cards = task_board::cards(&task_board::Sources {
                 entries: &entries,
                 items: &items,
                 areas: &state.areas,
                 machines: &machines,
                 facts,
+                asks: &asks,
             });
+            let standing: Vec<(AskId, Standing)> = asks
+                .iter()
+                .map(|ask| (ask.id(), state.answers.standing(&ask.id())))
+                .collect();
             // A project gone from the machines shows all of them again.
             if let Some(project) = &state.view.project
                 && !projects.iter().any(|(id, _)| id == project)
@@ -980,7 +1006,7 @@ impl TasksPage {
                 Mode::NoHub
             } else if hubs(&machines).is_empty() {
                 Mode::Offline
-            } else if state.ledger.is_empty() && state.items.is_empty() {
+            } else if state.ledger.is_empty() && state.items.is_empty() && asks.is_empty() {
                 Mode::Loading
             } else if cards.is_empty() {
                 Mode::Empty
@@ -1022,6 +1048,7 @@ impl TasksPage {
                         .map(|e| e.entry.clone()),
                     None,
                 ),
+                CardKey::Ask(_) => (None, None),
                 CardKey::Item {
                     hub,
                     tracker,
@@ -1052,6 +1079,7 @@ impl TasksPage {
                 projects,
                 chips,
                 owner,
+                standing,
             };
             if state.drawn.as_ref() == Some(&drawn) {
                 return;
@@ -1161,6 +1189,8 @@ impl TasksPage {
     }
 
     fn draw_board(&self, drawn: &Drawn) {
+        // A reply being typed keeps the focus as the board is drawn anew.
+        let focused = crate::asks::focused_reply(&self.board);
         let status_holder = self
             .content
             .child_by_name("status")
@@ -1325,6 +1355,7 @@ impl TasksPage {
             grid.attach(&more, done, row, 1, 1);
         }
         self.board.append(&grid);
+        crate::asks::refocus(&self.board, focused);
     }
 
     /// A card: its title, the ask, where it belongs, its live work, how it came in, and a
@@ -1339,6 +1370,19 @@ impl TasksPage {
             body.add_css_class("selected");
         }
         body.append(&text(&card.title, &["tasks-card-title"]));
+        if let Some(pending) = &card.pending {
+            let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+            let glyph = gtk::Image::from_icon_name(crate::asks::icon(&pending.ask));
+            glyph.add_css_class("dim-label");
+            glyph.set_valign(gtk::Align::Start);
+            glyph.add_css_class("tasks-glyph");
+            line.append(&glyph);
+            line.append(&text(
+                &crate::asks::line(&pending.ask),
+                &["tasks-meta-strong"],
+            ));
+            body.append(&line);
+        }
         if let Some(ask) = &card.ask {
             let line = gtk::Box::new(gtk::Orientation::Horizontal, 6);
             let glyph = gtk::Image::from_icon_name(ask.icon);
@@ -1426,6 +1470,12 @@ impl TasksPage {
         }
         if card.start {
             footer.append(&self.start_button(card, drawn));
+        }
+        if let Some(pending) = &card.pending {
+            body.append(&crate::asks::answer_widget(
+                pending,
+                &self.state.borrow().answers,
+            ));
         }
         if let Some(ask) = &card.ask {
             let act = small_button(ask.action.label());
@@ -1542,7 +1592,7 @@ impl TasksPage {
                 .iter()
                 .find(|e| &e.hub == hub && &e.entry.entry_id == entry_id)
                 .map(|e| &e.entry),
-            CardKey::Item { .. } => None,
+            CardKey::Item { .. } | CardKey::Ask(_) => None,
         };
         let item = match &card.key {
             CardKey::Item {
@@ -1557,7 +1607,7 @@ impl TasksPage {
                         && &t.task.task.task_id == task_id
                 })
                 .map(|t| &t.task),
-            CardKey::Entry { .. } => None,
+            CardKey::Entry { .. } | CardKey::Ask(_) => None,
         };
         let (areas_lists, machines) = {
             let state = self.state.borrow();
