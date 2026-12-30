@@ -36,20 +36,23 @@ struct TranscriptWindow: Equatable {
 
     func reachesEnd(in blocks: [TranscriptBlock]) -> Bool { range(in: blocks).upperBound == blocks.count }
 
-    /// Follows the session's end.
+    /// Follows the session's end, with as many blocks as at first: those that came since the
+    /// reader left it may be shorter.
     mutating func followEnd() {
         first = nil
         rows = 0
+        steps = max(steps, Self().steps)
     }
 
     /// How many blocks the end of a turn that runs needs: those of the last three views, one in
     /// view and two for a scroll up until more are there. `tops` are the laid-out rows' distances
     /// from the end's bottom to their tops, the last row's first; `view` is the view's height.
-    /// Never more than two pages, as when none runs.
+    /// Three to spare: a tall row can be most of those views, and goes as the next blocks come,
+    /// before the rows left are looked at. Never more than two pages, as when none runs.
     mutating func fit(_ tops: some Collection<CGFloat>, view: CGFloat) {
         guard view > 0, !tops.isEmpty else { return }
         let rows = tops.enumerated().first { $0.element >= 3 * view }.map { $0.offset + 1 } ?? tops.count + Self.step
-        let needed = min(max(1, (rows + Self.step - 1) / Self.step), 2 * Self.page / Self.step)
+        let needed = min(max(1, (rows + 3 + Self.step - 1) / Self.step), 2 * Self.page / Self.step)
         // Not down by one: rows of other heights that come would have it go to and fro.
         if needed > steps || needed < steps - 1 { steps = needed }
     }
