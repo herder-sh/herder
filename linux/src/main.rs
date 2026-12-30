@@ -10,7 +10,7 @@
 //! - `hub`: Hub: the hubs, their machines and their remote access.
 //! - `integrations`: Integrations: the machines' bots, their pages, and the catalog.
 //! - `machines`: a machine's page, and adding a machine.
-//! - `add_device`: Add › A device of yours, its `herder://fleet` QR code and link.
+//! - `add_device`: Hub › Add, Add to herder: a phone, a browser or a computer, each one step.
 //! - `new_session`: the New Session picker.
 //! - `draft`: a new session's empty chat.
 //! - `folders`: the folder browser.

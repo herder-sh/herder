@@ -3100,53 +3100,143 @@ fn hub_sections_screenshots() {
     }
 }
 
-/// Hub's Add, open, and A device of yours with its code:
+/// Hub's one Add and every step of Add to herder:
 /// `cargo test -p herder-gtk add_device_screenshots -- --ignored` writes them to
-/// `docs/screenshots/linux-add-device/`.
+/// `docs/screenshots/linux-add-device/`, dark; `HERDER_SCREENSHOT_SCHEME=light` draws them
+/// light, with `-light` after each name.
 #[gtk::test]
 #[ignore = "writes the PR's screenshots; needs a display"]
 fn add_device_screenshots() {
+    use crate::add_device::Fleet;
     adw::init().expect("libadwaita initializes");
     crate::theme::load();
     if let Some(settings) = gtk::Settings::default() {
         settings.set_gtk_enable_animations(false);
     }
+    let light = std::env::var("HERDER_SCREENSHOT_SCHEME").as_deref() == Ok("light");
+    if light {
+        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceLight);
+    }
     let dir = out_dir("linux-add-device");
+    let file = |name: &str| dir.join(format!("{name}{}.png", if light { "-light" } else { "" }));
     let window = MainWindow::new(None);
     window.present();
     window.set_size(1100, 800);
     window.set_sender(std::rc::Rc::new(|host_id, command| {
         Box::pin(async move { crate::view_tests::hub_answers(&host_id, &command) })
     }));
-    window.set_ops(std::rc::Rc::new(crate::view_tests::RemoteOps(
-        std::rc::Rc::default(),
-    )));
+    let ops: std::rc::Rc<dyn crate::machines::MachineOps> =
+        std::rc::Rc::new(crate::view_tests::RemoteOps(std::rc::Rc::default()));
+    window.set_ops(std::rc::Rc::clone(&ops));
     window.show_machines(&crate::view_tests::hub_fleet());
     window.pick_for_test(crate::lists::Section::Hub);
+    window.hub_section_for_test(crate::hub::Section::Devices);
     settle(Duration::from_millis(1500));
-    let mut menus: Vec<gtk::MenuButton> = Vec::new();
-    crate::window::find_all_for_test(window.root().upcast_ref(), &mut menus);
-    let add = menus
+    capture(&window.root(), &file("hub-add"));
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut buttons);
+    buttons
         .into_iter()
-        .find(|menu| menu.tooltip_text().as_deref() == Some("Add a device of yours or a machine"))
-        .expect("Hub's Add");
-    add.popup();
+        .find(|button| {
+            button.tooltip_text().as_deref() == Some("Add a phone, a browser or a computer")
+        })
+        .expect("Hub's Add")
+        .emit_clicked();
     settle(Duration::from_millis(800));
-    capture(&add.popover().expect("Add's menu"), &dir.join("add.png"));
-    add.popdown();
-    let mut rows: Vec<adw::ActionRow> = Vec::new();
-    crate::window::find_all_for_test(window.root().upcast_ref(), &mut rows);
-    rows.into_iter()
-        .find(|row| row.title() == "A device of yours")
-        .expect("A device of yours")
-        .emit_activate();
-    settle(Duration::from_millis(1000));
-    let mut dialogs: Vec<adw::Dialog> = Vec::new();
-    crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
-    capture(
-        &dialogs.pop().expect("A device of yours"),
-        &dir.join("add-device.png"),
+    let sheet = || {
+        let mut dialogs: Vec<adw::Dialog> = Vec::new();
+        crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+        let dialog = dialogs
+            .into_iter()
+            .rfind(|dialog| dialog.title() == crate::add_device::TITLE)
+            .expect("Add to herder");
+        let nav = dialog
+            .child()
+            .and_downcast::<adw::NavigationView>()
+            .expect("its pages");
+        (dialog, nav)
+    };
+    let pick = |title: &str| {
+        let (dialog, _) = sheet();
+        let mut rows: Vec<adw::ActionRow> = Vec::new();
+        crate::window::find_all_for_test(dialog.upcast_ref(), &mut rows);
+        rows.into_iter()
+            .find(|row| row.title() == title)
+            .expect("a choice")
+            .emit_activate();
+        settle(Duration::from_millis(600));
+    };
+    let shot = |name: &str| {
+        let (dialog, _) = sheet();
+        capture(&dialog, &file(name));
+    };
+    let click = |label: &str| {
+        let (_, nav) = sheet();
+        let page = nav.visible_page().expect("a page");
+        let mut buttons: Vec<gtk::Button> = Vec::new();
+        crate::window::find_all_for_test(page.upcast_ref(), &mut buttons);
+        buttons
+            .into_iter()
+            .find(|button| button.label().as_deref() == Some(label))
+            .expect("the button")
+            .emit_clicked();
+        settle(Duration::from_millis(600));
+    };
+    let back = || {
+        sheet().1.pop_to_tag("choices");
+        settle(Duration::from_millis(400));
+    };
+    shot("choices");
+    pick("Your iPhone or iPad");
+    shot("phone");
+    back();
+    pick("A web browser");
+    shot("browser");
+    click("No herder on that computer?");
+    shot("no-herder");
+    back();
+    pick("A computer to run agents");
+    shot("computer");
+    {
+        let (_, nav) = sheet();
+        let page = nav.visible_page().expect("a page");
+        let mut expanders: Vec<gtk::Expander> = Vec::new();
+        crate::window::find_all_for_test(page.upcast_ref(), &mut expanders);
+        expanders[0].set_expanded(true);
+        settle(Duration::from_millis(400));
+    }
+    shot("computer-other-ways");
+    sheet().0.force_close();
+    settle(Duration::from_millis(400));
+    // A hub at home only, and one a browser reaches anywhere, with its sign-in link.
+    let fleet = |remote: bool| Fleet {
+        hub: Some("herder-hub-0".to_owned()),
+        runs_herder: vec!["trash-can-01".to_owned(), "work-mbp".to_owned()],
+        remote,
+        browser: remote,
+        can_share: true,
+    };
+    crate::add_device::add_device(
+        &window.root(),
+        &ops,
+        fleet(false),
+        None,
+        Some(crate::add_device::Choice::Computer),
     );
+    settle(Duration::from_millis(800));
+    shot("computer-home-only");
+    sheet().0.force_close();
+    settle(Duration::from_millis(400));
+    crate::add_device::add_device(
+        &window.root(),
+        &ops,
+        fleet(true),
+        None,
+        Some(crate::add_device::Choice::Browser),
+    );
+    settle(Duration::from_millis(800));
+    click("No herder on that computer?");
+    shot("no-herder-link");
 }
 
 /// Add a machine with a fleet link that carries the hub's sign-in pass, before signing in and
