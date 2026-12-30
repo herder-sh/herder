@@ -220,7 +220,7 @@ impl AgentLine {
         self.answers.set_sensitive(true);
     }
 
-    /// The answers to a hub's ask: Allow and Deny, or two short choices, as the line has room
+    /// The answers to a hub's ask: Deny and Allow, or two short choices, as the line has room
     /// for; else Open, which opens its session.
     fn ask_answers(
         &self,
@@ -231,14 +231,15 @@ impl AgentLine {
         use crate::asks::{Reply, Way};
         let fits = |choice: &String| choice.chars().count() <= 20;
         let buttons: Vec<(String, Option<Reply>)> = match crate::asks::way(&ask.ask) {
+            // Deny, then Allow: the affirmative button last.
             Way::Decide => vec![
-                (
-                    "Allow".to_owned(),
-                    Some(Reply::Decide(herder_protocol::ApprovalDecision::Allow)),
-                ),
                 (
                     "Deny".to_owned(),
                     Some(Reply::Decide(herder_protocol::ApprovalDecision::Deny)),
+                ),
+                (
+                    "Allow".to_owned(),
+                    Some(Reply::Decide(herder_protocol::ApprovalDecision::Allow)),
                 ),
             ],
             Way::Choices(choices) if choices.len() <= 2 && choices.iter().all(fits) => (0u32..)
