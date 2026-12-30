@@ -246,8 +246,16 @@ primary button on the Mac and iPad, and the toolbar's + on iPhone. In order, the
     and two lines. The first says how far it is reached and at which address, whatever
     exposes that address (a port forward, a reverse proxy, a tunnel, a VPN): "Reachable from
     anywhere, at hub.example.com", "Reachable over your VPN, at hub.tail1234.ts.net" or
-    "Reachable on its network only" (`AddressScope`, by what its addresses name). The second
-    says what it keeps, "Keeps copies of 7 sessions, your secrets and provider
+    "Reachable on its network only" (`AddressScope`, by what its addresses name). A route of
+    this device's that covers the hub replaces that, unless the hub is connected through its
+    public address: "Reachable from anywhere through your router’s VPN and Tailscale", naming
+    those that work in the Remote access page's words and order, or, with none seen working
+    and no public address, "Set to be reachable from anywhere through your router’s VPN". A
+    route covers the hub by the page's own facts, over the addresses the user left in use:
+    herder's VPN and the Cloudflare relay when the hub has their address, an imported config
+    when the hub has an address through it (its allowed IPs include the hub's), Tailscale once
+    the hub answered on it, a VPN app when the hub's subnet answered through it. The second line
+    says what the hub keeps, "Keeps copies of 7 sessions, your secrets and provider
     logins". It opens the hub's page. A hub your machines sync to that this device has not
     signed in to is the same card, saying who syncs to it, with **Sign in**.
   - The **machines that sync to it** hang under the card from a thin rail (`HubRail`), one
