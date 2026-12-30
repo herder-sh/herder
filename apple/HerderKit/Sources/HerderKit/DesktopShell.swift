@@ -832,7 +832,8 @@ private struct SidebarRow: View {
 }
 
 /// A project's tasks, or the chats, a search finds, as the Board's rows: first its sessions'
-/// pending asks under Needs you, each answered in its row (`AskRow`); then sectioned as the sort
+/// pending asks under Needs you, each answered in its row (`AskRow`), which stands for its
+/// session's task below; then sectioned as the sort
 /// menu orders them, a section a day by default, a dot on those waiting for you; the archived
 /// ones last, folded away until asked for. A row's line names its branch, after its machine
 /// while the list's sessions run on more than one. Archiving the open task opens the next.
@@ -857,13 +858,13 @@ struct ProjectSessions: View {
     @Environment(\.undoManager) private var undoManager
 
     var body: some View {
-        let open = TaskTree.trees(live).filter { $0.matches(query) }
+        let asks = Self.asks(fleet.pendingAsks, projectId: projectId, query: query)
+        let open = Self.open(live, query: query, asked: Set(asks.map(fleet.key(of:))))
         let archived = TaskTree.trees(self.archived).filter { $0.matches(query) }
         let sections = BoardSection.sections(open, by: sort, now: .now)
         let rows = sections.flatMap(\.trees) + (showsArchived ? archived : [])
         let machines = Self.spansMachines(live + self.archived)
         let undrafted = drafting.map { DraftRows.isEmpty(in: fleet, drafts: drafts, query: query, shows: $0.shows) } ?? true
-        let asks = Self.asks(fleet.pendingAsks, projectId: projectId, query: query)
         List {
             if let drafting {
                 DraftRows(fleet: fleet, draft: drafting.draft, drafts: drafts, query: query, listed: true,
@@ -939,6 +940,12 @@ struct ProjectSessions: View {
             ask.ask.projectId == projectId
                 && (query.isEmpty || ask.title.localizedCaseInsensitiveContains(query) || ask.line.localizedCaseInsensitiveContains(query))
         }.reversed()
+    }
+
+    /// The open tasks a search finds, but those whose session has its ask's row above them,
+    /// which opens it: `asked` holds those sessions.
+    nonisolated static func open(_ live: [SessionSummary], query: String, asked: Set<SessionKey>) -> [TaskTree] {
+        TaskTree.trees(live).filter { $0.matches(query) && !asked.contains($0.lead.key) }
     }
 
     /// Opens the session that asks beside the list, or pushes it.
