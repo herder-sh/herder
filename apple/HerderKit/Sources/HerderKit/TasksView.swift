@@ -168,8 +168,9 @@ struct TasksView: View {
     }
 
     /// The header's live sentence, for the Mac's pane: of the project the board shows.
-    @MainActor static func status(_ fleet: Fleet, model: FleetTasks = .shared) -> String {
-        let lookup = TaskLookup(fleet: fleet, model: model)
+    @MainActor static func status(_ fleet: Fleet, model: FleetTasks = .shared,
+                                  showsUnlinked: Bool = TaskBoardView.showsUnlinked) -> String {
+        let lookup = TaskLookup(fleet: fleet, model: model, showsUnlinked: showsUnlinked)
         let project = BoardLaneChoices.shared.project
         return TaskBoard.status(TaskBoard(lookup.cards, projectId: project, areaId: nil, query: "").counts())
     }
@@ -203,6 +204,13 @@ struct TasksView: View {
         .background(.ground)
         .refreshable { await fleet.refreshTasks(model) }
         .pollsTasks(fleet, model)
+        // A card the View menu hides takes its open page with it, so turning the toggle back
+        // on doesn't reopen it.
+        .onChange(of: showsUnlinked) {
+            if let id = selected, TaskLookup(fleet: fleet, model: model, showsUnlinked: showsUnlinked).card(id) == nil {
+                selected = nil
+            }
+        }
         .onChange(of: project, initial: true) { _, shown in
             area = nil
             laneChoices.project = shown

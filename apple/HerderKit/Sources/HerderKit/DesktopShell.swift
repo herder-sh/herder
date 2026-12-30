@@ -22,6 +22,8 @@ struct DesktopShell: View {
     var agent: AgentAccess?
     var drafts: PromptDrafts = .shared
     @AppStorage("sidebarCollapsed") private var sidebarCollapsed = true
+    /// Read here too, so the Tasks header's counts follow the board's View menu.
+    @AppStorage(TaskBoardView.unlinkedKey) private var showsUnlinkedTasks = false
     @AppStorage(ProjectOrder.sortKey) private var projectSort = ProjectSort.manual
     @AppStorage(ProjectOrder.manualKey) private var projectOrder = ""
     /// The sidebar's search, which every list of sessions filters by.
@@ -258,7 +260,7 @@ struct DesktopShell: View {
                 }
             }
         case .tasks:
-            Pane(fleet: fleet, title: "Tasks", status: TasksView.status(fleet), switcher: switcher,
+            Pane(fleet: fleet, title: "Tasks", status: TasksView.status(fleet, showsUnlinked: showsUnlinkedTasks), switcher: switcher,
                  note: TasksView.offlineNote(fleet)) {
                 TasksView(fleet: fleet, noteInHeader: true)
             } actions: {

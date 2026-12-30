@@ -153,6 +153,7 @@ struct TasksTests {
         let unlinked = [
             TaskFixtures.task(.basecamp, "7101", "Order the team lunch", .assignedToMe, project: nil, .new),
             TaskFixtures.task(.basecamp, "7102", "Renew the domain", .assignedToMe, project: nil, .failed),
+            TaskFixtures.task(.basecamp, "7103", "Update the price list", .assignedToMe, project: nil, .running),
         ]
         let jira = TaskFixtures.task(.jira, "OPS-4", "Rotate the VPN keys", .assignedToMe, project: nil, .new)
         let items = TaskFixtures.items() + unlinked + [jira]
@@ -161,16 +162,16 @@ struct TasksTests {
                                                           "Write the onboarding email copy"])
         #expect(hidden.counts()[.toDo] == 3)
         #expect(hidden.counts()[.needsYou] == 3)
+        #expect(hidden.counts()[.working] == 4)
         let shown = TaskBoard(TaskFixtures.cards(items: items, showsUnlinked: true), projectId: nil, areaId: nil, query: "")
         #expect(titles(shown.column(.toDo)).sorted() == ["Export bookings as CSV", "Order the team lunch",
                                                          "Renew the domain", "Rotate the VPN keys",
                                                          "Write the onboarding email copy"])
         #expect(shown.counts()[.toDo] == 5)
         #expect(shown.counts()[.needsYou] == 3)
-        #expect(TaskBoard.status(hidden.counts()) == TaskBoard.status(shown.counts()))
-        // Off unless this device turned it on.
-        UserDefaults.standard.removeObject(forKey: TaskBoardView.unlinkedKey)
-        #expect(!TaskBoardView.showsUnlinked)
+        #expect(shown.counts()[.working] == 5)
+        #expect(TaskBoard.status(hidden.counts()) == "3 need you · 4 working · 1 checking")
+        #expect(TaskBoard.status(shown.counts()) == "3 need you · 5 working · 1 checking")
     }
 
     @Test func anItemATaskCompletesShowsOnlyAsThatTask() {
