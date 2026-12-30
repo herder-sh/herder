@@ -236,6 +236,10 @@ impl History {
         true
     }
 
+    pub fn push(&mut self, sample: Sample) {
+        self.samples.push(sample);
+    }
+
     /// The samples kept, oldest first.
     pub fn samples(&self) -> &[Sample] {
         &self.samples

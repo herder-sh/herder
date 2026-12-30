@@ -408,12 +408,12 @@ select {
 }
 
 .machine-figures .metric {
-  width: 44px;
+  width: 48px;
   color: var(--muted-foreground);
 }
 
 .machine-figures .metric .sparkline {
-  width: 44px;
+  width: 48px;
   height: 20px;
 }
 

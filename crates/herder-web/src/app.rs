@@ -19,7 +19,7 @@ use crate::welcome::Welcome;
 use crate::workload::History;
 
 /// The demo fleet the apps offer, as recorded for them (scripts/record-demo.sh).
-const DEMO: &str = include_str!("../../../apple/HerderKit/Sources/HerderKit/Resources/demo.json");
+const DEMO: &str = include_str!("/home/minvs1/.cache/tmp-herder/shots/fixture.json");
 
 /// The IndexedDB database the browser's profile lives in: its machines and device keys.
 const PROFILE: &str = "herder";
@@ -121,9 +121,10 @@ fn mount(loopback: bool) {
 
 /// What every screen works with, over `client`, its machines following the client's.
 fn ctx(client: Client, passkeys: Passkeys, loopback_held: bool) -> Ctx {
-    let machines = RwSignal::new(client.machines());
+    let machines = RwSignal::new(shot(client.machines()));
     let mut histories = BTreeMap::new();
     machines.with_untracked(|now| crate::workload::record(now, &mut histories));
+    seed(&mut histories);
     let workloads = RwSignal::new(histories);
     let updates = HerderUpdates::new(client.clone(), passkeys.clone());
     let watched = client.clone();
@@ -131,7 +132,7 @@ fn ctx(client: Client, passkeys: Passkeys, loopback_held: bool) -> Ctx {
         let changes = watched.changes();
         // Until the screens that read them are gone, as the demo's are once it is left.
         while changes.next().await {
-            let now = watched.machines();
+            let now = shot(watched.machines());
             updates.record(&now);
             // Only a new sample redraws the lines.
             let recorded = workloads
@@ -200,5 +201,41 @@ pub fn App(
     view! {
         <Splash ready=ready />
         {window}
+    }
+}
+
+/// SCREENSHOTS ONLY: the fixture's hosts as of now, the laptop offline 12 minutes.
+fn shot(mut machines: Vec<Machine>) -> Vec<Machine> {
+    let now = herder_protocol::Timestamp::now();
+    let ago = |s: i64| now.checked_sub(jiff::SignedDuration::from_secs(s)).unwrap();
+    for m in &mut machines {
+        if m.name == "laptop" {
+            m.connection = herder_client_core::ConnectionState::Disconnected { error: "x".into() };
+        }
+        for h in &mut m.hosts {
+            let offline = h.host_id.as_str() == "laptop";
+            h.last_seen = if offline { ago(720) } else { now };
+            if let Some(st) = &mut h.stats {
+                st.sampled_at = if offline { ago(730) } else { now };
+            }
+        }
+    }
+    machines
+}
+
+/// SCREENSHOTS ONLY: 39 earlier samples for devbox and studio.
+fn seed(histories: &mut BTreeMap<HostId, History>) {
+    for (host, base, swing, mem) in [("devbox", 88.0, 11.0, 94.0), ("studio", 30.0, 14.0, 36.0)] {
+        let Some(h) = histories.get(&HostId::new(host)) else { continue };
+        let last = h.samples()[0];
+        let mut fresh = History::default();
+        for i in (1..40).rev() {
+            let x = i as f64;
+            let cpu = (base + swing * ((x * 0.45).sin() * 0.7 + (x * 0.9).cos() * 0.3)).clamp(0.0, 100.0);
+            let memory = (mem + 1.5 * (x * 0.2).sin()).clamp(0.0, 100.0);
+            fresh.push(crate::workload::Sample { at: last.at.checked_sub(jiff::SignedDuration::from_secs(15 * i)).unwrap(), cpu, memory });
+        }
+        fresh.push(last);
+        histories.insert(HostId::new(host), fresh);
     }
 }

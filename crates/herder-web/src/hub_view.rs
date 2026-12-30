@@ -402,8 +402,9 @@ fn Metric(
     }
 }
 
-/// A row's sparkline, in CSS pixels: as wide as its column, "Mem 99%".
-const SPARK_WIDTH: f64 = 44.0;
+/// A row's sparkline, in CSS pixels: as wide as its column, which fits "Mem 99%" and lets
+/// "CPU 100%" take a little of the gap.
+const SPARK_WIDTH: f64 = 48.0;
 const SPARK_HEIGHT: f64 = 20.0;
 
 /// A machine of yours the hub lists that this browser is not signed in to, with Sign in, which
