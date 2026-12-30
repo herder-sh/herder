@@ -34,19 +34,31 @@ unnoticed until work stalled.
 
 ### Screens
 
-The same layout on Mac, iPhone, Linux and the web. Plain numbers and at most a small native
-gauge, no tinted cards, glows or card-in-card (HerderKit/DESIGN.md).
+The same layout on Mac, iPhone, Linux and the web, drawn as a well-made native app draws it
+(Activity Monitor, Stats): plain words and numbers, at most two bare lines, no gauges, rings,
+bar meters, tinted cards, pills, glows or card-in-card (HerderKit/DESIGN.md).
 
-- **Machines row:** the existing name, status and route line, then one secondary line such as
-  `CPU 34% · 12.1 / 32 GB · 3 agents`. An overloaded machine adds a warning sign and the
-  reason (`High load`, `Low memory`, `Disk almost full`) in the warning colour.
-- **Machine page, Workload section:** CPU % with a small gauge; load average (1, 5 and 15
-  minutes) with the core count; memory used / total with a gauge; swap used; disk free on the
-  worktree volume; uptime. The warnings show as one line at the top of the section.
+- **History:** the hub sends only the latest sample, so each app keeps the last **10 minutes**
+  per machine itself (40 samples), adding each sample newer than its last. The lines start
+  when the app does; with fewer than two samples a figure shows without its line.
+- **Machines row:** the status dot, the name and one secondary line, the route ("Local
+  network · This Mac"). An overloaded machine's line starts with the reason in the warning
+  colour, as plain words (`High load`, `Low memory`, `Disk almost full`; the first when there
+  are several, which the page lists all of), then " · " and the route, on one line. At the
+  trailing edge, before the chevron: CPU and memory as two small lines (0–100%, 1.25 pt, the
+  secondary label colour; an overloaded figure's line and number in the warning colour: CPU
+  with `load`, memory with `swap`), each with "CPU 34%" / "Mem 38%" under it, then the agents
+  working as a number with "agents" under it. A machine that sends no stats shows only its
+  agents; none working, no count.
+- **Machine page, Workload section:** the warnings as one line of the warning colour at the
+  top; under "Last 10 minutes", CPU and memory as full-width lines with the value now; then
+  plain rows: load average (1 · 5 · 15 minutes) with the core count, swap, disk free on the
+  worktree volume and uptime, a warned-of figure in the warning colour.
 - **Machine page, Agents working:** each running session with its title, project, provider and
   how long its turn has run; tapping one opens the session.
-- **Offline machine:** "Last seen 2 hours ago", and its last known figures, labelled as such,
-  when the hub still has them.
+- **Offline machine:** its row says "Offline · 12m ago" and nothing more: no lines, figures or
+  agents. Its page says "Last seen 12 minutes ago", and its last known figures as plain rows,
+  labelled as such, when the hub still has them; no lines.
 
 ## Work items
 
@@ -57,3 +69,4 @@ gauge, no tinted cards, glows or card-in-card (HerderKit/DESIGN.md).
 | P44.3 · Mac and iPhone | Row and Machine page in HerderKit |
 | P44.4 · Linux | Row and Machine page in herder-gtk |
 | P44.5 · Web | Row and Machine page in herder-web |
+| P44.6 · Mac and iPhone | Rows with sparklines and the page's lines, kept history (#1629) |

@@ -126,7 +126,8 @@ struct MachinePage: View {
                 if runsSessions { attention(machine) }
                 if runsSessions {
                     if let workload = MachineWorkload.of(hostId, among: fleet.machines), workload.stats != nil || !workload.online {
-                        WorkloadSection(workload: workload).detailSection("Workload")
+                        WorkloadSection(workload: workload, history: fleet.workloadHistory[hostId] ?? WorkloadHistory())
+                            .detailSection("Workload")
                     }
                     AgentsWorkingSection(sessions: fleet.lists.working[hostId] ?? []).detailSection("Agents working")
                     accounts(machine).detailSection("Accounts")

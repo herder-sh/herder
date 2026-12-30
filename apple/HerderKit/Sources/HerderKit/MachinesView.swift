@@ -445,7 +445,9 @@ struct MachinesView: View {
                             signIn: { sheet = .addMachine(hub: hub.unpaired) })
                     ForEach(hubsOnly ? [] : hub.machines) { row in
                         RowDivider()
-                        MachineLine(row: row) { pages.open(.machine(row.hostId)) }
+                        MachineLine(row: row, history: fleet.workloadHistory[row.hostId] ?? WorkloadHistory()) {
+                            pages.open(.machine(row.hostId))
+                        }
                     }
                     ForEach(hubsOnly ? [] : unsigned.filter { $0.hub != nil && $0.hub == hub.hostId }) { machine in
                         RowDivider()
@@ -469,7 +471,9 @@ struct MachinesView: View {
                 SettingsGroup {
                     ForEach(Array(structure.others.enumerated()), id: \.element.id) { index, row in
                         if index > 0 { RowDivider() }
-                        MachineLine(row: row) { pages.open(.machine(row.hostId)) }
+                        MachineLine(row: row, history: fleet.workloadHistory[row.hostId] ?? WorkloadHistory()) {
+                            pages.open(.machine(row.hostId))
+                        }
                     }
                 }
                 if !structure.hubs.isEmpty {
@@ -594,44 +598,108 @@ private struct HubLine: View {
     static let leadingWidth: CGFloat = 20
 }
 
-/// A machine's row: its name, how this device reaches it with "This Mac" and "Member" where
-/// they apply, then its workload: why it is overloaded, its CPU and memory while its hub hears
-/// from it, and the agents working there. It opens the machine's page.
+/// A machine's row: its name, then how this device reaches it with "This Mac" and "Member"
+/// where they apply, after why it is overloaded in the warning colour (the first reason). At the trailing edge,
+/// while its hub hears from it, its CPU and memory over the last ten minutes as two small lines
+/// with the share now under each, then the agents working there. An offline machine says when
+/// it was last seen, and nothing more. It opens the machine's page.
 private struct MachineLine: View {
     let row: MachineRow
+    let history: WorkloadHistory
     let open: () -> Void
 
     var body: some View {
         DataRow(title: row.name, subtitle: subtitle, open: open) {
             ReachMark(reach: row.reach).frame(width: HubLine.leadingWidth)
         } accessories: {
-            EmptyView()
+            if row.reach != .offline {
+                MachineFigures(stats: row.workload?.current, history: history, agents: row.agents)
+            }
         }
-        .detailLine(MachineLine.workload(row))
+        .subtitleWarning(row.workload?.current.flatMap { MachineWorkload.reason($0.warnings) })
+        .figures()
         .accessibilityIdentifier("machines.\(row.hostId)")
     }
 
-    /// "⚠ High load · CPU 98% · 61.2 / 64 GB · 3 agents": the warnings in the warning colour,
-    /// then the figures; `nil` with nothing to say.
-    static func workload(_ row: MachineRow) -> Text? {
-        let stats = row.workload?.current
-        let warnings = stats.flatMap { MachineWorkload.warnings($0.warnings) }
-        let line = MachineWorkload.line(stats, agents: row.agents)
-        guard warnings != nil || line != nil else { return nil }
-        var text = Text("")
-        if let warnings {
-            text = Text("\(Image(systemName: "exclamationmark.triangle.fill")) \(warnings)").foregroundStyle(Theme.attention)
-            if line != nil { text = Text("\(text) · ") }
-        }
-        if let line { text = Text("\(text)\(line)") }
-        return text
-    }
-
-    /// "Local network · This Mac", "On another network · Member".
+    /// "Local network · This Mac", "On another network · Member", "Offline · 12m ago".
     private var subtitle: String {
-        let parts: [String?] = [row.reach.label, row.local ? "This Mac" : nil, row.member ? "Member" : nil]
+        let seen = row.reach == .offline ? row.workload?.lastSeen.map { MachineWorkload.ago($0, now: .now) } : nil
+        let parts: [String?] = [row.reach.label, seen, row.local ? "This Mac" : nil, row.member ? "Member" : nil]
         return parts.compactMap(\.self).joined(separator: " · ")
     }
+}
+
+/// A machine's figures on its row: CPU and memory as small lines over the last ten minutes,
+/// each with its share now under it, then the agents working there as a number. Each column
+/// has a fixed width, so the rows' figures line up; a machine that sends no stats shows only
+/// its agents, and none working leaves their column empty.
+struct MachineFigures: View {
+    let stats: HostStats?
+    let history: WorkloadHistory
+    let agents: Int
+    @Environment(\.touchLayout) private var touch
+
+    var body: some View {
+        HStack(alignment: .lastTextBaseline, spacing: touch ? Space.p8 : Space.p12) {
+            if let stats {
+                metric("CPU", stats.cpuPercent, history.cpu, warns: stats.warnings.contains(.load))
+                if stats.memoryTotalBytes > 0 {
+                    metric("Mem", MachineWorkload.memoryPercent(stats), history.memory,
+                           warns: stats.warnings.contains(.swap))
+                }
+            }
+            if stats == nil && agents > 0 {
+                // Where a figure's line would be, so the count sits as low as in rows with them.
+                Text("Mem 99%").font(Theme.figure.monospacedDigit()).hidden()
+                    .padding(.top, Self.graphHeight + Space.p4)
+                    .fixedSize()
+                    .frame(width: 0, alignment: .leading)
+                    .accessibilityHidden(true)
+            }
+            if stats != nil || agents > 0 {
+                VStack(alignment: .trailing, spacing: 0) {
+                    if agents > 0 {
+                        Text("\(agents)").font(Theme.body.monospacedDigit()).foregroundStyle(Theme.text)
+                        Text(agents == 1 ? "agent" : "agents").font(Theme.figure).foregroundStyle(Theme.secondary)
+                    }
+                }
+                .frame(width: Self.agentsWidth, alignment: .trailing)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(agents > 0 ? MachineWorkload.agents(agents) : "")
+            }
+        }
+    }
+
+    /// A share's line over the last ten minutes, with "CPU 34%" under it, in the warning colour
+    /// while the host warns of it. Only the figure until two samples have come in. Every
+    /// column is as wide as a two-digit figure, "Mem 99%", at the type size in use, and its
+    /// line spans it, so the rows' columns line up; a full 100% takes a digit of the gap.
+    private func metric(_ name: String, _ value: Double, _ points: [(at: Date, value: Double)],
+                        warns: Bool) -> some View {
+        let tint = warns ? Theme.attention : Theme.secondary
+        let figure = Theme.figure.monospacedDigit()
+        // A two-digit figure sizes the column and gives the row its baseline.
+        return Text("Mem 99%").font(figure).hidden()
+            .padding(.top, Self.graphHeight + Space.p4)
+            .overlay(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: Space.p4) {
+                    if points.count >= 2 {
+                        Sparkline(points: points, tint: tint).frame(height: Self.graphHeight)
+                    } else {
+                        Color.clear.frame(height: Self.graphHeight)
+                    }
+                    Text("\(name) \(MachineWorkload.percent(value))").font(figure).foregroundStyle(tint)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(name == "Mem" ? "Memory" : name) \(MachineWorkload.percent(value))")
+    }
+
+    static let graphHeight: CGFloat = 20
+    /// Wide enough for "agents" under a count.
+    static let agentsWidth: CGFloat = 36
 }
 
 /// A machine of yours this device is not signed in to: its name, that it is not, or why the
