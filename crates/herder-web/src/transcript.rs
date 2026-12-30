@@ -7,10 +7,10 @@ use std::collections::BTreeMap;
 use herder_client_core::AgentView;
 use herder_protocol::{
     Account, CiStatus, ErrorClass, Item, ItemBody, ItemId, Mergeable, PrState, PromptId,
-    PullRequest, QueuedPrompt, ReviewStatus, SessionHead, SessionId, SessionStatus,
+    PullRequest, QueuedPrompt, ReviewStatus, SessionHead, SessionId, SessionStatus, Timestamp,
 };
 
-use crate::session::{Entry, first_line};
+use crate::session::{Artifact, Entry, first_line};
 
 /// A message of the person's, as a tick of the checkpoint rail.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -953,6 +953,165 @@ pub fn extension(name: &str) -> String {
         .unwrap_or_default()
 }
 
+// What the transcript shows of an artifact, and how the viewer zooms a picture.
+
+/// The artifact's public link while it works.
+pub fn link(artifact: &Artifact) -> Option<String> {
+    let live = artifact
+        .expires_at
+        .is_none_or(|expires| expires > Timestamp::now());
+    artifact.url.clone().filter(|_| live)
+}
+
+/// How the artifact can be shared, in words.
+pub fn sharing(artifact: &Artifact) -> &'static str {
+    match (&artifact.url, link(artifact)) {
+        (None, _) => "No public link",
+        (Some(_), None) => "Link expired",
+        (Some(_), Some(_)) => "Public link",
+    }
+}
+
+/// What the artifact is: "MD · 3.4 KB".
+pub fn meta(artifact: &Artifact) -> String {
+    let ext = extension(&artifact.name).to_uppercase();
+    let size = size(artifact.attachment.size);
+    if ext.is_empty() {
+        size
+    } else {
+        format!("{ext} · {size}")
+    }
+}
+
+pub fn title(artifact: &Artifact) -> String {
+    if artifact.title.trim().is_empty() {
+        "Artifact".to_owned()
+    } else {
+        artifact.title.clone()
+    }
+}
+
+/// What the line under an artifact says after its title: "PNG · 774 KB · Public link".
+pub fn details(artifact: &Artifact) -> String {
+    format!("{} · {}", meta(artifact), sharing(artifact))
+}
+
+/// The line under an artifact in the transcript: "Sign-up screens · PNG · 774 KB · Public link".
+pub fn caption(artifact: &Artifact) -> String {
+    format!("{} · {}", title(artifact), details(artifact))
+}
+
+/// How tall an inline preview grows at most.
+pub const INLINE_MAX_HEIGHT: f64 = 480.0;
+/// How narrow a very tall picture gets at least, cropped from its top instead.
+pub const INLINE_MIN_WIDTH: f64 = 192.0;
+
+/// The size a `width` × `height` picture shows at inline, before a narrower column scales it
+/// down: its own size, never taller than [`INLINE_MAX_HEIGHT`]. A picture taller than 2.5:1
+/// keeps at least [`INLINE_MIN_WIDTH`] (never more than its own) and is cropped from the top.
+pub fn inline_size(width: u32, height: u32) -> (f64, f64) {
+    let (w, h) = (f64::from(width.max(1)), f64::from(height.max(1)));
+    if h / w > 2.5 {
+        let shown = (w * INLINE_MAX_HEIGHT / h).max(INLINE_MIN_WIDTH).min(w);
+        return (
+            shown.round(),
+            (shown * h / w).min(INLINE_MAX_HEIGHT).round(),
+        );
+    }
+    let scale = (INLINE_MAX_HEIGHT / h).min(1.0);
+    ((w * scale).round(), (h * scale).round())
+}
+
+/// Whether `a` and `b` are versions of one artifact. A publish without history is its own.
+pub fn same(a: &Artifact, b: &Artifact) -> bool {
+    match (&a.version, &b.version) {
+        (Some(a), Some(b)) => a.artifact_id == b.artifact_id,
+        _ => a.attachment.attachment_id == b.attachment.attachment_id,
+    }
+}
+
+/// The versions of `artifact` the session published, oldest first: itself alone when it has
+/// no history.
+pub fn versions(all: &[Artifact], artifact: &Artifact) -> Vec<Artifact> {
+    let mut found: Vec<Artifact> = all.iter().filter(|a| same(a, artifact)).cloned().collect();
+    if found.is_empty() {
+        found.push(artifact.clone());
+    }
+    found
+}
+
+/// Which version `artifact` is, from 1, and how many there are.
+pub fn version_of(all: &[Artifact], artifact: &Artifact) -> (usize, usize) {
+    let found = versions(all, artifact);
+    let at = found
+        .iter()
+        .position(|a| a.attachment.attachment_id == artifact.attachment.attachment_id)
+        .unwrap_or(found.len() - 1);
+    (at + 1, found.len())
+}
+
+/// The session's artifacts, each once at its newest version, in the order first published.
+pub fn latest(all: &[Artifact]) -> Vec<Artifact> {
+    // Each at its newest version, where the transcript shows it: in the order of those.
+    let mut shown: Vec<&Artifact> = Vec::new();
+    for artifact in all {
+        shown.retain(|known| !same(known, artifact));
+        shown.push(artifact);
+    }
+    shown.into_iter().cloned().collect()
+}
+
+/// The density a PNG's `pHYs` chunk gives, in dots per inch; `None` without one, or for
+/// another kind of file.
+pub fn png_dpi(bytes: &[u8]) -> Option<u32> {
+    let mut at = 8;
+    if bytes.get(..8)? != b"\x89PNG\r\n\x1a\n" {
+        return None;
+    }
+    while let Some(head) = bytes.get(at..at + 8) {
+        let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        let data = bytes.get(at + 8..at + 8 + len)?;
+        match &head[4..8] {
+            b"pHYs" if len == 9 && data[8] == 1 => {
+                let per_metre = u32::from_be_bytes([data[0], data[1], data[2], data[3]]);
+                return Some((f64::from(per_metre) * 0.0254).round() as u32);
+            }
+            b"IDAT" | b"IEND" => return None,
+            _ => at += 12 + len,
+        }
+    }
+    None
+}
+
+/// `pixels` of a picture at `dpi` in the page's own pixels: a 144 dpi screenshot shows at half
+/// its pixels, as it did on the screen it was taken on.
+pub fn at_dpi(pixels: u32, dpi: Option<u32>) -> u32 {
+    match dpi {
+        Some(dpi) if dpi > 96 => (f64::from(pixels) * 72.0 / f64::from(dpi)).round() as u32,
+        _ => pixels,
+    }
+}
+
+/// The scale a zoomed picture can reach, 1 being actual size.
+pub const MAX_SCALE: f64 = 8.0;
+
+/// The scale a zoom by `factor` from `scale` lands on: back to fitting at or below `fit`,
+/// never above [`MAX_SCALE`].
+pub fn zoomed(scale: f64, fit: f64, factor: f64) -> Option<f64> {
+    let next = (scale * factor).min(MAX_SCALE.max(fit));
+    (next > fit * 1.001).then_some(next)
+}
+
+/// Where the picture's center goes, from the stage's center, so that the point under
+/// `cursor` (from the stage's center too) stays under it as the scale goes `from` → `to`.
+pub fn pan_at(pan: (f64, f64), cursor: (f64, f64), from: f64, to: f64) -> (f64, f64) {
+    let ratio = to / from;
+    (
+        cursor.0 - (cursor.0 - pan.0) * ratio,
+        cursor.1 - (cursor.1 - pan.1) * ratio,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use herder_protocol::{EventBody, ItemId, TurnId, UserId};
@@ -1329,5 +1488,111 @@ mod tests {
         assert!(rendered("plan.md"));
         assert_eq!(artifact_kind("shot.png"), ArtifactKind::Image);
         assert_eq!(artifact_kind("notes"), ArtifactKind::File);
+    }
+}
+
+#[cfg(test)]
+mod artifact_tests {
+    use super::*;
+
+    use herder_protocol::{
+        ArtifactId, ArtifactVersion, ArtifactVersionId, Attachment, AttachmentId,
+    };
+
+    fn artifact(id: &str, versions: Option<(&str, &str)>) -> Artifact {
+        Artifact {
+            title: "Sign-up screens".to_owned(),
+            name: "screens.png".to_owned(),
+            attachment: Attachment {
+                attachment_id: AttachmentId::new(id),
+                media_type: "image/png".to_owned(),
+                size: 774_000,
+                name: Some("screens.png".to_owned()),
+            },
+            url: None,
+            expires_at: None,
+            version: versions.map(|(artifact, version)| ArtifactVersion {
+                artifact_id: ArtifactId::new(artifact),
+                version_id: ArtifactVersionId::new(version),
+                base_version_id: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn the_caption_is_one_line_of_title_type_and_size() {
+        assert_eq!(
+            caption(&artifact("a1", None)),
+            "Sign-up screens · PNG · 774 KB · No public link"
+        );
+    }
+
+    #[test]
+    fn a_png_says_its_density_and_a_dense_one_shows_at_its_points() {
+        let chunk = |kind: &[u8], data: &[u8]| {
+            let mut out = (data.len() as u32).to_be_bytes().to_vec();
+            out.extend_from_slice(kind);
+            out.extend_from_slice(data);
+            out.extend_from_slice(&[0; 4]);
+            out
+        };
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend(chunk(b"IHDR", &[0; 13]));
+        let mut phys = 5669u32.to_be_bytes().to_vec();
+        phys.extend_from_slice(&5669u32.to_be_bytes());
+        phys.push(1);
+        png.extend(chunk(b"pHYs", &phys));
+        png.extend(chunk(b"IDAT", &[0; 4]));
+        assert_eq!(png_dpi(&png), Some(144));
+        assert_eq!(at_dpi(2880, png_dpi(&png)), 1440);
+        // Without the chunk, or at screen density, pixels are the page's.
+        assert_eq!(png_dpi(&png[..33]), None);
+        assert_eq!(png_dpi(b"GIF89a"), None);
+        assert_eq!(at_dpi(800, Some(72)), 800);
+        assert_eq!(at_dpi(800, None), 800);
+    }
+
+    #[test]
+    fn an_inline_picture_keeps_its_size_within_480_tall_and_crops_a_very_tall_one() {
+        // Small: its own size.
+        assert_eq!(inline_size(240, 150), (240.0, 150.0));
+        // Wide: its own size; the column scales it down.
+        assert_eq!(inline_size(2252, 896), (1206.0, 480.0));
+        // A phone screenshot, about 2.17:1, shows whole.
+        assert_eq!(inline_size(1170, 2532), (222.0, 480.0));
+        // Taller than 2.5:1: at least 192 wide, cropped from the top at 480.
+        assert_eq!(inline_size(720, 4000), (192.0, 480.0));
+        // A narrow one never grows to 192.
+        assert_eq!(inline_size(100, 1000), (100.0, 480.0));
+    }
+
+    #[test]
+    fn versions_of_one_artifact_show_once_at_the_newest() {
+        let v1 = artifact("a1", Some(("art", "v1")));
+        let other = artifact("b1", None);
+        let v2 = artifact("a2", Some(("art", "v2")));
+        let v3 = artifact("a3", Some(("art", "v3")));
+        let all = vec![v1.clone(), other.clone(), v2.clone(), v3.clone()];
+        assert_eq!(version_of(&all, &v1), (1, 3));
+        assert_eq!(version_of(&all, &v3), (3, 3));
+        assert_eq!(version_of(&all, &other), (1, 1));
+        assert_eq!(versions(&all, &v2), vec![v1, v2, v3.clone()]);
+        // Each at its newest version, where the transcript shows it.
+        assert_eq!(latest(&all), vec![other, v3]);
+        // A publish without history is its own, even with the same title.
+        let lone = artifact("c1", None);
+        assert_eq!(version_of(&all, &lone), (1, 1));
+    }
+
+    #[test]
+    fn zooming_stays_between_fit_and_eight_times_and_keeps_the_cursor_still() {
+        assert_eq!(zoomed(0.5, 0.5, 2.0), Some(1.0));
+        // Back to fitting at or below it.
+        assert_eq!(zoomed(1.0, 0.5, 0.4), None);
+        assert_eq!(zoomed(6.0, 0.5, 2.0), Some(8.0));
+        // The point under the cursor stays: at 2× from 1×, 100px right of a centered picture
+        // moves the picture 100px left.
+        assert_eq!(pan_at((0.0, 0.0), (100.0, 0.0), 1.0, 2.0), (-100.0, 0.0));
+        assert_eq!(pan_at((10.0, 20.0), (0.0, 0.0), 1.0, 1.0), (10.0, 20.0));
     }
 }

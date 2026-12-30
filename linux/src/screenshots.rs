@@ -27,6 +27,13 @@ pub const IMAGE_NARROW: &str = "01JIMAGENARROW";
 pub const IMAGE_GONE: &str = "01JIMAGEGONE";
 pub const ARTIFACT_SHOT: &str = "01JARTIFACTSHOT";
 pub const ARTIFACT_LOG: &str = "01JARTIFACTLOG";
+/// The `artifact-versions` moment's pictures: three versions of a wide one, a tall and a small.
+pub const SCREENS_V1: &str = "01JSCREENSV1";
+pub const SCREENS_V2: &str = "01JSCREENSV2";
+pub const SCREENS_V3: &str = "01JSCREENSV3";
+pub const TALL: &str = "01JTALL";
+pub const SMALL: &str = "01JSMALL";
+pub const VIDEO: &str = "01JVIDEO";
 
 /// The test run the demo session published.
 pub const TEST_LOG: &str = "running 12 tests\ntest api::index ... ok\ntest api::health ... ok\n\
@@ -35,7 +42,18 @@ pub const TEST_LOG: &str = "running 12 tests\ntest api::index ... ok\ntest api::
 
 /// The demo artifacts' bytes, as `get_attachment` answers.
 pub fn artifact_data(id: &AttachmentId) -> Result<herder_protocol::CommandResult, String> {
+    let input = |name: &str| {
+        std::fs::read(format!(
+            "{}/../docs/screenshots/linux-artifacts/inputs/{name}",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .map_err(|e| e.to_string())
+    };
     let (media_type, data) = match id.as_str() {
+        SCREENS_V1 | SCREENS_V2 | SCREENS_V3 => ("image/png", input("screens.png")?),
+        TALL => ("image/png", input("tall.png")?),
+        SMALL => ("image/png", input("small.png")?),
+        VIDEO => ("video/mp4", input("walkthrough.mp4")?),
         ARTIFACT_SHOT => (
             "image/png",
             std::fs::read(concat!(
@@ -458,6 +476,135 @@ pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
             ));
             bodies.push((
                 18,
+                None,
+                EventBody::TurnCompleted {
+                    turn_id: TurnId::new("t2"),
+                    usage: None,
+                },
+            ));
+            SessionStatus::Idle
+        }
+        "artifact-versions" => {
+            bodies.push((
+                60,
+                None,
+                EventBody::TurnStarted {
+                    turn_id: TurnId::new("t2"),
+                },
+            ));
+            bodies.push((
+                60,
+                Some("dev"),
+                item(
+                    "u2",
+                    "t2",
+                    ItemBody::UserMessage {
+                        text: "Redesign the sign-up flow and show me the screens.".to_owned(),
+                        attachments: Vec::new(),
+                    },
+                ),
+            ));
+            let publish =
+                |id: &str, name: &str, title: &str, version: Option<(&str, Option<&str>)>| {
+                    EventBody::ArtifactPublished {
+                        title: title.to_owned(),
+                        attachment: Attachment {
+                            attachment_id: AttachmentId::new(id),
+                            media_type: "application/octet-stream".to_owned(),
+                            name: Some(name.to_owned()),
+                            size: 83 * 1024,
+                        },
+                        version: version.map(|(v, base)| herder_protocol::ArtifactVersion {
+                            artifact_id: herder_protocol::ArtifactId::new("art-screens"),
+                            version_id: herder_protocol::ArtifactVersionId::new(v),
+                            base_version_id: base.map(herder_protocol::ArtifactVersionId::new),
+                        }),
+                        url: Some("https://herder.sh/a/screens".to_owned()),
+                        expires_at: None,
+                    }
+                };
+            let screens = "Sign-up screens: desktop, phone and form";
+            bodies.push((
+                50,
+                None,
+                publish(
+                    SCREENS_V1,
+                    "signup-screens.png",
+                    screens,
+                    Some(("v1", None)),
+                ),
+            ));
+            let say = |id: &str, text: &str| {
+                item(
+                    id,
+                    "t2",
+                    ItemBody::AssistantMessage {
+                        text: text.to_owned(),
+                    },
+                )
+            };
+            bodies.push((
+                48,
+                None,
+                say(
+                    "a2",
+                    "A first pass is above. I'll tighten the headline next.",
+                ),
+            ));
+            bodies.push((
+                40,
+                None,
+                publish(
+                    SCREENS_V2,
+                    "signup-screens.png",
+                    screens,
+                    Some(("v2", Some("v1"))),
+                ),
+            ));
+            bodies.push((
+                38,
+                None,
+                say(
+                    "a3",
+                    "Here is the whole invoices page, and the latency after the change.",
+                ),
+            ));
+            bodies.push((
+                36,
+                None,
+                publish(
+                    TALL,
+                    "invoices-page.png",
+                    "Invoices page, full length",
+                    None,
+                ),
+            ));
+            bodies.push((35, None, publish(SMALL, "p95.png", "p95 latency", None)));
+            bodies.push((
+                34,
+                None,
+                publish(VIDEO, "walkthrough.mp4", "Sign-up walkthrough", None),
+            ));
+            bodies.push((
+                30,
+                None,
+                say(
+                    "a4",
+                    "Final headline: neutral, and the form matches the phone.",
+                ),
+            ));
+            bodies.push((
+                25,
+                None,
+                publish(
+                    SCREENS_V3,
+                    "signup-screens.png",
+                    screens,
+                    Some(("v3", Some("v2"))),
+                ),
+            ));
+            bodies.push((
+                20,
                 None,
                 EventBody::TurnCompleted {
                     turn_id: TurnId::new("t2"),
@@ -2453,6 +2600,92 @@ fn child_reports_screenshots() {
         capture(&window.root(), &dir.join("inspector-agents.png"));
     }
     window.root().close();
+}
+
+/// Artifacts inline in the thread: a wide picture published three times, a tall and a small
+/// one, in light and dark, and the viewer fitting, zoomed, and on an earlier version:
+/// `cargo test -p herder-gtk artifact_inline_screenshots -- --ignored` writes them to
+/// `docs/screenshots/linux-artifact-inline/`, named for `HERDER_SHOT` (`after` unless set).
+#[test]
+#[ignore = "writes screenshots; run on demand"]
+fn artifact_inline_screenshots() {
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let tag = std::env::var("HERDER_SHOT").unwrap_or_else(|_| "after".to_owned());
+    let dir = out_dir("linux-artifact-inline");
+    let key = SessionKey {
+        host_id: herder_protocol::HostId::new("h1"),
+        session_id: herder_protocol::SessionId::new("s-api"),
+    };
+    for (scheme, name) in [
+        (adw::ColorScheme::ForceLight, "light"),
+        (adw::ColorScheme::ForceDark, "dark"),
+    ] {
+        adw::StyleManager::default().set_color_scheme(scheme);
+        let shot = |act: &dyn Fn(&MainWindow), file: &str| {
+            let window = MainWindow::new(None);
+            window.set_sender(std::rc::Rc::new(|_, command| {
+                let reply = match &command {
+                    herder_protocol::CommandBody::GetAttachment { attachment_id, .. } => {
+                        artifact_data(attachment_id)
+                    }
+                    _ => Ok(herder_protocol::CommandResult::Applied),
+                };
+                Box::pin(async move { reply })
+            }));
+            let (status, update) = moment("artifact-versions");
+            window.show_machines(&machines(status));
+            window.apply(&key, &update);
+            window.open(&key);
+            window.present();
+            window.set_size(1200, 860);
+            settle(Duration::from_millis(1000));
+            act(&window);
+            settle(Duration::from_millis(1200));
+            let view = window.session_view();
+            let widget: gtk::Widget = match view.viewer() {
+                Some(viewer) => viewer.dialog().clone().upcast(),
+                None => {
+                    view.transcript_box().add_css_class("background");
+                    view.transcript_box().clone().upcast()
+                }
+            };
+            settle(Duration::from_millis(600));
+            capture(&widget, &dir.join(format!("{tag}-{file}-{name}.png")));
+            window.root().close();
+        };
+        shot(&|_| {}, "transcript");
+        shot(
+            &|window| {
+                window
+                    .session_view()
+                    .open_artifact(AttachmentId::new(SCREENS_V3));
+            },
+            "viewer",
+        );
+        shot(
+            &|window| {
+                let view = window.session_view();
+                view.open_artifact(AttachmentId::new(SCREENS_V3));
+                settle(Duration::from_millis(800));
+                if let Some(viewer) = view.viewer() {
+                    viewer.zoom(crate::artifacts::Zoom::Scale(1.0));
+                }
+            },
+            "viewer-zoomed",
+        );
+        shot(
+            &|window| {
+                window
+                    .session_view()
+                    .open_artifact(AttachmentId::new(SCREENS_V1));
+            },
+            "viewer-version-1",
+        );
+    }
 }
 
 /// The api session's artifacts and sub-agents, and the viewer and page they open:

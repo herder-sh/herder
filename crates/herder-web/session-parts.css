@@ -676,7 +676,6 @@ select.field {
 
 .child-row,
 .sub-agent-card,
-.artifact-card,
 .agents-reported {
   width: 100%;
   display: flex;
@@ -688,13 +687,11 @@ select.field {
 }
 
 .child-row:hover,
-.sub-agent-card:hover,
-.artifact-card:hover {
+.sub-agent-card:hover {
   background: var(--accent);
 }
 
-.sub-agent-card,
-.artifact-card {
+.sub-agent-card {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 10px 12px;
@@ -757,6 +754,257 @@ select.field {
   height: 64px;
   font-size: 32px;
   margin: 0 auto;
+}
+
+/* An artifact in the transcript: its preview at its own size within the column, never
+   enlarged nor taller than 480px, 8px corners and a hairline, then one quiet line 4px under
+   it. No card around it. */
+
+.artifact {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.artifact-media {
+  display: block;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0;
+  border-radius: 8px;
+  cursor: zoom-in;
+}
+
+.artifact-media.wide {
+  align-self: stretch;
+}
+
+.artifact-media img {
+  display: block;
+  max-width: 100%;
+  max-height: 480px;
+  height: auto;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 8px;
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+}
+
+.artifact-media:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.artifact-inline-video {
+  display: block;
+  max-width: 100%;
+  max-height: 480px;
+  height: auto;
+  border-radius: 8px;
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+}
+
+.artifact-code {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+  white-space: pre;
+  overflow: hidden;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+}
+
+.artifact-placeholder {
+  display: grid;
+  place-items: center;
+  width: min(480px, 100%);
+  height: 160px;
+  border-radius: 8px;
+  outline: 1px solid var(--border);
+  outline-offset: -1px;
+  font-size: 12px;
+}
+
+.artifact-page {
+  position: relative;
+  align-self: stretch;
+  aspect-ratio: 4 / 3;
+  max-height: 480px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.artifact-page iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: white;
+}
+
+.artifact-page-cover {
+  position: absolute;
+  inset: 0;
+  cursor: zoom-in;
+}
+
+.artifact-caption {
+  display: flex;
+  align-items: flex-end;
+  column-gap: 8px;
+  min-height: 24px;
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+
+.artifact-caption .tertiary,
+.artifact-earlier .tertiary {
+  color: color-mix(in srgb, var(--muted-foreground) 72%, transparent);
+}
+
+.artifact-caption-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  column-gap: 4px;
+  min-height: 24px;
+}
+
+.artifact-caption-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.artifact-caption-text.bare {
+  font-size: 13px;
+}
+
+.artifact-caption-text.bare .artifact-caption-title {
+  color: var(--foreground);
+}
+
+.artifact-glyph {
+  margin-right: 6px;
+}
+
+.artifact-caption-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.artifact-open,
+.artifact-versions {
+  color: inherit;
+  font-size: inherit;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.artifact-open {
+  font-size: 13px;
+}
+
+.artifact-versions {
+  white-space: nowrap;
+}
+
+.artifact-caption .artifact-versions {
+  color: color-mix(in srgb, var(--muted-foreground) 72%, transparent);
+  padding-left: 0;
+}
+
+.artifact-caption .artifact-versions::before {
+  content: "· ";
+}
+
+.artifact-open:hover,
+.artifact-versions:hover,
+.artifact-earlier:hover .artifact-caption-title {
+  color: var(--foreground);
+}
+
+.artifact-caption .icon-button {
+  width: 26px;
+  height: 26px;
+  color: inherit;
+}
+
+.artifact-caption .menu {
+  right: 0;
+  left: auto;
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+.artifact-versions-anchor .menu {
+  left: 0;
+  right: auto;
+}
+
+.artifact-versions-anchor .menu > button {
+  position: relative;
+  white-space: nowrap;
+  padding-right: 32px;
+}
+
+/* The check in a fixed slot at the end, never on a line of its own. */
+.artifact-versions-anchor .menu > button[aria-checked="true"]::after {
+  position: absolute;
+  right: 10px;
+  float: none;
+  margin: 0;
+}
+
+.artifact-chevrons {
+  margin-left: 3px;
+  vertical-align: -1px;
+}
+
+.artifact-earlier {
+  display: block;
+  font-size: 12px;
+  color: var(--muted-foreground);
+  text-align: left;
+  padding: 2px 0;
+}
+
+/* Narrow: the title goes above the details. */
+@media (max-width: 560px) {
+  .artifact-caption-body {
+    flex-wrap: wrap;
+  }
+
+  .artifact-caption-text {
+    display: contents;
+  }
+
+  .artifact-caption-title {
+    flex-basis: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .artifact-caption-text .artifact-sep {
+    display: none;
+  }
+}
+
+.menu > button[role="menuitemradio"][aria-checked="true"]::after {
+  content: "✓";
+  float: right;
+  margin-left: 12px;
 }
 
 /* The inspector */
@@ -1046,12 +1294,69 @@ select.field {
   justify-content: center;
 }
 
-.image-viewer img,
-.artifact-image {
+.image-viewer img {
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
   align-self: center;
+}
+
+.artifact-viewer {
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.artifact-viewer .viewer-head .menu-anchor .menu {
+  right: 0;
+  left: auto;
+}
+
+.artifact-viewer.picture .viewer-body {
+  padding: 0;
+  overflow: hidden;
+}
+
+.zoom-buttons {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.zoom-level {
+  min-width: 52px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.zoom-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: zoom-in;
+}
+
+.zoom-stage.zoomed {
+  cursor: grab;
+}
+
+.zoom-stage.zoomed:active {
+  cursor: grabbing;
+}
+
+.zoom-stage img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  max-width: calc(100% - 48px);
+  max-height: calc(100% - 48px);
+  transform: translate(-50%, -50%);
+  user-select: none;
+  -webkit-user-drag: none;
 }
 
 .artifact-frame {

@@ -16,11 +16,13 @@ use crate::passkey::Passkeys;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fetched {
     Loading,
-    /// A `blob:` URL of the bytes, their media type, and the bytes as text when they are.
+    /// A `blob:` URL of the bytes, their media type, the bytes as text when they are, and
+    /// the picture's density when its file says it.
     Ready {
         url: String,
         media_type: String,
         text: Option<String>,
+        dpi: Option<u32>,
     },
     /// Why there are none.
     Missing(String),
@@ -81,11 +83,13 @@ impl Attachments {
                         .ok()
                         .filter(|text| !text.contains('\0'))
                         .map(|text| text.chars().take(512 * 1024).collect());
+                    let dpi = crate::transcript::png_dpi(&data.0);
                     match blob_url(&data.0, &media_type) {
                         Ok(url) => Fetched::Ready {
                             url,
                             media_type,
                             text,
+                            dpi,
                         },
                         Err(why) => Fetched::Missing(why),
                     }

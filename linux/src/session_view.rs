@@ -1432,16 +1432,7 @@ impl SessionView {
 
     /// The session's artifacts, oldest first.
     fn artifact_list(&self) -> Vec<crate::artifacts::Artifact> {
-        self.state
-            .borrow()
-            .session
-            .entries
-            .iter()
-            .filter_map(|entry| match entry {
-                crate::session::Entry::Artifact(artifact) => Some(artifact.clone()),
-                _ => None,
-            })
-            .collect()
+        crate::artifacts::all(&self.state.borrow().session.entries)
     }
 
     /// Opens the viewer on the artifact `id`.
