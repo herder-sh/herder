@@ -200,4 +200,52 @@ struct ArtifactTests {
         #expect(Zoom.larger(than: 4) == .scale(4))
         #expect(Zoom.smaller(than: 0.1) == .scale(0.1))
     }
+
+    /// Each publish of one artifact carries its version; the viewer steps through each artifact
+    /// once, at its newest version, where that was published, and lists its versions oldest first.
+    @Test func versionsOfOneArtifactGroupAndTheNewestStands() {
+        func publish(_ id: String, _ version: String?) -> EventBody {
+            .artifactPublished(title: id, attachment: Attachment(attachmentId: id, mediaType: "image/png", size: 3,
+                                                                 name: "\(id).png"),
+                               version: version.map { ArtifactVersion(artifactId: "art-signup", versionId: $0,
+                                                                      baseVersionId: nil) },
+                               url: nil, expiresAt: nil)
+        }
+        var script = Script()
+        let model = script.model([
+            created(), publish("v1", "v1"), publish("icon", nil), publish("v2", "v2"), publish("chart", nil),
+            publish("v3", "v3"),
+        ])
+        let artifacts = model.log.compactMap { if case .artifact(let artifact) = $0 { artifact } else { nil } }
+        #expect(artifacts.map(\.version?.versionId) == ["v1", nil, "v2", nil, "v3"])
+        #expect(artifacts.newest.map(\.title) == ["icon", "chart", "v3"])
+        #expect(artifacts.versions(of: artifacts[0]).map(\.title) == ["v1", "v2", "v3"])
+        #expect(artifacts.versions(of: artifacts[1]).map(\.title) == ["icon"])
+    }
+
+    /// A picture shows at its natural size, never wider than its column nor taller than the cap;
+    /// a very tall one keeps a readable width and shows its top.
+    @Test func anInlinePictureKeepsItsAspectWithinTheColumnAndTheCap() {
+        let cap = PictureLayout.maxHeight
+        // A wide composite fills the column at its aspect.
+        let wide = PictureLayout.size(natural: CGSize(width: 2400, height: 820), width: 680)
+        #expect(wide.width == 680 && abs(wide.height - 680 * 820 / 2400) < 0.01)
+        // A small one is not upscaled.
+        #expect(PictureLayout.size(natural: CGSize(width: 128, height: 128), width: 680) == CGSize(width: 128, height: 128))
+        // A phone screenshot shows whole, at the cap's height.
+        let phone = PictureLayout.size(natural: CGSize(width: 1170, height: 2532), width: 680)
+        #expect(phone.height == cap && abs(phone.width - cap * 1170 / 2532) < 0.01)
+        // A full-page screenshot keeps the narrowest readable width and is cropped at the cap.
+        #expect(PictureLayout.size(natural: CGSize(width: 1440, height: 8000), width: 680)
+            == CGSize(width: cap / PictureLayout.tallest, height: cap))
+    }
+
+    /// A page's preview shows a short page whole and a long one as a 4:3 screen of the column,
+    /// up to the pictures' cap; before it measures, a placeholder's height.
+    @Test func aPagePreviewShowsItsFirstScreen() {
+        #expect(PageLayout.previewHeight(nil, width: 680) == 160)
+        #expect(PageLayout.previewHeight(200, width: 680) == 200)
+        #expect(PageLayout.previewHeight(2000, width: 680) == PictureLayout.maxHeight)
+        #expect(PageLayout.previewHeight(2000, width: 358) == CGFloat(358) * 3 / 4)
+    }
 }

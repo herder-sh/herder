@@ -12,8 +12,10 @@ import AppKit
 /// A session's artifact on its own: a large window of its own on the Mac, full screen on iOS.
 /// Pages, pictures and PDFs open fitting the width and zoom (⌘+ ⌘− ⌘0 for actual size, ⌘9 to
 /// fit); a React or Markdown artifact shows its rendered page, or its source as Code. The
-/// toolbar opens it in the browser, copies its link, saves or shares it, and steps through the
-/// session's other artifacts. Esc closes it.
+/// toolbar opens it in the browser, copies its link, saves or shares it, steps through the
+/// session's other artifacts, each at its newest version, and picks among an artifact's
+/// versions. A double-click (a double tap on iOS) zooms a picture to actual size and back. Esc
+/// closes it.
 // screen: artifacts
 struct ArtifactViewer: View {
     /// Which artifact a Mac window shows.
@@ -49,9 +51,18 @@ struct ArtifactViewer: View {
         _current = State(initialValue: start)
     }
 
-    private var artifacts: [Artifact] { fleet.artifacts(of: key) }
-    private var index: Int? { artifacts.firstIndex { $0.id == current } }
-    private var artifact: Artifact? { index.map { artifacts[$0] } }
+    private var all: [Artifact] { fleet.artifacts(of: key) }
+    /// What the arrows step through: each artifact once, at its newest version.
+    private var artifacts: [Artifact] { all.newest }
+    private var artifact: Artifact? { all.first { $0.id == current } }
+    private var index: Int? { artifact.flatMap { artifact in artifacts.firstIndex { $0.isVersion(of: artifact) } } }
+    /// The versions of the one shown, oldest first.
+    private var versions: [Artifact] { artifact.map { all.versions(of: $0) } ?? [] }
+    /// "Version 2 of 3", when it has more than one.
+    private var versionLabel: String? {
+        guard versions.count > 1, let artifact, let number = versions.firstIndex(of: artifact) else { return nil }
+        return "Version \(number + 1) of \(versions.count)"
+    }
     private var data: Data? { artifact.flatMap { fleet.attachments[$0.attachment.attachmentId] } }
     private var page: Data? { artifact?.page(in: fleet) }
     private var zooms: Bool { [.page, .image, .pdf].contains(artifact?.kind) && !code }
@@ -73,7 +84,7 @@ struct ArtifactViewer: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(.ground)
             .navigationTitle(artifact?.title ?? "Artifact")
-            .navigationSubtitle(artifact?.summary ?? "")
+            .navigationSubtitle([artifact?.summary, versionLabel].compactMap(\.self).joined(separator: " · "))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -118,6 +129,7 @@ struct ArtifactViewer: View {
         #if os(macOS)
         ToolbarItemGroup(placement: .navigation) { stepping }
         ToolbarItemGroup(placement: .primaryAction) {
+            if versions.count > 1 { versionMenu }
             if artifact?.rendered == true { showing }
             if zooms { zooming }
             browserButton
@@ -133,6 +145,7 @@ struct ArtifactViewer: View {
             browserButton
             shareButton
             Menu("More", systemImage: "ellipsis") {
+                if versions.count > 1 { versionPicker }
                 copyButton
                 saveButton
             }
@@ -167,6 +180,25 @@ struct ArtifactViewer: View {
             .keyboardShortcut(.nextArtifact)
             .disabled(index.map { $0 + 1 >= artifacts.count } ?? true)
             .help(Keymap.shared.help("Next artifact", .nextArtifact))
+    }
+
+    /// The artifact's versions, newest first, the one shown checked.
+    private var versionPicker: some View {
+        Picker("Version", selection: $current) {
+            ForEach(Array(versions.enumerated()).reversed(), id: \.element.id) { index, version in
+                Text(index == versions.count - 1 ? "Version \(index + 1), newest" : "Version \(index + 1)").tag(version.id)
+            }
+        }
+    }
+
+    private var versionMenu: some View {
+        Menu {
+            versionPicker.pickerStyle(.inline)
+        } label: {
+            Label(versionLabel ?? "Version", systemImage: "clock.arrow.circlepath")
+        }
+        .help("Show another version")
+        .accessibilityIdentifier("artifact-viewer-versions")
     }
 
     /// Preview or Code, as the web viewer offers them.
@@ -272,8 +304,9 @@ private struct ArtifactContent: View {
     }
 }
 
-/// A picture at fit, zoomed by the toolbar or a pinch and panned once larger than the view.
-private struct ZoomableImage: View {
+/// A picture at fit, zoomed by the toolbar, a pinch or a double-click (to actual size, or twice
+/// fit for one smaller than the view, and back to fit), and panned once larger than the view.
+struct ZoomableImage: View {
     let data: Data
     let request: ZoomRequest
     let scaled: (CGFloat) -> Void
@@ -292,6 +325,9 @@ private struct ZoomableImage: View {
                     .frame(width: size.width * scale, height: size.height * scale)
                     .frame(minWidth: geometry.size.width, minHeight: geometry.size.height)
             }
+            .onTapGesture(count: 2) {
+                zoom = scale > fit + 0.005 ? .fit : .scale(fit < 1 ? 1 : fit * 2)
+            }
             .gesture(MagnifyGesture()
                 .onChanged { pinch = $0.magnification }
                 .onEnded {
@@ -300,7 +336,7 @@ private struct ZoomableImage: View {
                 })
             .onChange(of: scale, initial: true) { scaled(scale) }
         }
-        .onChange(of: request) { zoom = request.zoom }
+        .onChange(of: request, initial: true) { zoom = request.zoom }
         .task(id: data) {
             #if os(macOS)
             guard let picture = NSImage(data: data) else { return }

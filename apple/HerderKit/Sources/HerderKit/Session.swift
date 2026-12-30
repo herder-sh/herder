@@ -427,9 +427,9 @@ struct SessionModel {
             } else {
                 log.append(.handoff(handoff))
             }
-        case .artifactPublished(let title, let attachment, _, let url, let expiresAt):
+        case .artifactPublished(let title, let attachment, let version, let url, let expiresAt):
             log.append(.artifact(Artifact(id: event.seq, title: title, attachment: attachment, url: url,
-                                          expiresAt: expiresAt)))
+                                          expiresAt: expiresAt, version: version)))
         case .permissionModeChanged(let mode): notice("Permission mode set to \(mode.label.lowercased())")
         case .prLinked(let pr): notice("Pull request #\(pr.number) linked: \(pr.title)")
         case .prUnlinked(let number): notice("Pull request #\(number) unlinked")
