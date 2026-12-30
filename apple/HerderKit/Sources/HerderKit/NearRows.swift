@@ -63,15 +63,10 @@ extension EnvironmentValues {
 extension View {
     /// Tells the texts of a transcript's row whether they are near the view.
     @ViewBuilder func near(_ row: @autoclosure () -> NearRows.Row) -> some View {
-        #if os(iOS)
         modifier(TellsNear(row: row()))
-        #else
-        self
-        #endif
     }
 }
 
-#if os(iOS)
 private struct TellsNear: ViewModifier {
     let row: NearRows.Row
 
@@ -109,4 +104,3 @@ struct FarText: View {
         }
     }
 }
-#endif

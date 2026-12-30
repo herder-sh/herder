@@ -33,10 +33,10 @@ struct TranscriptText: View {
     @State private var selection: PassageComment?
     @State private var selectionRect = CGRect.zero
     @State private var commenting = false
+    #endif
     /// Some of it is selected: kept as it is however far it goes from the view.
     @State private var selecting = false
     @Environment(\.nearView) private var nearView
-    #endif
     @Environment(\.colorScheme) private var scheme
     @Environment(\.displayScale) private var scale
 
@@ -80,14 +80,20 @@ struct TranscriptText: View {
         }
             .alignmentGuide(.firstTextBaseline) { _ in font?.ascender ?? 0 }
         #else
-        SelectableTextView(text: marked, lineLimit: lineLimit, comment: message.flatMap { id in
-            guard comments != nil else { return nil }
-            return { range in
-                let quote = text.passageQuote(range)
-                guard !quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-                return PassageComment(message: id, segment: anchor, range: range, quote: quote, comment: "", isCode: monospaced)
+        Group {
+            if nearView || selecting {
+                SelectableTextView(text: marked, lineLimit: lineLimit, selecting: { selecting = $0 }, comment: message.flatMap { id in
+                    guard comments != nil else { return nil }
+                    return { range in
+                        let quote = text.passageQuote(range)
+                        guard !quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+                        return PassageComment(message: id, segment: anchor, range: range, quote: quote, comment: "", isCode: monospaced)
+                    }
+                })
+            } else {
+                FarText(text: marked, lineLimit: lineLimit)
             }
-        })
+        }
             .alignmentGuide(.firstTextBaseline) { _ in font?.ascender ?? 0 }
         #endif
     }
@@ -542,6 +548,8 @@ private extension UITextView {
 private struct SelectableTextView: NSViewRepresentable {
     let text: NSAttributedString
     let lineLimit: Int?
+    /// Told as a selection begins and ends.
+    let selecting: (Bool) -> Void
     var comment: ((NSRange) -> PassageComment?)?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -573,6 +581,7 @@ private struct SelectableTextView: NSViewRepresentable {
         context.coordinator.openURL = context.environment.openURL
         context.coordinator.message = context.environment.messageText
         context.coordinator.comment = comment
+        context.coordinator.selecting = selecting
         // Setting the same text again would drop a selection, as a streaming message redraws.
         if context.coordinator.text != text {
             context.coordinator.text = text
@@ -590,6 +599,8 @@ private struct SelectableTextView: NSViewRepresentable {
         var message: String?
         var comment: ((NSRange) -> PassageComment?)?
         var openURL: OpenURLAction?
+        var selecting: ((Bool) -> Void)?
+        private var selects = false
 
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
             if let span = textView.textStorage?.codeSpan(at: charIndex) {
@@ -603,10 +614,13 @@ private struct SelectableTextView: NSViewRepresentable {
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
-            if let view = notification.object as? CodeCopyTextView {
-                view.hideCommentButton()
-                view.updateSelectionCommand()
-            }
+            guard let view = notification.object as? CodeCopyTextView else { return }
+            view.hideCommentButton()
+            view.updateSelectionCommand()
+            guard selects != (view.selectedRange().length > 0) else { return }
+            selects.toggle()
+            // Not in the middle of an update of the view, which setting its text is.
+            Task { @MainActor in selecting?(selects) }
         }
 
         func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
