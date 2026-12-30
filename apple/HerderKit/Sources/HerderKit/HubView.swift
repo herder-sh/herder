@@ -304,6 +304,10 @@ struct HubView: View {
                     }
                 }
                 MachinesView(fleet: fleet, sheet: $sheet, hubsOnly: true)
+                #if os(macOS)
+                // The hub's row says the app reaches it; this says herder on this Mac doesn't.
+                LocalHerderDownCard()
+                #endif
                 HubSectionLinks(fleet: fleet, directory: directory, open: open)
                 // Each hub has its own remote access: one hub's as before, several a line each.
                 let hubs = machines.filter(\.isHub).map(\.hostId)

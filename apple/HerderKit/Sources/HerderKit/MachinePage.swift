@@ -123,6 +123,12 @@ struct MachinePage: View {
         DetailPage(title: machine?.name ?? "Machine", chip: machine.map { Self.chip($0, among: fleet.machines) }, status: machine.map(status) ?? "") {
             if let machine {
                 let runsSessions = machine.hosts.isEmpty
+                #if os(macOS)
+                if runsSessions && isThisMac {
+                    LocalHerderDownCard()
+                        .task { LocalHerderWatch.shared.watch(fleet) }
+                }
+                #endif
                 if runsSessions { attention(machine) }
                 if runsSessions {
                     if let workload = MachineWorkload.of(hostId, among: fleet.machines), workload.stats != nil || !workload.online {
@@ -432,8 +438,7 @@ struct MachinePage: View {
                 HerderUpdateButton(fleet: fleet, hostId: hostId)
             }
             #if os(macOS)
-            let thisMac = MachineRow.thisMac(fleet.machines.filter { !$0.isHub }, names: MachineRow.localNames,
-                                             gateway: fleet.client.gateway()) == hostId
+            let thisMac = isThisMac
             // The direct-download app's own daemon: the switch that turns it on or off, as after
             // a Terminal install was removed. Switch takes its place while it shows.
             if ThisMacAgent.bundled && thisMac && !ThisMacAgent.shared.offersSwitch {
@@ -447,6 +452,12 @@ struct MachinePage: View {
             }
             #endif
         }
+    }
+
+    /// Whether this page is This Mac's: the machine whose daemon runs on this Mac.
+    private var isThisMac: Bool {
+        MachineRow.thisMac(fleet.machines.filter { !$0.isHub }, names: MachineRow.localNames,
+                           gateway: fleet.client.gateway()) == hostId
     }
 
     // MARK: Capacity
