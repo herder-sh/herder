@@ -3322,10 +3322,13 @@ async fn to_dos_from_unlinked_basecamp_projects_show_only_when_asked() {
             .as_deref(),
         Some("on")
     );
-    // Off again hides them, and forgets the choice.
+    // Off again hides them, closes the page of one, and forgets the choice.
+    click(&root, "[data-card='basecamp:9101']").await;
+    find(&root, ".tasks.panel-open").await;
     click(&root, "button[data-action=board-view]").await;
     click(&root, toggle).await;
     gone(&root, "[data-card='basecamp:9101']").await;
+    gone(&root, ".tasks.panel-open").await;
     find_text(&root, ".badge.tasks-needs", "3").await;
     assert_eq!(
         storage.get_item("herder.tasksUnlinkedBasecamp").unwrap(),

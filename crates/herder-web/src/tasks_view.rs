@@ -464,6 +464,17 @@ pub fn TasksPage(tasks: TasksData, open_session: Callback<Opened>) -> impl IntoV
         );
     });
     let selected = RwSignal::new(None::<CardKey>);
+    // Hiding the unlinked Basecamp to-dos closes the page of one of them, so that showing them
+    // again does not open it unasked.
+    let (unlinked, every) = (tasks.unlinked, tasks.cards);
+    Effect::new(move |_| {
+        if !unlinked.get()
+            && let Some(key) = selected.get_untracked()
+            && !every.with_untracked(|cards| cards.iter().any(|card| card.key == key))
+        {
+            selected.set(None);
+        }
+    });
     let sheet = RwSignal::new(None::<AreasSheet>);
     let all_done = RwSignal::new(false);
     let notice = RwSignal::new(None::<String>);

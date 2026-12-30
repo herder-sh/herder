@@ -528,6 +528,8 @@ impl TasksPage {
         };
         if let Some(file) = file {
             let keys = glib::KeyFile::new();
+            // Keep whatever else the file holds; none on the first save.
+            let _ = keys.load_from_file(&file, glib::KeyFileFlags::KEEP_COMMENTS);
             keys.set_boolean("tasks", "unlinked-basecamp", on);
             if let Some(dir) = file.parent() {
                 let _ = std::fs::create_dir_all(dir);
