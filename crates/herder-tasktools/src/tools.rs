@@ -1038,7 +1038,8 @@ pub struct StartSessionInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "String")]
     pub model: Option<String>,
-    /// What it may do without asking. Defaults to the project's default.
+    /// What it may do without asking. Defaults to the most its machine allows you when it runs
+    /// on another machine or your person is an owner of this one, else to the project's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "PermissionMode")]
     pub permission_mode: Option<PermissionMode>,
