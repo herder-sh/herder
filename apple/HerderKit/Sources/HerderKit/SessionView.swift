@@ -259,6 +259,7 @@ private struct SessionPane: View {
         .onChange(of: opened) { old, _ in
             followsEnd = true
             window = TranscriptWindow()
+            window.turnRuns = model?.turn != nil
             place.reset()
             showsTerminal = false
             find = TranscriptFind()
@@ -269,6 +270,7 @@ private struct SessionPane: View {
             fleet.unwatch(old, by: viewId)
             fleet.watch(opened, by: viewId)
         }
+        .onChange(of: model?.turn != nil, initial: true) { _, runs in window.turnRuns = runs }
         .onAppear { fleet.watch(opened, by: viewId) }
         .task(id: key) { await fleet.showLatest(key) }
         .onDisappear { fleet.unwatch(opened, by: viewId) }

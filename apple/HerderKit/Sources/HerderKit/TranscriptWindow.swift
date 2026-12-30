@@ -10,23 +10,26 @@ struct TranscriptWindow: Equatable {
     /// The most blocks kept once the reader stands still up the transcript.
     static let most = 300
 
-    /// How many blocks go at a time above the session's end as others come.
+    /// How many blocks go at a time above the session's end as a turn streams.
     private static let step = 10
 
-    /// The least blocks laid out at the session's end, by the tens. Each costs as a turn streams:
-    /// on every round SwiftUI measures them all again, and looks each through for the focus.
-    private var atEnd = 3
+    /// A turn runs. The blocks at the session's end are fewer then: on every round that comes
+    /// SwiftUI measures them all again, and looks each through for the focus.
+    var turnRuns = false
+    /// The least of them laid out then, by the tens.
+    private var tens = 3
 
     /// The first block laid out; `nil` for the session's last ones, as they come.
     private var first: String?
     /// How many are, from `first` on.
     private var rows = 0
 
-    /// The blocks laid out. At the end, the last `atEnd` tens and what comes until the next is
-    /// full, so that a block that comes does not take one away above it.
+    /// The blocks laid out. At the end, the last two pages and what comes until the next is full,
+    /// so that a block that comes does not take one away above it; as a turn runs, the last `tens`.
     func range(in blocks: [TranscriptBlock]) -> Range<Int> {
         guard let start = start(in: blocks) else {
-            return max(0, (blocks.count / Self.step - atEnd) * Self.step)..<blocks.count
+            let start = turnRuns ? (blocks.count / Self.step - tens) * Self.step : (blocks.count / Self.page - 2) * Self.page
+            return max(0, start)..<blocks.count
         }
         return start..<min(blocks.count, start + rows)
     }
@@ -39,12 +42,12 @@ struct TranscriptWindow: Equatable {
         rows = 0
     }
 
-    /// At the session's end, lays out more above when the rows, `height` tall, come to less than
-    /// two views of `view`: a tall window with short rows would show nothing over them, and a
-    /// scroll up have nowhere to go until more are there.
+    /// At the end of a turn that runs, lays out two pages after all when the rows, `height` tall,
+    /// come to less than two views of `view`: a tall window with short rows would show nothing
+    /// over them, and a scroll up have nowhere to go until more are there.
     mutating func fill(_ height: CGFloat, view: CGFloat, in blocks: [TranscriptBlock]) {
-        guard first == nil, height < 2 * view, range(in: blocks).lowerBound > 0 else { return }
-        atEnd += 3
+        guard turnRuns, first == nil, height < 2 * view, range(in: blocks).lowerBound > 0 else { return }
+        tens = 2 * Self.page / Self.step
     }
 
     /// Keeps to the blocks laid out now, whatever comes.

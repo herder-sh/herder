@@ -211,8 +211,25 @@ final class TranscriptScrollTests {
         load()
         let scroll = try await open()
         #expect(scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
-        #expect(scroll.top > 1000)
+        #expect(scroll.top > 2000)
         await reply(turn: "n1", words: 200)
+        #expect(scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
+    }
+
+    /// Every row laid out costs on each round that streams.
+    @Test func asATurnRunsFewerRowsAreLaidOutAtTheEnd() async throws {
+        load()
+        let scroll = try await open()
+        let idle = scroll.height
+        fleet.applyForTesting(SessionUpdate(events: [script.event(.turnStarted(turnId: "n1"))], streaming: []), to: script.key)
+        await Self.wait { scroll.height < 0.7 * idle }
+        await Self.settle(scroll)
+        #expect(scroll.height < 0.7 * idle && scroll.height > 1000, "\(scroll.position)\n\(transcriptLog())")
+        #expect(scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
+        fleet.applyForTesting(SessionUpdate(events: [script.event(.turnCompleted(turnId: "n1", usage: nil))], streaming: []), to: script.key)
+        await Self.wait { scroll.height > 0.9 * idle }
+        await Self.settle(scroll)
+        #expect(scroll.height > 0.9 * idle, "\(scroll.position)\n\(transcriptLog())")
         #expect(scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
     }
 
@@ -220,7 +237,7 @@ final class TranscriptScrollTests {
         show()
         load()
         let scroll = try await open()
-        #expect(scroll.top > 1000)
+        #expect(scroll.top > 2000)
         #expect(scroll.atEnd, "\(scroll.position)\n\(transcriptLog())")
     }
 
