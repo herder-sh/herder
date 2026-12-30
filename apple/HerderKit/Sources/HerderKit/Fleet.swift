@@ -300,6 +300,9 @@ public final class Fleet {
     static var lastScroll = Date.distantPast
     /// Whether the last scroll-wheel event moved up, towards the content's top.
     static var lastScrollUp = false
+    /// Whether the last scroll was no wheel's but a text view's: a selection dragged past the
+    /// view's edge, or Page Up.
+    static var lastScrollByText = false
     /// How long after its last event a scroll counts as over.
     static let scrollSettles: TimeInterval = 0.15
     private static let scrollMonitor: Any? = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
@@ -308,10 +311,11 @@ public final class Fleet {
         return event
     }
 
-    /// Notes a scroll-wheel event, as the app gets each.
-    static func scrolled(up: Bool) {
+    /// Notes a scroll-wheel event, as the app gets each, or a text view's scroll.
+    static func scrolled(up: Bool, byText: Bool = false) {
         lastScroll = .now
         lastScrollUp = up
+        lastScrollByText = byText
     }
 
     /// Whether the user is scrolling, or was a moment ago.
