@@ -248,9 +248,10 @@ primary button on the Mac and iPad, and the toolbar's + on iPhone. In order, the
     anywhere, at hub.example.com", "Reachable over your VPN, at hub.tail1234.ts.net" or
     "Reachable on its network only" (`AddressScope`, by what its addresses name). A route of
     this device's that covers the hub replaces that, unless the hub is connected through its
-    public address or, on the Mac and iPhone, that address was seen not to work: "Reachable from anywhere through your router’s VPN and Tailscale", naming
-    those that work in the Remote access page's words and order, or, with none seen working
-    and no public address, "Set to be reachable from anywhere through your router’s VPN". A
+    public address or, on the Mac and iPhone, that address was seen not to work:
+    "Reachable from anywhere through your router’s VPN and Tailscale", naming those that work
+    in the Remote access page's words and order, or, with none seen working and no public
+    address, "Set to be reachable from anywhere through your router’s VPN". A
     route covers the hub by the page's own facts, over the addresses the user left in use:
     herder's VPN and the Cloudflare relay when the hub has their address, an imported config
     when the hub has an address through it (its allowed IPs include the hub's), Tailscale once

@@ -377,7 +377,8 @@ fn host(address: &str) -> &str {
 }
 
 /// "Reachable from anywhere, at hub.example.com": how far the hub's addresses reach by
-/// themselves, through which one; [`Reach::covers`] says what this device's routes add. A public address says so only as far as it was seen working.
+/// themselves, through which one; [`Reach::covers`] says what this device's routes add. A
+/// public address says so only as far as it was seen working.
 fn reachability(hub: &Machine) -> String {
     let furthest = hub
         .addresses
