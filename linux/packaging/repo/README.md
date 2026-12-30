@@ -26,8 +26,9 @@ and on herder.sh; `check-install.sh` runs exactly those commands.
   their own scopes and keep running. It never fails the transaction, and only prints the
   command when the package manager runs inside the unit it would restart.
 
-Depends on gtk4 >= 4.12, libadwaita >= 1.5 and git. On x86_64 and aarch64. Older LTS releases
-are left out because they ship older GTK: Debian 12 has gtk 4.8 and libadwaita 1.2, Ubuntu
+Depends on gtk4 >= 4.12, libadwaita >= 1.5 and git, and on Debian and Ubuntu GStreamer's base
+plugins, which the other distros' gtk4 brings. On x86_64 and aarch64. Older LTS releases are
+left out because they ship older GTK: Debian 12 has gtk 4.8 and libadwaita 1.2, Ubuntu
 22.04 gtk 4.6 and libadwaita 1.1. Ubuntu 24.04 (gtk 4.14, libadwaita 1.5.0, glibc 2.39) is the
 oldest release the package runs on, which is why herder-gtk is built there: its glibc is the
 oldest of the supported releases, and everything newer runs the same binary.

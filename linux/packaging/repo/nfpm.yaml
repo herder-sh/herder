@@ -56,12 +56,15 @@ scripts:
 
 overrides:
   # Ubuntu 24.04 (gtk 4.14, libadwaita 1.5, glibc 2.39), where herder-gtk is built, is the
-  # oldest release this runs on; Debian 13 and newer Ubuntus ship newer.
+  # oldest release this runs on; Debian 13 and newer Ubuntus ship newer. GTK recommends its
+  # GStreamer module but not the plugins that module needs, without which it aborts the app at
+  # the first recording. Fedora's and Arch's gtk4 bring them.
   deb:
     depends:
       - libc6 (>= 2.39)
       - libgtk-4-1 (>= 4.12)
       - libadwaita-1-0 (>= 1.5)
+      - gstreamer1.0-plugins-base
       - git
     # herder tracks pull requests with the GitHub CLI when it is there.
     suggests:

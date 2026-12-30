@@ -49,7 +49,7 @@ herder's package repos install it with herder itself (the root README's install 
 ## Build
 
 It is a member of the root workspace, built only on Linux (elsewhere the binary just says
-so). Install the GTK 4 and libadwaita dev packages (`libgtk-4-dev libadwaita-1-dev` on
+so). Install the GTK 4 and libadwaita dev packages (`libgtk-4-dev libadwaita-1-dev gstreamer1.0-plugins-base` on
 Debian/Ubuntu, `gtk4 libadwaita` on Arch), then:
 
 ```sh
