@@ -1379,8 +1379,14 @@ image.success { color: @herder_success; }
 image.warning { color: @herder_attention; }
 image.danger { color: @herder_danger; }
 
-/* What overloads a machine (P44), in the warning colour. */
-.workload-warning { color: @herder_warning; }
+/* A machine's workload (P44): its lines and figures in the dim text colour, what overloads
+   it in the warning colour; no fills, boxes or pills. */
+.sparkline { color: @herder_text_secondary; }
+.workload-figure { font-size: 11px; color: @herder_text_secondary; }
+.workload-count { font-size: 13px; }
+row.machine-row { min-height: 58px; }
+row.machine-row.warned label.subtitle { opacity: 1; }
+.workload-warning, .sparkline.workload-warning, .workload-figure.workload-warning { color: @herder_warning; }
 
 /* A state: a dot and a word. */
 .ds-dot { min-width: 7px; min-height: 7px; border-radius: 4px; background-color: @herder_text_muted; }

@@ -9458,59 +9458,101 @@ fn a_machine_out_of_reach_heads_its_session_offline() {
     assert_eq!(word(SessionStatus::Archived, false), "archived");
 }
 
-/// Machine workload (P44.4): each row's line with its agents and what overloads it, no figures
-/// from a machine without stats, and the page's Workload and Agents working, which opens a
-/// session; an offline machine's page says when it was last seen and labels its figures.
+/// Machine workload (P44.7): each row's reason it is overloaded before its route, its CPU
+/// and memory as lines over the ten minutes of samples this device kept, each with its share
+/// under it, and its agents; no figures from a machine without stats and nothing but when it
+/// was last seen from one offline. The page's Workload draws the same lines over plain rows,
+/// and Agents working opens a session; an offline machine's page says when it was last seen and
+/// labels its figures, with no lines.
 #[gtk::test]
 fn machines_show_their_workload_and_agents_working() {
     adw::init().expect("libadwaita initializes");
+    // Pages switch at once, so each step finds the page it opened.
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
     let window = MainWindow::new(None);
     window.set_sender(Rc::new(|_, _| {
         Box::pin(async { Ok(CommandResult::Applied) })
     }));
     window.set_ops(Rc::new(FakeOps(Rc::default(), Rc::default())));
-    let (fleet, updates) = crate::screenshots::workload_fleet(Timestamp::now());
-    window.show_machines(&fleet);
-    for (key, update) in &updates {
-        window.apply(key, update);
-    }
+    let now = Timestamp::now();
+    let (fleets, updates) = crate::screenshots::workload_fleets(now);
+    // One sample only: the shares, with no line yet.
+    window.show_machines(&fleets[0]);
     window.pick_for_test(crate::lists::Section::Hub);
     window.root().present();
     window.hub_section_for_test(crate::hub::Section::Machines);
     settle(Duration::from_millis(20));
+    assert_eq!(sparklines(&window), 0);
+    assert!(has(&window.hub_texts(), "CPU "), "{:?}", window.hub_texts());
+    for fleet in &fleets[1..] {
+        window.show_machines(fleet);
+    }
+    for (key, update) in &updates {
+        window.apply(key, update);
+    }
+    settle(Duration::from_millis(20));
+    // trash-can-01's and devbox's CPU and memory.
+    assert_eq!(sparklines(&window), 4);
     let texts = window.hub_texts();
+    let newest = crate::workload::host(&HostId::new("trash-can-01"), &fleets[39])
+        .and_then(|host| host.stats.clone())
+        .expect("trash-can-01's stats");
+    let trash_cpu = format!("CPU {}", crate::workload::percent(newest.cpu_percent));
+    let trash_memory = format!(
+        "Mem {}",
+        crate::workload::percent(crate::workload::memory_percent(&newest))
+    );
     for wanted in [
-        "\nCPU 96% · 118 / 128 GB · 3 agents",
-        "High load · Disk almost full",
-        "\nCPU 34% · 12.1 / 32 GB · 1 agent",
+        ">High load</span>",
+        &trash_cpu,
+        &trash_memory,
+        "Offline · 12m ago",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
-    // mac-mini predates stats: its agent counts, with no figures.
-    assert!(
-        texts
-            .iter()
-            .any(|text| text.ends_with("\n1 agent") && !text.contains("CPU")),
-        "mac-mini's line in {texts:?}"
-    );
-    // macbook-air is offline: no stale figures or warnings on its row.
-    for stale in ["CPU 71%", "Low memory"] {
+    let count = |text: &str| texts.iter().filter(|t| *t == text).count();
+    // Three agents on trash-can-01, one each on devbox and mac-mini (which sends no stats),
+    // none on macbook-air, offline.
+    assert_eq!((count("agents"), count("agent")), (1, 2), "{texts:?}");
+    assert_eq!(texts.iter().filter(|t| t.starts_with("CPU ")).count(), 2);
+    // mac-mini's unseen "Mem 99%" only holds its count's place.
+    let shown: Vec<String> = labels(&window)
+        .into_iter()
+        .filter(|label| label.opacity() > 0.0 && label.parent().is_some_and(|p| p.opacity() > 0.0))
+        .map(|label| label.label().to_string())
+        .collect();
+    assert_eq!(shown.iter().filter(|t| t.starts_with("Mem ")).count(), 2);
+    // Only the overloaded shares take the warning colour: CPU and memory on trash-can-01.
+    let warned: Vec<String> = labels(&window)
+        .into_iter()
+        .filter(|label| label.has_css_class("workload-warning"))
+        .map(|label| label.label().to_string())
+        .collect();
+    assert_eq!(warned, [trash_cpu.clone(), trash_memory.clone()]);
+    // No stale figures or warnings on the offline row, nor a figures line.
+    // The row gives the first reason only; the page says each.
+    assert!(!has(&texts, "Low memory"), "{texts:?}");
+    for stale in ["CPU 22%", "Disk almost full", " · 3 agents"] {
         assert!(!has(&texts, stale), "{stale} in {texts:?}");
     }
 
     window.open_machine(&HostId::new("trash-can-01"));
-    settle(Duration::from_millis(50));
+    // Once Machines has slid away.
+    settle(Duration::from_millis(600));
+    assert_eq!(sparklines(&window), 2);
     let texts = window.hub_texts();
     for wanted in [
         "Workload",
-        "High load · Disk almost full",
-        "96%",
+        "High load · Low memory",
+        "Last 10 minutes",
+        &trash_cpu[4..],
         "Load average",
-        "50.2 · 48.7 · 41.3",
+        "50 · 49 · 41",
         "24 cores",
-        "118 / 128 GB",
-        "2 GB of 8 GB",
-        "9 GB free of 1.8 TB",
+        "14.2 GB of 16 GB",
+        "240 GB free of 1.8 TB",
         "12 days",
         "Agents working",
         "Speed up the CI cache",
@@ -9521,6 +9563,9 @@ fn machines_show_their_workload_and_agents_working() {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
     assert!(!has(&texts, "Last known"), "{texts:?}");
+    let mut bars: Vec<gtk::LevelBar> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut bars);
+    assert!(bars.iter().all(|bar| !bar.is_mapped()), "no gauges");
     let agent = window
         .hub_rows()
         .into_iter()
@@ -9538,28 +9583,53 @@ fn machines_show_their_workload_and_agents_working() {
 
     window.pick_for_test(crate::lists::Section::Hub);
     window.open_machine(&HostId::new("macbook-air"));
-    settle(Duration::from_millis(50));
+    settle(Duration::from_millis(600));
+    assert_eq!(sparklines(&window), 0);
     let texts = window.hub_texts();
     for wanted in [
-        "Offline · last seen 2 hr. ago\nLast known figures, from 2 hr. ago",
-        "Low memory · Disk almost full",
-        "15.2 / 16 GB",
-        "9.5 GB of 10 GB",
+        "Last known workload",
+        "Disk almost full",
+        "Last seen",
+        "12 min. ago",
+        "92% · 7.4 / 8 GB",
         "4 GB free of 228 GB",
         "No agent is working on this machine now.",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
+    assert!(!has(&texts, "Last 10 minutes"), "{texts:?}");
 
     // No stats: no Workload at all, never zeros; its agent still shows.
     // Once the page before has slid away: a page still leaving holds its tag.
     window.hub_pop_to_root_for_test();
-    settle(Duration::from_millis(600));
+    settle(Duration::from_millis(1000));
     window.open_machine(&HostId::new("mac-mini"));
-    settle(Duration::from_millis(50));
+    settle(Duration::from_millis(600));
     let texts = window.hub_texts();
     assert!(!texts.iter().any(|text| text == "Workload"), "{texts:?}");
     assert!(has(&texts, "Release notes for 2.4"), "{texts:?}");
+}
+
+/// The labels on the page Hub shows.
+fn labels(window: &MainWindow) -> Vec<gtk::Label> {
+    let mut labels: Vec<gtk::Label> = Vec::new();
+    if let Some(page) = window.hub_page_for_test() {
+        crate::window::find_all_for_test(page.upcast_ref(), &mut labels);
+    }
+    labels.retain(|label| label.is_visible());
+    labels
+}
+
+/// The sparklines on the page Hub shows.
+fn sparklines(window: &MainWindow) -> usize {
+    let mut areas: Vec<gtk::DrawingArea> = Vec::new();
+    if let Some(page) = window.hub_page_for_test() {
+        crate::window::find_all_for_test(page.upcast_ref(), &mut areas);
+    }
+    areas
+        .iter()
+        .filter(|area| area.has_css_class("sparkline"))
+        .count()
 }
 
 /// The board's fleet with home-hub listing `asks` as its pending asks.

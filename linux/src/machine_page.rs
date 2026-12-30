@@ -75,6 +75,8 @@ struct State {
     open_session: Option<OpenSession>,
     /// When a session's turn started, as far as this device follows it.
     turn_started: Option<TurnStarted>,
+    /// Each machine's CPU and memory over the last ten minutes, which Hub keeps.
+    history: crate::workload::Histories,
     all: Vec<Machine>,
     page: Option<Page>,
     backup: HashMap<HostId, Asked<BackupLink>>,
@@ -196,6 +198,11 @@ impl Sections {
 
     pub fn set_turn_started(&self, started: TurnStarted) {
         self.state.borrow_mut().turn_started = Some(started);
+    }
+
+    /// Where Hub keeps each machine's history, for its Workload's lines.
+    pub fn set_history(&self, history: crate::workload::Histories) {
+        self.state.borrow_mut().history = history;
     }
 
     /// Takes the machines: keeps each one's connection changes and round trips, and redraws
@@ -336,8 +343,12 @@ impl Sections {
         let connected = machine.connection == ConnectionState::Connected;
         let now = Timestamp::now();
 
-        let workload =
-            crate::workload::Section::of(crate::workload::host(&machine.host_id, &all), now);
+        let history = self.state.borrow().history.clone();
+        let workload = crate::workload::Section::of(
+            crate::workload::host(&machine.host_id, &all),
+            history.borrow().get(&machine.host_id),
+            now,
+        );
         slots[WORKLOAD].draw(format!("{workload:?}"), || {
             workload
                 .as_ref()

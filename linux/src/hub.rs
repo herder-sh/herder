@@ -14,7 +14,7 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 use herder_client_core::{ConnectionState, FleetMachine, Machine, RouteKind, route_kind};
 use herder_protocol::{
-    CommandBody, CommandResult, HostId, PersonInfo, RemoteAccess, Role, UpdateWhen,
+    CommandBody, CommandResult, HostId, PersonInfo, RemoteAccess, Role, Timestamp, UpdateWhen,
     WireGuardSettings,
 };
 
@@ -30,7 +30,7 @@ use crate::session_view::Sender;
 
 /// Hub's structure: each hub with the machines that sync to it, then the machines that sync
 /// to none.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Structure {
     pub hubs: Vec<HubEntry>,
     /// The machines that sync to no hub.
@@ -38,7 +38,7 @@ pub struct Structure {
 }
 
 /// A hub: its name, this device's connection to it, how far it is reached and what it keeps.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct HubEntry {
     pub host_id: HostId,
     pub name: String,
@@ -57,7 +57,7 @@ pub struct HubEntry {
 
 /// A machine that runs sessions: its name, how this device reaches it, whether you are a
 /// member there, and its workload: its figures, its agents working and what overloads it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct MachineRow {
     pub host_id: HostId,
     pub name: String,
@@ -66,9 +66,16 @@ pub struct MachineRow {
     /// route through its hub failed.
     pub dot: &'static str,
     pub member: bool,
-    /// Its workload: "CPU 34% · 12.1 / 32 GB · 3 agents"; only its agents without stats.
-    pub workload: Option<String>,
-    /// What overloads it: "High load · Disk almost full".
+    /// Whether it is offline: no route reaches it and its hub does not hear from it. Its row
+    /// then says when it was last seen, and nothing more.
+    pub offline: bool,
+    /// When its hub last heard from it, when one lists it.
+    pub last_seen: Option<Timestamp>,
+    /// Its CPU and memory now, while its hub hears from it and it sends stats.
+    pub figures: Option<crate::workload::Figures>,
+    /// Its agents working.
+    pub agents: usize,
+    /// Why it is overloaded, its first reason: "High load".
     pub warning: Option<String>,
 }
 
@@ -108,21 +115,24 @@ impl Structure {
             .iter()
             .filter(|m| !is_hub(m))
             .map(|machine| {
+                let listed = crate::workload::host(&machine.host_id, machines);
+                let reach = reach(machine, heard.contains(&&machine.host_id), machines);
+                let offline = reach == "Offline";
                 // An offline machine's figures are stale: its page shows them, labelled.
-                let stats = crate::workload::host(&machine.host_id, machines)
-                    .filter(|host| host.online)
+                let stats = listed
+                    .filter(|host| host.online && !offline)
                     .and_then(|host| host.stats.as_ref());
                 MachineRow {
                     host_id: machine.host_id.clone(),
                     name: machine.name.clone(),
-                    reach: reach(machine, heard.contains(&&machine.host_id), machines),
+                    reach,
                     dot: dot(machine, machines),
                     member: machine.role == Some(Role::Member),
-                    workload: crate::workload::row_line(
-                        stats,
-                        crate::workload::running(machine).len(),
-                    ),
-                    warning: stats.and_then(|stats| crate::workload::warnings(&stats.warnings)),
+                    offline,
+                    last_seen: listed.map(|host| host.last_seen),
+                    figures: stats.map(crate::workload::Figures::of),
+                    agents: crate::workload::running(machine).len(),
+                    warning: stats.and_then(|stats| crate::workload::reason(&stats.warnings)),
                 }
             })
             .collect();
@@ -417,6 +427,8 @@ pub struct HubPage {
     page: adw::PreferencesPage,
     machines: Machines,
     sections: Sections,
+    /// Each machine's CPU and memory over the last ten minutes, as its hub's samples came in.
+    history: crate::workload::Histories,
     state: Rc<RefCell<HubState>>,
     /// Add's A device of yours, greyed while this device has no machine to share.
     add_device: adw::ActionRow,
@@ -657,9 +669,14 @@ impl HubPage {
             page,
             machines: Machines::default(),
             sections: Sections::default(),
+            history: crate::workload::Histories::default(),
             state: Rc::default(),
             add_device: rows[0].1.clone(),
         };
+        this.sections.set_history(this.history.clone());
+        // An overloaded row's warning words take the style's own warning colour.
+        let restyled = this.clone();
+        adw::StyleManager::default().connect_dark_notify(move |_| restyled.refresh());
         this.add_device.set_sensitive(false);
         for (section, button) in &buttons {
             let (shower, section) = (this.clone(), *section);
@@ -815,6 +832,7 @@ impl HubPage {
             return;
         }
         self.state.borrow_mut().all = machines.to_vec();
+        crate::workload::record(&mut self.history.borrow_mut(), machines);
         // A machine that knows this device as a person lists the machines to share.
         self.add_device
             .set_sensitive(machines.iter().any(|m| m.person_id.is_some()));
@@ -878,10 +896,13 @@ impl HubPage {
             .collect();
         let section = self.state.borrow().section;
         let providers = provider_accounts(&machines);
+        let dark = adw::StyleManager::default().is_dark();
         let drawn = (
             structure,
             cards,
-            format!("{section:?} {problems:?} {directory:?} {left:?} {failures:?} {providers:?}"),
+            format!(
+                "{section:?} {problems:?} {directory:?} {left:?} {failures:?} {providers:?} {dark}"
+            ),
         );
         if self.state.borrow().drawn.as_ref() == Some(&drawn) {
             return;
@@ -1468,21 +1489,41 @@ impl HubPage {
         row
     }
 
+    /// A machine's row: its dot, its name and one line, how this device reaches it after why
+    /// it is overloaded in the warning colour; then its CPU and memory over the last ten
+    /// minutes and its agents working. An offline machine's line says when it was last seen,
+    /// and nothing more.
     fn machine_row(&self, machine: &MachineRow) -> adw::ActionRow {
-        let mut subtitle = if machine.member {
-            format!("{} · Member", machine.reach)
-        } else {
-            machine.reach.clone()
-        };
-        if let Some(workload) = &machine.workload {
-            subtitle = format!("{subtitle}\n{workload}");
+        let now = Timestamp::now();
+        let mut parts = vec![machine.reach.clone()];
+        if machine.offline
+            && let Some(seen) = machine.last_seen
+        {
+            parts.push(crate::workload::seen_ago(seen, now));
+        }
+        if machine.member {
+            parts.push("Member".to_owned());
+        }
+        let mut subtitle = glib::markup_escape_text(&parts.join(" · ")).to_string();
+        let warning = machine.warning.as_ref().filter(|_| !machine.offline);
+        if let Some(warning) = warning {
+            // The line is drawn whole (`.warned`), so the warning reads at full strength and
+            // the route dims as a subtitle does.
+            let colour = crate::theme::warning(adw::StyleManager::default().is_dark());
+            subtitle = format!(
+                "<span foreground=\"{colour}\">{}</span><span alpha=\"55%\"> · {subtitle}</span>",
+                glib::markup_escape_text(warning)
+            );
         }
         let row = adw::ActionRow::builder()
             .title(glib::markup_escape_text(&machine.name))
-            .subtitle(glib::markup_escape_text(&subtitle))
-            .subtitle_lines(0)
+            .subtitle(subtitle)
             .activatable(true)
             .build();
+        row.add_css_class("machine-row");
+        if warning.is_some() {
+            row.add_css_class("warned");
+        }
         let dot = gtk::Box::builder().valign(gtk::Align::Center).build();
         dot.add_css_class("dot");
         dot.add_css_class(machine.dot);
@@ -1495,15 +1536,15 @@ impl HubPage {
         dot.set_margin_start(12);
         slot.append(&dot);
         row.add_prefix(&slot);
-        if let Some(warning) = &machine.warning {
-            let sign = gtk::Box::builder()
-                .spacing(6)
-                .valign(gtk::Align::Center)
-                .build();
-            sign.add_css_class("workload-warning");
-            sign.append(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
-            sign.append(&gtk::Label::new(Some(warning)));
-            row.add_suffix(&sign);
+        if !machine.offline {
+            let history = self.history.borrow();
+            if let Some(figures) = crate::workload::row_figures(
+                machine.figures.as_ref(),
+                history.get(&machine.host_id),
+                machine.agents,
+            ) {
+                row.add_suffix(&figures);
+            }
         }
         row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
         let page = self.clone();
