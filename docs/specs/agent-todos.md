@@ -702,6 +702,18 @@ no New task, the area picker, lanes, a native task's project, Done today, the Ne
 wording and the Timeline are the same. One addition: a tracker item whose tracker project feeds
 no herder project asks on its page which project to run it in before Start.
 
+## Decided in P43.8
+
+A card that changes stage or lane moves there, in about 0.35 s, easing out with no overshoot,
+glow, tint or landing highlight; only a card moving between places animates, never a refresh
+or a change of project, area, search, lanes or the Done fold, and the open task's page stays as
+it is. Mac and iPhone slide it (#1677). The web app glides it with a transform from where it
+was (FLIP, keyed by the task), and the cards around it follow; reduced motion moves it without
+animating. The Linux app keeps each card's widget across redraws, so a moved card is the same
+widget in its new place: it slides open there while the gap it left closes, as a GTK 4 board
+of separate column boxes cannot cheaply glide a widget from one box to another; with
+animations off it shows at once.
+
 ## Work items
 
 | Item | Scope |
@@ -713,3 +725,4 @@ no herder project asks on its page which project to run it in before Start.
 | [P43.5 · [CONTRACT] Stages, acceptance criteria and project areas](https://github.com/herder-sh/herder/issues/1599) | Status `checking` (on the wire `active` plus `checking: true`), acceptance `criteria` that only a separate checker session records (`record_task_check`, the `check` tool), `done` needing them all passed, `check_failures` and `checked_by`, and Send back as `reply_to_task` with `send_back`. Project areas (`list_project_areas`, `change_project_area`, a store migration), a task's `area`, and tracker items routed by Basecamp list or Jira component or label (`TrackerTask.area_id`). `herder-client-core`'s `task_stage`, `check_count` and `needs_you`, through the FFI. |
 | [P43.6 · Tasks board on Linux](https://github.com/herder-sh/herder/issues/1605) | The board in the Linux app on P43.5's contract: the five columns, lanes by area and by project, the area bar and filter, the task page with Send back and the area picker, the areas sheet with each area's page (owners edit), and the empty, loading, error and offline states. |
 | [P43.7 · Tasks board on the web](https://github.com/herder-sh/herder/issues/1606) | The same board, task page and areas in the web app. |
+| [P43.8 · Animate a card moving between board columns](https://github.com/herder-sh/herder/issues/1653) | A card changing stage or lane moves there on Mac, iPhone, the web and Linux; refreshes and view changes don't animate; reduced motion crossfades or doesn't animate. |

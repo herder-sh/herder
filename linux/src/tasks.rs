@@ -213,7 +213,32 @@ struct State {
     syncing: bool,
     /// Sends the answers to the asks on the board.
     answers: Answers,
+    /// Each card on the board, kept from one drawing to the next so a card that moves is the
+    /// same widget in its new place.
+    slots: HashMap<CardKey, Slot>,
+    /// Where each card was drawn last, and the view it was drawn in.
+    places: HashMap<CardKey, Place>,
+    placed_in: Option<View>,
 }
+
+/// A card on the board: its box, in a revealer that slides it open where it arrives.
+#[derive(Clone)]
+struct Slot {
+    revealer: gtk::Revealer,
+    body: gtk::Box,
+}
+
+/// Where a card was drawn: its lane, its column, its place in that cell and its height.
+#[derive(Clone)]
+struct Place {
+    lane: LaneOf,
+    column: usize,
+    at: usize,
+    height: i32,
+}
+
+/// How long a card takes to open in its new place and to close the gap in its old one.
+const MOVE_MS: u32 = 350;
 
 /// The Tasks board. Cheap to clone.
 // screen: tasks
@@ -637,6 +662,12 @@ impl TasksPage {
     /// The card whose page shows.
     pub fn opened(&self) -> Option<CardKey> {
         self.state.borrow().open.clone()
+    }
+
+    /// Takes `entries` as `hub`'s list of native tasks, as if it had just answered.
+    #[cfg(test)]
+    pub fn took_ledger_for_test(&self, hub: HostId, entries: Vec<LedgerEntry>) {
+        self.took(hub, |state| &mut state.ledger, Ok(entries));
     }
 
     /// Presses `key` on the page, as the keyboard does.
@@ -1308,20 +1339,107 @@ impl TasksPage {
         }
         let mut row = 1;
         let found: usize = drawn.board.counts.iter().sum();
+        // A card that went to another column or lane, with the view unchanged, slides open in
+        // its new place while the gap it left closes. Cards keep their widgets, so the rest
+        // stay as they are.
+        let (was, animate) = {
+            let mut state = self.state.borrow_mut();
+            let mut was = std::mem::take(&mut state.places);
+            // Each card's height as it is on screen, before it moves.
+            for (key, place) in &mut was {
+                if let Some(slot) = state.slots.get(key) {
+                    place.height = slot.revealer.height();
+                }
+            }
+            let same_view = state.placed_in.as_ref() == Some(&drawn.view);
+            state.placed_in = Some(drawn.view.clone());
+            let animate =
+                same_view && gtk::Settings::default().is_some_and(|s| s.is_gtk_enable_animations());
+            (was, animate)
+        };
+        let mut placed: HashMap<CardKey, Place> = HashMap::new();
+        let mut arriving: Vec<gtk::Revealer> = Vec::new();
+        let mut cells: Vec<(LaneOf, usize, gtk::Box)> = Vec::new();
         for lane in &drawn.board.lanes {
             if lane.of != LaneOf::All {
                 grid.attach(&lane_head(&lane.title, lane.count), 0, row, 5, 1);
                 row += 1;
             }
             for (at, cell) in lane.cells.iter().enumerate() {
-                let stack = gtk::Box::new(gtk::Orientation::Vertical, 8);
+                let stack = gtk::Box::new(gtk::Orientation::Vertical, 0);
                 stack.set_valign(gtk::Align::Start);
-                for card in cell {
-                    stack.append(&self.card_widget(card, drawn, &lane.of));
+                for (index, card) in cell.iter().enumerate() {
+                    let slot = self.card_widget(card, drawn, &lane.of);
+                    let moved = animate
+                        && was
+                            .get(&card.key)
+                            .is_some_and(|old| old.lane != lane.of || old.column != at);
+                    if moved {
+                        // Out of a window, a revealer closes at once.
+                        slot.revealer.set_reveal_child(false);
+                        arriving.push(slot.revealer.clone());
+                    }
+                    stack.append(&slot.revealer);
+                    placed.insert(
+                        card.key.clone(),
+                        Place {
+                            lane: lane.of.clone(),
+                            column: at,
+                            at: index,
+                            height: 0,
+                        },
+                    );
                 }
                 grid.attach(&stack, at as i32, row, 1, 1);
+                cells.push((lane.of.clone(), at, stack));
             }
             row += 1;
+        }
+        // Where each moved card was, a gap of its height that closes.
+        let mut closing: Vec<gtk::Revealer> = Vec::new();
+        if animate {
+            let mut gone: Vec<&Place> = was
+                .iter()
+                .filter(|(key, old)| {
+                    placed
+                        .get(*key)
+                        .is_some_and(|now| now.lane != old.lane || now.column != old.column)
+                })
+                .map(|(_, old)| old)
+                .collect();
+            gone.sort_by_key(|old| old.at);
+            for old in gone {
+                let Some((_, _, stack)) = cells
+                    .iter()
+                    .find(|(lane, column, _)| *lane == old.lane && *column == old.column)
+                else {
+                    continue;
+                };
+                let space = gtk::Box::new(gtk::Orientation::Vertical, 0);
+                space.set_height_request(old.height);
+                let gap = gtk::Revealer::builder()
+                    .transition_type(gtk::RevealerTransitionType::SlideDown)
+                    .transition_duration(MOVE_MS)
+                    .reveal_child(true)
+                    .child(&space)
+                    .build();
+                let mut before = None;
+                let mut child = stack.first_child();
+                for _ in 0..old.at {
+                    let Some(next) = child else { break };
+                    child = next.next_sibling();
+                    before = Some(next);
+                }
+                stack.insert_child_after(&gap, before.as_ref());
+                gap.connect_child_revealed_notify(|gap| {
+                    if !gap.is_child_revealed()
+                        && let Some(stack) = gap.parent().and_downcast::<gtk::Box>()
+                    {
+                        stack.remove(gap);
+                    }
+                });
+                closing.push(gap);
+            }
         }
         if found == 0 {
             let none = gtk::Label::builder()
@@ -1356,18 +1474,43 @@ impl TasksPage {
         }
         self.board.append(&grid);
         crate::asks::refocus(&self.board, focused);
+        // On screen now, so these animate.
+        for revealer in arriving {
+            revealer.set_reveal_child(true);
+        }
+        for gap in closing {
+            gap.set_reveal_child(false);
+        }
+        let mut state = self.state.borrow_mut();
+        state.slots.retain(|key, _| placed.contains_key(key));
+        state.places = placed;
     }
 
     /// A card: its title, the ask, where it belongs, its live work, how it came in, and a
     /// footer with its checks, PR, tracker and button.
     // screen: task-card
-    fn card_widget(&self, card: &Card, drawn: &Drawn, lane: &LaneOf) -> gtk::Widget {
-        let body = gtk::Box::new(gtk::Orientation::Vertical, 4);
-        body.add_css_class("tasks-card");
-        body.set_focusable(true);
+    fn card_widget(&self, card: &Card, drawn: &Drawn, lane: &LaneOf) -> Slot {
+        let kept = self.state.borrow().slots.get(&card.key).cloned();
+        let slot = kept.unwrap_or_else(|| {
+            let slot = self.new_slot(&card.key);
+            self.state
+                .borrow_mut()
+                .slots
+                .insert(card.key.clone(), slot.clone());
+            slot
+        });
+        if let Some(stack) = slot.revealer.parent().and_downcast::<gtk::Box>() {
+            stack.remove(&slot.revealer);
+        }
+        let body = &slot.body;
+        while let Some(child) = body.first_child() {
+            body.remove(&child);
+        }
         body.update_property(&[gtk::accessible::Property::Label(&card.title)]);
         if drawn.open.as_ref() == Some(&card.key) {
             body.add_css_class("selected");
+        } else {
+            body.remove_css_class("selected");
         }
         body.append(&text(&card.title, &["tasks-card-title"]));
         if let Some(pending) = &card.pending {
@@ -1489,13 +1632,29 @@ impl TasksPage {
         {
             body.append(&footer);
         }
+        slot
+    }
+
+    /// A card's widgets, which open its page on a click, Enter or Space.
+    fn new_slot(&self, key: &CardKey) -> Slot {
+        let body = gtk::Box::new(gtk::Orientation::Vertical, 4);
+        body.add_css_class("tasks-card");
+        body.set_focusable(true);
+        // The gap below it is the card's, so it closes with the card.
+        body.set_margin_bottom(8);
+        let revealer = gtk::Revealer::builder()
+            .transition_type(gtk::RevealerTransitionType::SlideDown)
+            .transition_duration(MOVE_MS)
+            .reveal_child(true)
+            .child(&body)
+            .build();
         let click = gtk::GestureClick::new();
-        let (page, key) = (self.clone(), card.key.clone());
+        let (page, opens) = (self.clone(), key.clone());
         // A click on one of its buttons is the button's: the button claims it.
-        click.connect_released(move |_, _, _, _| page.open(Some(key.clone())));
+        click.connect_released(move |_, _, _, _| page.open(Some(opens.clone())));
         body.add_controller(click);
         let keys = gtk::EventControllerKey::new();
-        let (page, key) = (self.clone(), card.key.clone());
+        let (page, key) = (self.clone(), key.clone());
         keys.connect_key_pressed(move |_, pressed, _, _| {
             if matches!(
                 pressed,
@@ -1507,7 +1666,7 @@ impl TasksPage {
             glib::Propagation::Proceed
         });
         body.add_controller(keys);
-        body.upcast()
+        Slot { revealer, body }
     }
 
     /// A Needs-you card's button.
