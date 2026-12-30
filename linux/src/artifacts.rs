@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
-use herder_protocol::{Attachment, AttachmentId, Timestamp};
+use herder_protocol::{ArtifactVersion, Attachment, AttachmentId, Timestamp};
 
 use crate::images::{Fetch, size};
 use crate::transcript::{hbox, vbox};
@@ -29,6 +29,8 @@ pub struct Artifact {
     pub url: Option<String>,
     /// When `url` stops working; `None` when it never does.
     pub expires_at: Option<Timestamp>,
+    /// Which artifact it is a version of; `None` when the publish has no history.
+    pub version: Option<ArtifactVersion>,
 }
 
 /// How an artifact shows, by its name's extension, as the daemon picks its media type.
@@ -93,16 +95,17 @@ impl Artifact {
             .then_some(url)
     }
 
-    /// The card's second line: "PNG · 1 KB · Public link".
-    pub fn meta(&self, now: Timestamp) -> String {
-        let reach = if self.link(now).is_some() {
-            "Public link"
-        } else if self.url.is_none() {
-            "No public link"
-        } else {
-            "Link expired"
-        };
-        format!("{} · {reach}", self.summary())
+    /// The line under it in the thread: "Sign-up screens · PNG · 774 KB".
+    pub fn caption(&self) -> String {
+        format!("{} · {}", self.title, self.summary())
+    }
+
+    /// Whether `other` is a version of the same artifact. A publish without history is its own.
+    pub fn same(&self, other: &Artifact) -> bool {
+        match (&self.version, &other.version) {
+            (Some(a), Some(b)) => a.artifact_id == b.artifact_id,
+            _ => self.attachment.attachment_id == other.attachment.attachment_id,
+        }
     }
 
     pub fn icon(&self) -> &'static str {
@@ -138,6 +141,48 @@ impl Artifact {
         std::fs::write(&file, data).map_err(|e| e.to_string())?;
         Ok(file)
     }
+}
+
+/// The session's artifacts, oldest first.
+pub fn all(entries: &[crate::session::Entry]) -> Vec<Artifact> {
+    entries
+        .iter()
+        .filter_map(|entry| match entry {
+            crate::session::Entry::Artifact(artifact) => Some(artifact.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The versions of `artifact` in `all`, oldest first: itself alone when it has no history.
+pub fn versions(all: &[Artifact], artifact: &Artifact) -> Vec<Artifact> {
+    let mut found: Vec<Artifact> = all.iter().filter(|a| a.same(artifact)).cloned().collect();
+    if found.is_empty() {
+        found.push(artifact.clone());
+    }
+    found
+}
+
+/// Which version `artifact` is, from 1, and how many there are.
+pub fn version_of(all: &[Artifact], artifact: &Artifact) -> (usize, usize) {
+    let found = versions(all, artifact);
+    let at = found
+        .iter()
+        .position(|a| a.attachment.attachment_id == artifact.attachment.attachment_id)
+        .unwrap_or(found.len() - 1);
+    (at + 1, found.len())
+}
+
+/// The artifacts, each once at its newest version, in the order first published.
+pub fn latest(all: &[Artifact]) -> Vec<Artifact> {
+    let mut shown: Vec<Artifact> = Vec::new();
+    for artifact in all {
+        match shown.iter_mut().find(|known| known.same(artifact)) {
+            Some(known) => *known = artifact.clone(),
+            None => shown.push(artifact.clone()),
+        }
+    }
+    shown
 }
 
 /// Where Download saves `name` in `folder`: its own name, numbered as a file manager numbers
@@ -343,96 +388,149 @@ fn save_as(widget: &gtk::Widget, artifact: &Artifact, hooks: &Hooks) {
     });
 }
 
-/// The artifact as a card in the thread: a picture of it, then its title, type and size with
-/// its actions. The picture opens the viewer too.
-pub fn card(artifact: &Artifact, hooks: &Hooks) -> gtk::Box {
-    let frame = vbox(0);
-    frame.add_css_class("artifact-card");
-    let kind = artifact.kind();
+/// A menu of `artifact`'s versions in `all`, newest first, each an `action` with its
+/// attachment's id.
+fn versions_menu(all: &[Artifact], artifact: &Artifact, action: &str) -> gio::Menu {
+    let menu = gio::Menu::new();
+    let found = versions(all, artifact);
+    let count = found.len();
+    for (at, version) in found.iter().enumerate().rev() {
+        let label = if at + 1 == count {
+            format!("Version {} · latest · {}", at + 1, version.summary())
+        } else {
+            format!("Version {} · {}", at + 1, version.summary())
+        };
+        let item = gio::MenuItem::new(Some(&label), None);
+        item.set_action_and_target_value(
+            Some(action),
+            Some(&version.attachment.attachment_id.as_str().to_variant()),
+        );
+        menu.append_item(&item);
+    }
+    menu
+}
+
+/// The artifact in the thread. The newest version of one shows in full: a picture as wide as
+/// the thread at its own aspect, never enlarged, or a text's first lines, then one quiet line
+/// of its title, type and size with its versions, Open in browser and a menu. An earlier
+/// version is one quiet line. A click on the picture or the line opens the viewer.
+// screen: artifacts
+pub fn card(artifact: &Artifact, all: &[Artifact], hooks: &Hooks) -> gtk::Box {
+    let frame = vbox(4);
+    frame.add_css_class("artifact");
     let id = artifact.attachment.attachment_id.clone();
-    let open_button = crate::design::button("Open", crate::design::Kind::Secondary);
-    open_button.set_tooltip_text(Some("Open in the viewer"));
-    let actions = gio::SimpleActionGroup::new();
-    let download_action = gio::SimpleAction::new("download", None);
-    if matches!(kind, Kind::Image | Kind::Text) {
-        let thumbnail = hbox(0);
-        thumbnail.add_css_class("artifact-thumbnail");
-        thumbnail.append(&loading());
+    let (number, count) = version_of(all, artifact);
+    let opener = |widget: &gtk::Widget| {
         let click = gtk::GestureClick::new();
-        let open = Rc::clone(&hooks.open);
-        let opened = id.clone();
+        let (open, opened) = (Rc::clone(&hooks.open), id.clone());
         click.connect_released(move |_, _, _, _| open(opened.clone()));
-        thumbnail.add_controller(click);
-        thumbnail.set_cursor_from_name(Some("pointer"));
-        frame.append(&thumbnail);
-        frame.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        let shown = thumbnail.downgrade();
+        widget.add_controller(click);
+        widget.set_cursor_from_name(Some("pointer"));
+    };
+    if number < count {
+        frame.add_css_class("artifact-earlier");
+        let line = gtk::Button::builder()
+            .label(format!(
+                "{} · version {number} of {count}, updated below",
+                artifact.title
+            ))
+            .tooltip_text("Open this version in the viewer")
+            .css_classes(["flat", "caption", "dim-label", "artifact-line"])
+            .halign(gtk::Align::Start)
+            .build();
+        if let Some(label) = line.child().and_downcast::<gtk::Label>() {
+            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        }
+        let (open, opened) = (Rc::clone(&hooks.open), id.clone());
+        line.connect_clicked(move |_| open(opened.clone()));
+        frame.append(&line);
+        return frame;
+    }
+    let kind = artifact.kind();
+    if matches!(kind, Kind::Image | Kind::Text) {
+        // A vertical box hands the picture its width to fit its height to.
+        let media = vbox(0);
+        media.add_css_class("artifact-media");
+        media.set_halign(gtk::Align::Fill);
+        media.append(&loading());
+        opener(media.upcast_ref());
+        frame.append(&media);
+        let shown = media.downgrade();
         hooks.store.load(&id, move |data| {
-            if let Some(thumbnail) = shown.upgrade() {
-                fill_thumbnail(&thumbnail, kind, data);
+            if let Some(media) = shown.upgrade() {
+                fill_media(&media, kind, data);
             }
         });
     }
-    // Open, Download and opening the file without a link wait for the bytes.
     let now = Timestamp::now();
+    let actions = gio::SimpleActionGroup::new();
+    let download_action = gio::SimpleAction::new("download", None);
     let browse_action = gio::SimpleAction::new("browse", None);
+    // Download and opening the file without a link wait for the bytes.
     let ready = hooks.store.get(&id).is_some_and(|data| data.is_ok());
-    open_button.set_sensitive(ready);
     download_action.set_enabled(ready);
     let linked = artifact.link(now).is_some();
     browse_action.set_enabled(ready || linked);
     if !ready {
-        let open_button = open_button.downgrade();
         let (download_action, browse_action) = (download_action.clone(), browse_action.clone());
         hooks.store.load(&id, move |data| {
-            if let Some(button) = open_button.upgrade() {
-                button.set_sensitive(data.is_ok());
-            }
             download_action.set_enabled(data.is_ok());
             browse_action.set_enabled(linked || data.is_ok());
         });
     }
 
-    let footer = hbox(12);
-    footer.add_css_class("artifact-footer");
-    let icon = gtk::Image::from_icon_name(artifact.icon());
-    icon.add_css_class("dim-label");
-    icon.set_valign(gtk::Align::Start);
-    footer.append(&icon);
-    let texts = vbox(2);
-    texts.set_hexpand(true);
-    texts.append(
-        &gtk::Label::builder()
-            .label(&artifact.title)
-            .xalign(0.0)
-            .wrap(true)
-            .css_classes(["heading"])
-            .build(),
-    );
-    texts.append(
-        &gtk::Label::builder()
-            .label(artifact.meta(now))
-            .xalign(0.0)
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .css_classes(["caption", "dim-label"])
-            .build(),
-    );
-    footer.append(&texts);
-
-    // Open in browser and Open are the card's actions; the rest wait in its menu.
+    let caption = hbox(2);
+    caption.add_css_class("artifact-caption");
+    if kind != Kind::Image {
+        let icon = gtk::Image::from_icon_name(artifact.icon());
+        icon.add_css_class("dim-label");
+        icon.set_margin_end(4);
+        caption.append(&icon);
+    }
+    let text = gtk::Label::builder()
+        .label(artifact.caption())
+        .xalign(0.0)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .tooltip_text("Open in the viewer")
+        .css_classes(["caption", "dim-label"])
+        .build();
+    opener(text.upcast_ref());
+    caption.append(&text);
+    if count > 1 {
+        let open = Rc::clone(&hooks.open);
+        let version = gio::SimpleAction::new("version", Some(glib::VariantTy::STRING));
+        version.connect_activate(move |_, target| {
+            if let Some(id) = target.and_then(glib::Variant::str) {
+                open(AttachmentId::new(id));
+            }
+        });
+        actions.add_action(&version);
+        caption.append(
+            &gtk::MenuButton::builder()
+                .label(format!("Version {number} of {count}"))
+                .menu_model(&versions_menu(all, artifact, "artifact.version"))
+                .tooltip_text("Earlier versions")
+                .css_classes(["flat", "caption", "dim-label", "artifact-versions"])
+                .valign(gtk::Align::Center)
+                .build(),
+        );
+    }
     let browser_button = gtk::Button::builder()
         .icon_name("web-browser-symbolic")
         .tooltip_text("Open in browser")
         .action_name("artifact.browse")
         .valign(gtk::Align::Center)
+        .css_classes(["flat", "dim-label", "artifact-action"])
         .build();
     browser_button.update_property(&[gtk::accessible::Property::Label("Open in browser")]);
-    footer.append(&browser_button);
-    let open = Rc::clone(&hooks.open);
-    let opened = id.clone();
-    open_button.connect_clicked(move |_| open(opened.clone()));
-    footer.append(&open_button);
+    caption.append(&browser_button);
+
     let menu = gio::Menu::new();
+    menu.append(Some("Open"), Some("artifact.open"));
+    let open_action = gio::SimpleAction::new("open", None);
+    let (open, opened) = (Rc::clone(&hooks.open), id.clone());
+    open_action.connect_activate(move |_, _| open(opened.clone()));
+    actions.add_action(&open_action);
     menu.append(Some("Download"), Some("artifact.download"));
     let (shown, saver) = (artifact.clone(), hooks.clone());
     download_action.connect_activate(move |_, _| download(&shown, &saver));
@@ -457,16 +555,16 @@ pub fn card(artifact: &Artifact, hooks: &Hooks) -> gtk::Box {
     });
     actions.add_action(&browse_action);
     frame.insert_action_group("artifact", Some(&actions));
-    footer.append(
+    caption.append(
         &gtk::MenuButton::builder()
             .icon_name("view-more-symbolic")
             .menu_model(&menu)
             .valign(gtk::Align::Center)
             .tooltip_text(format!("More for {}", artifact.title))
-            .css_classes(["flat"])
+            .css_classes(["flat", "dim-label", "artifact-action"])
             .build(),
     );
-    frame.append(&footer);
+    frame.append(&caption);
     frame
 }
 
@@ -481,29 +579,23 @@ fn loading() -> gtk::Widget {
     spinner.upcast()
 }
 
-/// The card's picture of the artifact, once its bytes are in.
-fn fill_thumbnail(thumbnail: &gtk::Box, kind: Kind, data: &Data) {
-    while let Some(child) = thumbnail.first_child() {
-        thumbnail.remove(&child);
+/// The picture of the artifact, or a text's first lines, once its bytes are in.
+fn fill_media(media: &gtk::Box, kind: Kind, data: &Data) {
+    while let Some(child) = media.first_child() {
+        media.remove(&child);
     }
     let widget: gtk::Widget = match (kind, data) {
         (Kind::Image, Ok(bytes)) => match gdk::Texture::from_bytes(bytes) {
             Ok(texture) => {
-                let height = texture.height().min(280);
-                gtk::Picture::builder()
-                    .paintable(&texture)
-                    .content_fit(gtk::ContentFit::Contain)
-                    .can_shrink(true)
-                    .hexpand(true)
-                    .height_request(height)
-                    .build()
-                    .upcast()
+                let picture = crate::images::Inline::new(&texture);
+                picture.set_hexpand(true);
+                picture.upcast()
             }
             Err(_) => unavailable("This picture cannot be shown."),
         },
         (Kind::Text, Ok(bytes)) => {
             let head = String::from_utf8_lossy(&bytes[..bytes.len().min(4 * 1024)]);
-            let lines: Vec<&str> = head.lines().take(14).collect();
+            let lines: Vec<&str> = head.lines().take(10).collect();
             gtk::Label::builder()
                 .label(lines.join("\n"))
                 .xalign(0.0)
@@ -517,7 +609,7 @@ fn fill_thumbnail(thumbnail: &gtk::Box, kind: Kind, data: &Data) {
         (_, Err(why)) => unavailable(why),
         _ => return,
     };
-    thumbnail.append(&widget);
+    media.append(&widget);
 }
 
 fn unavailable(why: &str) -> gtk::Widget {
@@ -573,6 +665,7 @@ impl Zoom {
 }
 
 struct ViewerState {
+    /// The session's artifacts, every version of each.
     artifacts: Vec<Artifact>,
     current: AttachmentId,
     zoom: Zoom,
@@ -590,6 +683,7 @@ pub struct Viewer {
     next: gtk::Button,
     zooms: gtk::Box,
     percent: gtk::Button,
+    versions: gtk::MenuButton,
     copy: gtk::Button,
     browser: gtk::Button,
     save: gtk::Button,
@@ -634,8 +728,13 @@ impl Viewer {
         let save = header_button("document-save-as-symbolic", "Save as (Shift+Ctrl+S)");
         let title = adw::WindowTitle::new("Artifact", "");
         let header = adw::HeaderBar::builder().title_widget(&title).build();
+        let versions = gtk::MenuButton::builder()
+            .tooltip_text("Versions")
+            .css_classes(["flat"])
+            .build();
         header.pack_start(&previous);
         header.pack_start(&next);
+        header.pack_start(&versions);
         header.pack_end(&save);
         header.pack_end(&copy);
         header.pack_end(&browser);
@@ -663,6 +762,7 @@ impl Viewer {
             next,
             zooms,
             percent,
+            versions,
             copy,
             browser,
             save,
@@ -739,6 +839,17 @@ impl Viewer {
             }),
         );
         this.dialog.add_controller(shortcuts);
+        let actions = gio::SimpleActionGroup::new();
+        let version = gio::SimpleAction::new("version", Some(glib::VariantTy::STRING));
+        let viewer = this.clone();
+        version.connect_activate(move |_, target| {
+            if let Some(id) = target.and_then(glib::Variant::str) {
+                viewer.show_version(AttachmentId::new(id));
+            }
+        });
+        actions.add_action(&version);
+        this.dialog.insert_action_group("viewer", Some(&actions));
+        this.add_gestures();
         // Refit as the dialog resizes.
         let viewer = this.clone();
         this.scroller
@@ -755,6 +866,69 @@ impl Viewer {
 
     pub fn dialog(&self) -> &adw::Dialog {
         &self.dialog
+    }
+
+    /// A picture zooms with a pinch or Ctrl and the wheel, and pans by dragging.
+    fn add_gestures(&self) {
+        let pinch = gtk::GestureZoom::new();
+        let start = Rc::new(std::cell::Cell::new(1.0));
+        let (viewer, started) = (self.clone(), Rc::clone(&start));
+        pinch.connect_begin(move |_, _| started.set(viewer.scale()));
+        let viewer = self.clone();
+        pinch.connect_scale_changed(move |_, factor| {
+            viewer.zoom(Zoom::Scale(start.get() * factor));
+        });
+        self.scroller.add_controller(pinch);
+
+        let wheel = gtk::EventControllerScroll::new(gtk::EventControllerScrollFlags::VERTICAL);
+        let viewer = self.clone();
+        wheel.connect_scroll(move |wheel, _, dy| {
+            let ctrl = wheel
+                .current_event_state()
+                .contains(gdk::ModifierType::CONTROL_MASK);
+            if !ctrl || viewer.state.borrow().picture.is_none() {
+                return glib::Propagation::Proceed;
+            }
+            viewer.zoom(Zoom::Scale(viewer.scale() * (-dy * 0.1).exp()));
+            glib::Propagation::Stop
+        });
+        self.scroller.add_controller(wheel);
+
+        let drag = gtk::GestureDrag::new();
+        let from = Rc::new(std::cell::Cell::new((0.0, 0.0)));
+        let (viewer, origin) = (self.clone(), Rc::clone(&from));
+        drag.connect_drag_begin(move |_, _, _| {
+            let scroller = &viewer.scroller;
+            origin.set((
+                scroller.hadjustment().value(),
+                scroller.vadjustment().value(),
+            ));
+        });
+        let viewer = self.clone();
+        drag.connect_drag_update(move |_, dx, dy| {
+            if viewer.state.borrow().picture.is_none() {
+                return;
+            }
+            let (x, y) = from.get();
+            viewer.scroller.hadjustment().set_value(x - dx);
+            viewer.scroller.vadjustment().set_value(y - dy);
+        });
+        self.scroller.add_controller(drag);
+    }
+
+    /// Shows the version `id` of the artifact shown.
+    pub fn show_version(&self, id: AttachmentId) {
+        {
+            let mut state = self.state.borrow_mut();
+            state.current = id;
+            state.zoom = Zoom::Fit;
+        }
+        self.show();
+    }
+
+    /// The artifacts the viewer steps through: each once, at its newest version.
+    fn list(&self) -> Vec<Artifact> {
+        latest(&self.state.borrow().artifacts)
     }
 
     /// The session's artifacts changed: keeps showing the one shown.
@@ -776,18 +950,15 @@ impl Viewer {
     }
 
     fn index(&self) -> Option<usize> {
-        let state = self.state.borrow();
-        state
-            .artifacts
-            .iter()
-            .position(|artifact| artifact.attachment.attachment_id == state.current)
+        let artifact = self.artifact()?;
+        self.list().iter().position(|a| a.same(&artifact))
     }
 
     pub fn step(&self, by: isize) {
         let Some(at) = self.index().and_then(|at| at.checked_add_signed(by)) else {
             return;
         };
-        let Some(next) = self.state.borrow().artifacts.get(at).cloned() else {
+        let Some(next) = self.list().get(at).cloned() else {
             return;
         };
         {
@@ -858,6 +1029,14 @@ impl Viewer {
         )
     }
 
+    /// The versions button's label, while it shows.
+    #[cfg(test)]
+    pub fn versions_label(&self) -> Option<String> {
+        self.versions
+            .is_visible()
+            .then(|| self.versions.label().unwrap_or_default().to_string())
+    }
+
     /// The zoom shown, as its button says it.
     #[cfg(test)]
     pub fn percent(&self) -> String {
@@ -880,8 +1059,18 @@ impl Viewer {
     /// The title and buttons, for the artifact shown.
     fn redraw_chrome(&self) {
         let artifact = self.artifact();
-        let count = self.state.borrow().artifacts.len();
+        let count = self.list().len();
         let at = self.index();
+        let all = self.state.borrow().artifacts.clone();
+        let versions = artifact.as_ref().map(|artifact| version_of(&all, artifact));
+        self.versions
+            .set_visible(versions.is_some_and(|(_, count)| count > 1));
+        if let (Some(artifact), Some((number, count))) = (&artifact, versions) {
+            self.versions
+                .set_label(&format!("Version {number} of {count}"));
+            self.versions
+                .set_menu_model(Some(&versions_menu(&all, artifact, "viewer.version")));
+        }
         self.title.set_title(
             artifact
                 .as_ref()
@@ -1046,7 +1235,51 @@ mod tests {
             },
             url: url.map(str::to_owned),
             expires_at: expires_at.and_then(|s| Timestamp::from_second(s).ok()),
+            version: None,
         }
+    }
+
+    fn version(id: &str, of: &str) -> Artifact {
+        let mut found = artifact("shots.png", None, None);
+        found.attachment.attachment_id = AttachmentId::new(id);
+        found.version = Some(ArtifactVersion {
+            artifact_id: herder_protocol::ArtifactId::new(of),
+            version_id: herder_protocol::ArtifactVersionId::new(id),
+            base_version_id: None,
+        });
+        found
+    }
+
+    #[test]
+    fn versions_of_one_artifact_show_once_at_the_newest() {
+        let (v1, v2, v3) = (
+            version("v1", "art"),
+            version("v2", "art"),
+            version("v3", "art"),
+        );
+        let mut other = artifact("log.txt", None, None);
+        other.attachment.attachment_id = AttachmentId::new("other");
+        let all = vec![v1.clone(), other.clone(), v2.clone(), v3.clone()];
+        assert_eq!(version_of(&all, &v1), (1, 3));
+        assert_eq!(version_of(&all, &v3), (3, 3));
+        assert_eq!(version_of(&all, &other), (1, 1));
+        assert_eq!(versions(&all, &v2), vec![v1, v2, v3.clone()]);
+        assert_eq!(latest(&all), vec![v3, other]);
+        assert_eq!(
+            artifact("a.png", None, None).caption(),
+            "Shot · PNG · 24 KB"
+        );
+    }
+
+    #[test]
+    fn an_inline_picture_fills_the_room_without_growing_or_towering() {
+        use crate::images::inline_size;
+        // A wide picture takes the room's width at its own aspect.
+        assert_eq!(inline_size(2252, 896, 700), (700, 279));
+        // A small one keeps its size.
+        assert_eq!(inline_size(240, 150, 700), (240, 150));
+        // A tall one is capped in height, and narrower.
+        assert_eq!(inline_size(720, 2080, 700), (194, 560));
     }
 
     #[test]
@@ -1064,17 +1297,14 @@ mod tests {
             );
         }
         assert_eq!(artifact("app.ts", None, None).kind(), Kind::Text);
-        assert_eq!(page.meta(now), "HTML · 24 KB · Public link");
+        assert_eq!(page.link(now), Some("https://x/a"));
+        assert_eq!(page.summary(), "HTML · 24 KB");
         assert_eq!(artifact("a.png", None, None).kind(), Kind::Image);
         assert_eq!(artifact("a.log", None, None).kind(), Kind::Text);
         assert_eq!(artifact("a.zip", None, None).kind(), Kind::File);
-        assert_eq!(
-            artifact("a.zip", None, None).meta(now),
-            "ZIP · 24 KB · No public link"
-        );
+        assert_eq!(artifact("a.zip", None, None).link(now), None);
         let expired = artifact("a.pdf", Some("https://x/a"), Some(500));
         assert_eq!(expired.link(now), None);
-        assert_eq!(expired.meta(now), "PDF · 24 KB · Link expired");
     }
 
     #[test]

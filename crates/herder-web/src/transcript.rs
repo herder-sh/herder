@@ -2,15 +2,15 @@
 //! rail's messages, find's matches, the inspector's activity and figures, the agents a session
 //! started and how each stands, failed turns, its sub-agents, its pull requests and its queue.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use herder_client_core::AgentView;
 use herder_protocol::{
     Account, CiStatus, ErrorClass, Item, ItemBody, ItemId, Mergeable, PrState, PromptId,
-    PullRequest, QueuedPrompt, ReviewStatus, SessionHead, SessionId, SessionStatus,
+    PullRequest, QueuedPrompt, ReviewStatus, SessionHead, SessionId, SessionStatus, Timestamp,
 };
 
-use crate::session::{Entry, first_line};
+use crate::session::{Artifact, Entry, first_line};
 
 /// A message of the person's, as a tick of the checkpoint rail.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -953,6 +953,112 @@ pub fn extension(name: &str) -> String {
         .unwrap_or_default()
 }
 
+// What the transcript shows of an artifact, and how the viewer zooms a picture.
+
+/// The artifact's public link while it works.
+pub fn link(artifact: &Artifact) -> Option<String> {
+    let live = artifact
+        .expires_at
+        .is_none_or(|expires| expires > Timestamp::now());
+    artifact.url.clone().filter(|_| live)
+}
+
+/// How the artifact can be shared, in words.
+pub fn sharing(artifact: &Artifact) -> &'static str {
+    match (&artifact.url, link(artifact)) {
+        (None, _) => "No public link",
+        (Some(_), None) => "Link expired",
+        (Some(_), Some(_)) => "Public link",
+    }
+}
+
+/// What the artifact is: "MD · 3.4 KB".
+pub fn meta(artifact: &Artifact) -> String {
+    let ext = extension(&artifact.name).to_uppercase();
+    let size = size(artifact.attachment.size);
+    if ext.is_empty() {
+        size
+    } else {
+        format!("{ext} · {size}")
+    }
+}
+
+pub fn title(artifact: &Artifact) -> String {
+    if artifact.title.trim().is_empty() {
+        "Artifact".to_owned()
+    } else {
+        artifact.title.clone()
+    }
+}
+
+/// The line under an artifact in the transcript: "Sign-up screens · PNG · 774 KB".
+pub fn caption(artifact: &Artifact) -> String {
+    format!("{} · {}", title(artifact), meta(artifact))
+}
+
+/// Whether `a` and `b` are versions of one artifact. A publish without history is its own.
+pub fn same(a: &Artifact, b: &Artifact) -> bool {
+    match (&a.version, &b.version) {
+        (Some(a), Some(b)) => a.artifact_id == b.artifact_id,
+        _ => a.attachment.attachment_id == b.attachment.attachment_id,
+    }
+}
+
+/// The versions of `artifact` the session published, oldest first: itself alone when it has
+/// no history.
+pub fn versions(all: &[Artifact], artifact: &Artifact) -> Vec<Artifact> {
+    let mut found: Vec<Artifact> = all.iter().filter(|a| same(a, artifact)).cloned().collect();
+    if found.is_empty() {
+        found.push(artifact.clone());
+    }
+    found
+}
+
+/// Which version `artifact` is, from 1, and how many there are.
+pub fn version_of(all: &[Artifact], artifact: &Artifact) -> (usize, usize) {
+    let found = versions(all, artifact);
+    let at = found
+        .iter()
+        .position(|a| a.attachment.attachment_id == artifact.attachment.attachment_id)
+        .unwrap_or(found.len() - 1);
+    (at + 1, found.len())
+}
+
+/// The session's artifacts, each once at its newest version, in the order first published.
+pub fn latest(all: &[Artifact]) -> Vec<Artifact> {
+    let mut seen = HashSet::new();
+    all.iter()
+        .filter(|a| {
+            let key = a.version.as_ref().map_or_else(
+                || a.attachment.attachment_id.to_string(),
+                |v| v.artifact_id.to_string(),
+            );
+            seen.insert(key)
+        })
+        .filter_map(|first| versions(all, first).pop())
+        .collect()
+}
+
+/// The scale a zoomed picture can reach, 1 being actual size.
+pub const MAX_SCALE: f64 = 8.0;
+
+/// The scale a zoom by `factor` from `scale` lands on: back to fitting at or below `fit`,
+/// never above [`MAX_SCALE`].
+pub fn zoomed(scale: f64, fit: f64, factor: f64) -> Option<f64> {
+    let next = (scale * factor).min(MAX_SCALE.max(fit));
+    (next > fit * 1.001).then_some(next)
+}
+
+/// Where the picture's center goes, from the stage's center, so that the point under
+/// `cursor` (from the stage's center too) stays under it as the scale goes `from` → `to`.
+pub fn pan_at(pan: (f64, f64), cursor: (f64, f64), from: f64, to: f64) -> (f64, f64) {
+    let ratio = to / from;
+    (
+        cursor.0 - (cursor.0 - pan.0) * ratio,
+        cursor.1 - (cursor.1 - pan.1) * ratio,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use herder_protocol::{EventBody, ItemId, TurnId, UserId};
@@ -1329,5 +1435,72 @@ mod tests {
         assert!(rendered("plan.md"));
         assert_eq!(artifact_kind("shot.png"), ArtifactKind::Image);
         assert_eq!(artifact_kind("notes"), ArtifactKind::File);
+    }
+}
+
+#[cfg(test)]
+mod artifact_tests {
+    use super::*;
+
+    use herder_protocol::{
+        ArtifactId, ArtifactVersion, ArtifactVersionId, Attachment, AttachmentId,
+    };
+
+    fn artifact(id: &str, versions: Option<(&str, &str)>) -> Artifact {
+        Artifact {
+            title: "Sign-up screens".to_owned(),
+            name: "screens.png".to_owned(),
+            attachment: Attachment {
+                attachment_id: AttachmentId::new(id),
+                media_type: "image/png".to_owned(),
+                size: 774_000,
+                name: Some("screens.png".to_owned()),
+            },
+            url: None,
+            expires_at: None,
+            version: versions.map(|(artifact, version)| ArtifactVersion {
+                artifact_id: ArtifactId::new(artifact),
+                version_id: ArtifactVersionId::new(version),
+                base_version_id: None,
+            }),
+        }
+    }
+
+    #[test]
+    fn the_caption_is_one_line_of_title_type_and_size() {
+        assert_eq!(
+            caption(&artifact("a1", None)),
+            "Sign-up screens · PNG · 774 KB"
+        );
+    }
+
+    #[test]
+    fn versions_of_one_artifact_show_once_at_the_newest() {
+        let v1 = artifact("a1", Some(("art", "v1")));
+        let other = artifact("b1", None);
+        let v2 = artifact("a2", Some(("art", "v2")));
+        let v3 = artifact("a3", Some(("art", "v3")));
+        let all = vec![v1.clone(), other.clone(), v2.clone(), v3.clone()];
+        assert_eq!(version_of(&all, &v1), (1, 3));
+        assert_eq!(version_of(&all, &v3), (3, 3));
+        assert_eq!(version_of(&all, &other), (1, 1));
+        assert_eq!(versions(&all, &v2), vec![v1, v2, v3.clone()]);
+        // First published first, each at its newest version.
+        assert_eq!(latest(&all), vec![v3, other]);
+        // A publish without history is its own, even with the same title.
+        let lone = artifact("c1", None);
+        assert_eq!(version_of(&all, &lone), (1, 1));
+    }
+
+    #[test]
+    fn zooming_stays_between_fit_and_eight_times_and_keeps_the_cursor_still() {
+        assert_eq!(zoomed(0.5, 0.5, 2.0), Some(1.0));
+        // Back to fitting at or below it.
+        assert_eq!(zoomed(1.0, 0.5, 0.4), None);
+        assert_eq!(zoomed(6.0, 0.5, 2.0), Some(8.0));
+        // The point under the cursor stays: at 2× from 1×, 100px right of a centered picture
+        // moves the picture 100px left.
+        assert_eq!(pan_at((0.0, 0.0), (100.0, 0.0), 1.0, 2.0), (-100.0, 0.0));
+        assert_eq!(pan_at((10.0, 20.0), (0.0, 0.0), 1.0, 1.0), (10.0, 20.0));
     }
 }

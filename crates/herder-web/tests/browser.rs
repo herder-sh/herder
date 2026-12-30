@@ -733,9 +733,10 @@ async fn a_person_tours_a_session_with_every_part() {
             .contains("Three crates")
     );
 
-    // The artifact it published, in the viewer: no public link, so its machine's file.
-    find_text(&root, ".artifact-card", "No public link").await;
-    click(&root, ".artifact-card").await;
+    // The artifact it published: a page without a public link is one quiet line, and in
+    // the viewer its machine's file.
+    find_text(&root, ".artifact.bare .artifact-caption", "HTML").await;
+    click(&root, ".artifact .artifact-caption-text").await;
     find_text(
         &root,
         ".artifact-viewer .artifact-text",

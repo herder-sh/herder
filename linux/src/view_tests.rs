@@ -12,8 +12,9 @@ use adw::prelude::*;
 use gtk::{gdk, glib};
 
 use herder_protocol::{
-    AccountId, Answer, ApprovalDecision, ApprovalId, Bytes, CommandBody, CommandResult, EventBody,
-    HostId, Image, PermissionMode, QuestionId, SessionId, SessionStatus, Timestamp,
+    AccountId, Answer, ApprovalDecision, ApprovalId, AttachmentId, Bytes, CommandBody,
+    CommandResult, EventBody, HostId, Image, PermissionMode, QuestionId, SessionId, SessionStatus,
+    Timestamp,
 };
 
 use crate::images::tests::png;
@@ -4204,17 +4205,15 @@ fn an_artifact_is_a_card_whose_viewer_steps_through_them_and_zooms() {
     window.present();
     let view = window.session_view();
     let texts = view.transcript_texts();
+    // One quiet line under each: its title, type and size.
     for wanted in [
-        "Inspector stats after the change",
-        "PNG · 96 KB · Public link",
-        "Test run",
-        "LOG · 170 B · No public link",
-        "Open",
+        "Inspector stats after the change · PNG · 96 KB",
+        "Test run · LOG · 170 B",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
-    // Open in browser and Open are each card's buttons; the rest are in its menu, and the
-    // private log has no link to copy.
+    // Open in browser is each line's button; the rest are in its menu, and the private log
+    // has no link to copy.
     assert!(!has(&texts, "Download"), "Download in {texts:?}");
     assert_eq!(
         view.transcript_button("Open in browser")
@@ -4224,7 +4223,10 @@ fn an_artifact_is_a_card_whose_viewer_steps_through_them_and_zooms() {
     );
     assert_eq!(
         view.transcript_menus(),
-        [vec!["Download", "Copy link"], vec!["Download"]]
+        [
+            vec!["Open", "Download", "Copy link"],
+            vec!["Open", "Download"]
+        ]
     );
     // Each is fetched once, the log's first lines shown on its card.
     until("the log's lines", || {
@@ -4238,9 +4240,10 @@ fn an_artifact_is_a_card_whose_viewer_steps_through_them_and_zooms() {
     };
     assert_eq!(fetched(), 2);
 
-    view.transcript_button("Open in the viewer").emit_clicked();
+    view.open_artifact(AttachmentId::new(crate::screenshots::ARTIFACT_SHOT));
     until("the viewer", || view.viewer().is_some());
     let viewer = view.viewer().expect("the viewer");
+    assert_eq!(viewer.versions_label(), None);
     assert_eq!(
         viewer.title(),
         (
@@ -4271,6 +4274,47 @@ fn an_artifact_is_a_card_whose_viewer_steps_through_them_and_zooms() {
     viewer.dialog().close();
     settle(Duration::from_millis(100));
     assert!(view.viewer().is_none());
+}
+
+#[gtk::test]
+fn an_artifact_published_again_shows_at_its_newest_and_earlier_ones_as_lines() {
+    let (window, _) = open_with_artifacts("artifact-versions");
+    window.present();
+    let view = window.session_view();
+    let texts = view.transcript_texts();
+    let screens = "Sign-up screens: desktop, phone and form";
+    for wanted in [
+        format!("{screens} · version 1 of 3, updated below"),
+        format!("{screens} · version 2 of 3, updated below"),
+        format!("{screens} · PNG · 83 KB"),
+        "Version 3 of 3".to_owned(),
+        "p95 latency · PNG · 83 KB".to_owned(),
+    ] {
+        assert!(has(&texts, &wanted), "{wanted} in {texts:?}");
+    }
+    // The newest's menu offers each version, newest first; one opens in the viewer.
+    let menus = view.transcript_menus();
+    assert!(
+        menus.contains(&vec![
+            "Version 3 · latest · PNG · 83 KB".to_owned(),
+            "Version 2 · PNG · 83 KB".to_owned(),
+            "Version 1 · PNG · 83 KB".to_owned(),
+        ]),
+        "{menus:?}"
+    );
+    view.open_artifact(AttachmentId::new(crate::screenshots::SCREENS_V1));
+    until("the viewer", || view.viewer().is_some());
+    let viewer = view.viewer().expect("the viewer");
+    assert_eq!(viewer.versions_label().as_deref(), Some("Version 1 of 3"));
+    // It steps through the artifacts once each: the screens, the tall and the small picture.
+    assert_eq!(viewer.buttons(), (false, true, true));
+    viewer.step(1);
+    assert_eq!(viewer.title().0, "Invoices page, full length");
+    assert_eq!(viewer.versions_label(), None);
+    viewer.step(1);
+    assert_eq!(viewer.buttons(), (true, false, true));
+    viewer.show_version(AttachmentId::new(crate::screenshots::SCREENS_V2));
+    assert_eq!(viewer.versions_label().as_deref(), Some("Version 2 of 3"));
 }
 
 #[gtk::test]
