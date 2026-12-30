@@ -934,6 +934,7 @@ private struct FollowsEnd: ViewModifier {
             let settled = place.pushed?.settled ?? !growsAbove
             let moved = follows || !settled ? nil : place.rowsMovedUnder(now.visible)
             place.hold(now.visible)
+            latest.keeps = 0
             if let moved { return move(toOffset: now.offsetY + moved) }
             if !follows {
                 extendWindow(now, readerMoves: true)
@@ -943,6 +944,7 @@ private struct FollowsEnd: ViewModifier {
         }
         switch place.place(in: state.visible) {
         case .kept:
+            latest.keeps = 0
             place.hold(state.visible)
             extendWindow(state, readerMoves: readerMoves)
         case .moved(let drift) where state.offsetY + drift < -state.insetTop && window.range(in: latest.blocks).lowerBound > 0:
@@ -951,9 +953,18 @@ private struct FollowsEnd: ViewModifier {
         case .moved(let drift):
             log.kept(drift: drift, key: key)
             scroll(toOffset: state.offsetY + drift)
+            // Until it is there: on a busy Mac a page came in above and the move was let go before
+            // the layout that takes it, and nothing told of it. The reader stayed at other rows.
+            // Not for ever: the view may not be able to go there.
+            guard latest.keeps < 10 else { return }
+            latest.keeps += 1
+            onMainRunLoop(after: 0.15) {
+                if latest.shown, !follows { checkPlaceSoon() }
+            }
         case .outOfLayout(let id) where !latest.blocks[window.range(in: latest.blocks)].contains { $0.id == id }:
             // Gone for good, with the turn it was in folded: the place is where the view is now.
             // Kept to, every check after looked for it, and no more rows came in above.
+            latest.keeps = 0
             place.hold(state.visible)
             extendWindow(state, readerMoves: readerMoves)
         case .outOfLayout(let id):
@@ -1282,6 +1293,8 @@ private struct FollowsEnd: ViewModifier {
     var shown = false
     /// How many times it has been scrolled to an offset.
     var scrolls = 0
+    /// How many times in a row the view was moved to keep the reader's place.
+    var keeps = 0
 }
 
 #if os(macOS)

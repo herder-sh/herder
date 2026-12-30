@@ -1,7 +1,7 @@
 import XCTest
 
 /// A long session opens at its end and follows a turn that streams; scrolled up, by a little
-/// or to the top, what comes keeps the reader's place, with a round arrow that takes them back
+/// or further up, what comes keeps the reader's place, with a round arrow that takes them back
 /// to the end. On the owner's iPhone, a session that streamed took them back to its end after
 /// their first 50 points up. Against `fake_daemon --long`, whose link and passkey a profile of
 /// its own joins: pass them to `xcodebuild test` as `TEST_RUNNER_HERDER_LONG_LINK` and
