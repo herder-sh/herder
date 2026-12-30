@@ -1357,6 +1357,22 @@ pub enum CommandBody {
         /// The request.
         placement_id: crate::PlacementId,
     },
+    /// On a hub, answer one of the person's `pending_asks`: the hub forwards `answer` to the
+    /// session's host for the client's person, as it forwards an agent's `session_answer`.
+    /// Answered with `applied`. Refused with `not_found` for no such session or ask,
+    /// `unavailable` while the session's machine is not connected or does not answer,
+    /// `forbidden` for an ask already answered or one the person may not answer, and
+    /// `unsupported` on a daemon that is not a hub. Allowing a secret's request is refused
+    /// with `bad_request`: its value goes through the session's own secret sheet, never the
+    /// hub.
+    AnswerAsk {
+        /// The machine the session runs on.
+        host_id: crate::HostId,
+        /// The session that asks.
+        session_id: crate::SessionId,
+        /// The answer, as a host's `session_answer` carries it.
+        answer: crate::SessionAnswerBody,
+    },
     /// On a hub, list the provider logins its CLIProxyAPI holds, without their tokens;
     /// owners only. Answered with `provider_logins`. It changes nothing, so a resend is
     /// answered afresh. Refused with `unsupported` on a daemon that is not a hub, or a hub

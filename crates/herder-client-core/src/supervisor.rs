@@ -464,6 +464,8 @@ struct Live {
     approvals: Vec<ApprovalRequest>,
     /// A hub's sessions asked for on the best machine.
     placements: Vec<herder_protocol::Placement>,
+    /// A hub's asks this person may answer.
+    pending_asks: Vec<herder_protocol::PendingAsk>,
 }
 
 impl Live {
@@ -483,6 +485,7 @@ impl Live {
             }
             ServerMessage::SkillsStatus(status) => self.skills = Some(status.clone()),
             ServerMessage::Placements { placements } => self.placements = placements.clone(),
+            ServerMessage::PendingAsks { asks } => self.pending_asks = asks.clone(),
             ServerMessage::SessionSkills { session_id, skills } => {
                 // The daemon sends a session's empty list once, then nothing until it changes.
                 if skills.is_empty() {
@@ -742,6 +745,7 @@ impl Supervisor {
                 update: machine.update,
                 approvals: machine.approvals,
                 placements: machine.placements,
+                pending_asks: machine.pending_asks,
             },
             logs,
             ..State::default()
@@ -1011,6 +1015,7 @@ impl Supervisor {
             update: state.live.update.clone(),
             approvals: state.live.approvals.clone(),
             placements: state.live.placements.clone(),
+            pending_asks: state.live.pending_asks.clone(),
             address_headers: state
                 .headers
                 .iter()
@@ -1740,6 +1745,7 @@ impl Supervisor {
             // the live values were taken in above. Scheduled jobs are not shown yet.
             ServerMessage::Schedules { .. }
             | ServerMessage::Placements { .. }
+            | ServerMessage::PendingAsks { .. }
             | ServerMessage::HostResources(_)
             | ServerMessage::DaemonUpdate { .. }
             | ServerMessage::HubStatus(_)
@@ -3568,6 +3574,32 @@ mod tests {
             placements: vec![placement("b")]
         }));
         assert_eq!(live.placements, vec![placement("b")]);
+    }
+
+    #[test]
+    fn a_hubs_pending_asks_are_live_values_each_list_replacing_the_last() {
+        let ask = |id: &str| herder_protocol::PendingAsk {
+            host_id: herder_protocol::HostId::new("h1"),
+            session_id: SessionId::new(id),
+            parent: None,
+            project_id: herder_protocol::ProjectId::new("herder"),
+            title: None,
+            entry_id: None,
+            request: herder_protocol::AskRequest::Question {
+                question_id: herder_protocol::QuestionId::new("q1"),
+                text: "Which platforms?".into(),
+                choices: Vec::new(),
+                multi_select: false,
+            },
+            reason: None,
+            asked_at: herder_protocol::Timestamp::now(),
+        };
+        let mut live = Live::default();
+        let sent = vec![ask("a"), ask("b")];
+        assert!(live.apply(&ServerMessage::PendingAsks { asks: sent.clone() }));
+        assert_eq!(live.pending_asks, sent);
+        assert!(live.apply(&ServerMessage::PendingAsks { asks: Vec::new() }));
+        assert!(live.pending_asks.is_empty());
     }
 
     #[test]
