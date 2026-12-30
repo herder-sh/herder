@@ -991,9 +991,35 @@ pub fn title(artifact: &Artifact) -> String {
     }
 }
 
-/// The line under an artifact in the transcript: "Sign-up screens · PNG · 774 KB".
+/// What the line under an artifact says after its title: "PNG · 774 KB · Public link".
+pub fn details(artifact: &Artifact) -> String {
+    format!("{} · {}", meta(artifact), sharing(artifact))
+}
+
+/// The line under an artifact in the transcript: "Sign-up screens · PNG · 774 KB · Public link".
 pub fn caption(artifact: &Artifact) -> String {
-    format!("{} · {}", title(artifact), meta(artifact))
+    format!("{} · {}", title(artifact), details(artifact))
+}
+
+/// How tall an inline preview grows at most.
+pub const INLINE_MAX_HEIGHT: f64 = 480.0;
+/// How narrow a very tall picture gets at least, cropped from its top instead.
+pub const INLINE_MIN_WIDTH: f64 = 192.0;
+
+/// The size a `width` × `height` picture shows at inline, before a narrower column scales it
+/// down: its own size, never taller than [`INLINE_MAX_HEIGHT`]. A picture taller than 2.5:1
+/// keeps at least [`INLINE_MIN_WIDTH`] (never more than its own) and is cropped from the top.
+pub fn inline_size(width: u32, height: u32) -> (f64, f64) {
+    let (w, h) = (f64::from(width.max(1)), f64::from(height.max(1)));
+    if h / w > 2.5 {
+        let shown = (w * INLINE_MAX_HEIGHT / h).max(INLINE_MIN_WIDTH).min(w);
+        return (
+            shown.round(),
+            (shown * h / w).min(INLINE_MAX_HEIGHT).round(),
+        );
+    }
+    let scale = (INLINE_MAX_HEIGHT / h).min(1.0);
+    ((w * scale).round(), (h * scale).round())
 }
 
 /// Whether `a` and `b` are versions of one artifact. A publish without history is its own.
@@ -1470,8 +1496,22 @@ mod artifact_tests {
     fn the_caption_is_one_line_of_title_type_and_size() {
         assert_eq!(
             caption(&artifact("a1", None)),
-            "Sign-up screens · PNG · 774 KB"
+            "Sign-up screens · PNG · 774 KB · No public link"
         );
+    }
+
+    #[test]
+    fn an_inline_picture_keeps_its_size_within_480_tall_and_crops_a_very_tall_one() {
+        // Small: its own size.
+        assert_eq!(inline_size(240, 150), (240.0, 150.0));
+        // Wide: its own size; the column scales it down.
+        assert_eq!(inline_size(2252, 896), (1206.0, 480.0));
+        // A phone screenshot, about 2.17:1, shows whole.
+        assert_eq!(inline_size(1170, 2532), (222.0, 480.0));
+        // Taller than 2.5:1: at least 192 wide, cropped from the top at 480.
+        assert_eq!(inline_size(720, 4000), (192.0, 480.0));
+        // A narrow one never grows to 192.
+        assert_eq!(inline_size(100, 1000), (100.0, 480.0));
     }
 
     #[test]

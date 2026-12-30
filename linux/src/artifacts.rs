@@ -95,9 +95,16 @@ impl Artifact {
             .then_some(url)
     }
 
-    /// The line under it in the thread: "Sign-up screens · PNG · 774 KB".
-    pub fn caption(&self) -> String {
-        format!("{} · {}", self.title, self.summary())
+    /// What its line in the thread says after its title: "PNG · 774 KB · Public link".
+    pub fn details(&self, now: Timestamp) -> String {
+        let reach = if self.link(now).is_some() {
+            "Public link"
+        } else if self.url.is_none() {
+            "No public link"
+        } else {
+            "Link expired"
+        };
+        format!("{} · {reach}", self.summary())
     }
 
     /// Whether `other` is a version of the same artifact. A publish without history is its own.
@@ -410,16 +417,59 @@ fn versions_menu(all: &[Artifact], artifact: &Artifact, action: &str) -> gio::Me
     menu
 }
 
-/// The artifact in the thread. The newest version of one shows in full: a picture as wide as
-/// the thread at its own aspect, never enlarged, or a text's first lines, then one quiet line
-/// of its title, type and size with its versions, Open in browser and a menu. An earlier
-/// version is one quiet line. A click on the picture or the line opens the viewer.
+/// The artifact in the thread. The newest version of one shows in full: a picture at its own
+/// size within the thread and 480 tall, a recording at 16:9, a text's first 14 lines, then one
+/// quiet line of its title, type, size and link with its versions, Open and a menu. Other
+/// artifacts have the line alone, led by their glyph. An earlier version is one quiet line. A
+/// click on the preview or the line opens the viewer.
 // screen: artifacts
 pub fn card(artifact: &Artifact, all: &[Artifact], hooks: &Hooks) -> gtk::Box {
     let frame = vbox(4);
     frame.add_css_class("artifact");
-    let id = artifact.attachment.attachment_id.clone();
     let (number, count) = version_of(all, artifact);
+    if number < count {
+        frame.add_css_class("artifact-earlier");
+        let line = hbox(6);
+        let icon = gtk::Image::from_icon_name(artifact.icon());
+        icon.add_css_class("dim-label");
+        line.append(&icon);
+        line.append(
+            &gtk::Label::builder()
+                .use_markup(true)
+                .label(format!(
+                    "{}<span alpha=\"70%\"> · Version {number}, updated below</span>",
+                    glib::markup_escape_text(&artifact.title)
+                ))
+                .xalign(0.0)
+                .ellipsize(gtk::pango::EllipsizeMode::End)
+                .css_classes(["caption", "dim-label"])
+                .build(),
+        );
+        let button = gtk::Button::builder()
+            .child(&line)
+            .tooltip_text("Open this version in the viewer")
+            .css_classes(["flat", "artifact-line"])
+            .halign(gtk::Align::Start)
+            .build();
+        let (open, opened) = (
+            Rc::clone(&hooks.open),
+            artifact.attachment.attachment_id.clone(),
+        );
+        button.connect_clicked(move |_| open(opened.clone()));
+        frame.append(&button);
+        return frame;
+    }
+    fill_card(&frame, artifact, all, count, hooks);
+    frame
+}
+
+/// Draws `artifact` into `frame`: its preview and its line. Picking another version in the
+/// line draws that one instead.
+fn fill_card(frame: &gtk::Box, artifact: &Artifact, all: &[Artifact], count: usize, hooks: &Hooks) {
+    while let Some(child) = frame.first_child() {
+        frame.remove(&child);
+    }
+    let id = artifact.attachment.attachment_id.clone();
     let opener = |widget: &gtk::Widget| {
         let click = gtk::GestureClick::new();
         let (open, opened) = (Rc::clone(&hooks.open), id.clone());
@@ -427,38 +477,21 @@ pub fn card(artifact: &Artifact, all: &[Artifact], hooks: &Hooks) -> gtk::Box {
         widget.add_controller(click);
         widget.set_cursor_from_name(Some("pointer"));
     };
-    if number < count {
-        frame.add_css_class("artifact-earlier");
-        let line = gtk::Button::builder()
-            .label(format!(
-                "{} · version {number} of {count}, updated below",
-                artifact.title
-            ))
-            .tooltip_text("Open this version in the viewer")
-            .css_classes(["flat", "caption", "dim-label", "artifact-line"])
-            .halign(gtk::Align::Start)
-            .build();
-        if let Some(label) = line.child().and_downcast::<gtk::Label>() {
-            label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        }
-        let (open, opened) = (Rc::clone(&hooks.open), id.clone());
-        line.connect_clicked(move |_| open(opened.clone()));
-        frame.append(&line);
-        return frame;
-    }
     let kind = artifact.kind();
-    if matches!(kind, Kind::Image | Kind::Text) {
+    let previewed = matches!(kind, Kind::Image | Kind::Text | Kind::Video);
+    if previewed {
         // A vertical box hands the picture its width to fit its height to.
         let media = vbox(0);
         media.add_css_class("artifact-media");
-        media.set_halign(gtk::Align::Fill);
         media.append(&loading());
-        opener(media.upcast_ref());
+        if kind != Kind::Video {
+            opener(media.upcast_ref());
+        }
         frame.append(&media);
-        let shown = media.downgrade();
+        let (shown, artifact) = (media.downgrade(), artifact.clone());
         hooks.store.load(&id, move |data| {
             if let Some(media) = shown.upgrade() {
-                fill_media(&media, kind, data);
+                fill_media(&media, &artifact, data);
             }
         });
     }
@@ -479,58 +512,80 @@ pub fn card(artifact: &Artifact, all: &[Artifact], hooks: &Hooks) -> gtk::Box {
         });
     }
 
-    let caption = hbox(2);
+    let caption = hbox(8);
     caption.add_css_class("artifact-caption");
-    if kind != Kind::Image {
+    let body = hbox(4);
+    body.set_hexpand(true);
+    if !previewed {
         let icon = gtk::Image::from_icon_name(artifact.icon());
         icon.add_css_class("dim-label");
-        icon.set_margin_end(4);
-        caption.append(&icon);
+        icon.set_margin_end(2);
+        body.append(&icon);
     }
     let text = gtk::Label::builder()
-        .label(artifact.caption())
+        .use_markup(true)
+        .label(format!(
+            "{}<span alpha=\"{}\"> · {}</span>",
+            glib::markup_escape_text(&artifact.title),
+            if previewed { "72%" } else { "55%" },
+            glib::markup_escape_text(&artifact.details(now)),
+        ))
         .xalign(0.0)
         .ellipsize(gtk::pango::EllipsizeMode::End)
         .tooltip_text("Open in the viewer")
-        .css_classes(["caption", "dim-label"])
+        .css_classes(if previewed {
+            &["caption", "dim-label"][..]
+        } else {
+            &["caption"][..]
+        })
         .build();
     opener(text.upcast_ref());
-    caption.append(&text);
+    body.append(&text);
     if count > 1 {
-        let open = Rc::clone(&hooks.open);
+        let (number, _) = version_of(all, artifact);
         let version = gio::SimpleAction::new("version", Some(glib::VariantTy::STRING));
+        let (frame_ref, all_owned, hooks_owned) = (frame.downgrade(), all.to_vec(), hooks.clone());
         version.connect_activate(move |_, target| {
-            if let Some(id) = target.and_then(glib::Variant::str) {
-                open(AttachmentId::new(id));
+            let Some(id) = target.and_then(glib::Variant::str) else {
+                return;
+            };
+            let picked = all_owned
+                .iter()
+                .find(|a| a.attachment.attachment_id.as_str() == id)
+                .cloned();
+            if let (Some(frame), Some(picked)) = (frame_ref.upgrade(), picked) {
+                let frame = frame.clone();
+                let (all, hooks) = (all_owned.clone(), hooks_owned.clone());
+                // Not while the menu that asked is still open.
+                glib::idle_add_local_once(move || {
+                    fill_card(&frame, &picked, &all, count, &hooks);
+                });
             }
         });
         actions.add_action(&version);
-        caption.append(
+        body.append(
             &gtk::MenuButton::builder()
-                .label(format!("Version {number} of {count}"))
+                .label(format!("· Version {number} of {count}"))
                 .menu_model(&versions_menu(all, artifact, "artifact.version"))
-                .tooltip_text("Earlier versions")
+                .tooltip_text("Versions")
                 .css_classes(["flat", "caption", "dim-label", "artifact-versions"])
                 .valign(gtk::Align::Center)
                 .build(),
         );
     }
-    let browser_button = gtk::Button::builder()
-        .icon_name("web-browser-symbolic")
-        .tooltip_text("Open in browser")
-        .action_name("artifact.browse")
+    caption.append(&body);
+    let open_button = gtk::Button::builder()
+        .label("Open")
+        .tooltip_text("Open in the viewer")
         .valign(gtk::Align::Center)
-        .css_classes(["flat", "dim-label", "artifact-action"])
+        .css_classes(["flat", "dim-label", "artifact-open"])
         .build();
-    browser_button.update_property(&[gtk::accessible::Property::Label("Open in browser")]);
-    caption.append(&browser_button);
+    let (open, opened) = (Rc::clone(&hooks.open), id.clone());
+    open_button.connect_clicked(move |_| open(opened.clone()));
+    caption.append(&open_button);
 
     let menu = gio::Menu::new();
-    menu.append(Some("Open"), Some("artifact.open"));
-    let open_action = gio::SimpleAction::new("open", None);
-    let (open, opened) = (Rc::clone(&hooks.open), id.clone());
-    open_action.connect_activate(move |_, _| open(opened.clone()));
-    actions.add_action(&open_action);
+    menu.append(Some("Open in browser"), Some("artifact.browse"));
     menu.append(Some("Download"), Some("artifact.download"));
     let (shown, saver) = (artifact.clone(), hooks.clone());
     download_action.connect_activate(move |_, _| download(&shown, &saver));
@@ -547,10 +602,10 @@ pub fn card(artifact: &Artifact, all: &[Artifact], hooks: &Hooks) -> gtk::Box {
         });
         actions.add_action(&copy);
     }
-    let (shown, card, hooks) = (artifact.clone(), frame.downgrade(), hooks.clone());
+    let (shown, card, browser) = (artifact.clone(), frame.downgrade(), hooks.clone());
     browse_action.connect_activate(move |_, _| {
         if let Some(card) = card.upgrade() {
-            browse(card.upcast_ref(), &shown, &hooks);
+            browse(card.upcast_ref(), &shown, &browser);
         }
     });
     actions.add_action(&browse_action);
@@ -565,7 +620,6 @@ pub fn card(artifact: &Artifact, all: &[Artifact], hooks: &Hooks) -> gtk::Box {
             .build(),
     );
     frame.append(&caption);
-    frame
 }
 
 fn loading() -> gtk::Widget {
@@ -579,23 +633,32 @@ fn loading() -> gtk::Widget {
     spinner.upcast()
 }
 
-/// The picture of the artifact, or a text's first lines, once its bytes are in.
-fn fill_media(media: &gtk::Box, kind: Kind, data: &Data) {
+/// The preview of the artifact once its bytes are in: its picture, its recording, or a
+/// text's first 14 lines.
+fn fill_media(media: &gtk::Box, artifact: &Artifact, data: &Data) {
     while let Some(child) = media.first_child() {
         media.remove(&child);
     }
-    let widget: gtk::Widget = match (kind, data) {
+    let widget: gtk::Widget = match (artifact.kind(), data) {
         (Kind::Image, Ok(bytes)) => match gdk::Texture::from_bytes(bytes) {
-            Ok(texture) => {
-                let picture = crate::images::Inline::new(&texture);
-                picture.set_hexpand(true);
-                picture.upcast()
-            }
+            Ok(texture) => crate::images::Inline::new(&texture).upcast(),
             Err(_) => unavailable("This picture cannot be shown."),
         },
+        (Kind::Video, Ok(bytes)) => match artifact.file(bytes) {
+            Ok(file) => {
+                let video = gtk::Video::builder()
+                    .file(&gio::File::for_path(file))
+                    .hexpand(true)
+                    .css_classes(["artifact-video"])
+                    .build();
+                video.set_overflow(gtk::Overflow::Hidden);
+                video.upcast()
+            }
+            Err(why) => unavailable(&why),
+        },
         (Kind::Text, Ok(bytes)) => {
-            let head = String::from_utf8_lossy(&bytes[..bytes.len().min(4 * 1024)]);
-            let lines: Vec<&str> = head.lines().take(10).collect();
+            let head = String::from_utf8_lossy(&bytes[..bytes.len().min(8 * 1024)]);
+            let lines: Vec<&str> = head.lines().take(14).collect();
             gtk::Label::builder()
                 .label(lines.join("\n"))
                 .xalign(0.0)
@@ -894,6 +957,17 @@ impl Viewer {
         });
         self.scroller.add_controller(wheel);
 
+        // A double click goes between fitting and actual size.
+        let double = gtk::GestureClick::new();
+        let viewer = self.clone();
+        double.connect_pressed(move |_, presses, _, _| {
+            if presses == 2 {
+                let fitting = viewer.state.borrow().zoom == Zoom::Fit;
+                viewer.zoom(if fitting { Zoom::Scale(1.0) } else { Zoom::Fit });
+            }
+        });
+        self.scroller.add_controller(double);
+
         let drag = gtk::GestureDrag::new();
         let from = Rc::new(std::cell::Cell::new((0.0, 0.0)));
         let (viewer, origin) = (self.clone(), Rc::clone(&from));
@@ -1076,8 +1150,15 @@ impl Viewer {
                 .as_ref()
                 .map_or("Artifact", |artifact| artifact.title.as_str()),
         );
-        self.title
-            .set_subtitle(&artifact.as_ref().map(Artifact::summary).unwrap_or_default());
+        // "PNG · 35 KB · Version 2 of 3".
+        let subtitle = match (&artifact, versions) {
+            (Some(artifact), Some((number, count))) if count > 1 => {
+                format!("{} · Version {number} of {count}", artifact.summary())
+            }
+            (Some(artifact), _) => artifact.summary(),
+            _ => String::new(),
+        };
+        self.title.set_subtitle(&subtitle);
         self.previous.set_visible(count > 1);
         self.next.set_visible(count > 1);
         self.previous.set_sensitive(at.is_some_and(|at| at > 0));
@@ -1265,21 +1346,29 @@ mod tests {
         assert_eq!(version_of(&all, &other), (1, 1));
         assert_eq!(versions(&all, &v2), vec![v1, v2, v3.clone()]);
         assert_eq!(latest(&all), vec![v3, other]);
+        let now = Timestamp::from_second(1_000).unwrap();
         assert_eq!(
-            artifact("a.png", None, None).caption(),
-            "Shot · PNG · 24 KB"
+            artifact("a.png", None, None).details(now),
+            "PNG · 24 KB · No public link"
+        );
+        assert_eq!(
+            artifact("a.pdf", Some("https://x/a"), Some(500)).details(now),
+            "PDF · 24 KB · Link expired"
         );
     }
 
     #[test]
-    fn an_inline_picture_fills_the_room_without_growing_or_towering() {
+    fn an_inline_picture_keeps_its_size_within_the_room_and_480_tall() {
         use crate::images::inline_size;
         // A wide picture takes the room's width at its own aspect.
         assert_eq!(inline_size(2252, 896, 700), (700, 279));
         // A small one keeps its size.
         assert_eq!(inline_size(240, 150, 700), (240, 150));
-        // A tall one is capped in height, and narrower.
-        assert_eq!(inline_size(720, 2080, 700), (194, 560));
+        // A phone screenshot, about 2.17:1, shows whole within 480.
+        assert_eq!(inline_size(1170, 2532, 700), (222, 480));
+        // Taller than 2.5:1: at least 192 wide, cut at 480 from its top.
+        assert_eq!(inline_size(720, 2080, 700), (192, 480));
+        assert_eq!(inline_size(100, 1000, 700), (100, 480));
     }
 
     #[test]

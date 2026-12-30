@@ -15,8 +15,8 @@ use crate::fetch::{self, Fetched};
 use crate::session::Artifact;
 use crate::session_view::Here;
 use crate::transcript::{
-    self, ArtifactKind, caption, latest, link, meta, pan_at, same, sharing, title, version_of,
-    versions, zoomed,
+    self, ArtifactKind, caption, latest, link, meta, pan_at, same, title, version_of, versions,
+    zoomed,
 };
 
 fn icon(kind: ArtifactKind) -> &'static str {
@@ -44,13 +44,19 @@ pub fn ArtifactCard(here: Here, at: usize, artifact: Artifact) -> impl IntoView 
         if number < count {
             let id = artifact.attachment.attachment_id.clone();
             let key = id.to_string();
+            let kind = transcript::artifact_kind(&artifact.name);
             view! {
-                <div class="entry artifact-earlier secondary-text" data-entry=at data-artifact=key>
-                    <button class="link-button" on:click=move |_| here.ui.viewer.set(Some(id.clone()))>
-                        {title(&artifact)}
-                    </button>
-                    {format!(" · version {number} of {count}, updated below")}
-                </div>
+                <button
+                    class="entry artifact-earlier"
+                    data-entry=at
+                    data-artifact=key
+                    title="Open this version in the viewer"
+                    on:click=move |_| here.ui.viewer.set(Some(id.clone()))
+                >
+                    <span class="artifact-glyph" aria-hidden="true">{icon(kind)}</span>
+                    <span class="artifact-caption-title">{title(&artifact)}</span>
+                    <span class="tertiary">{format!(" · Version {number}, updated below")}</span>
+                </button>
             }
             .into_any()
         } else {
@@ -59,182 +65,242 @@ pub fn ArtifactCard(here: Here, at: usize, artifact: Artifact) -> impl IntoView 
     }
 }
 
-/// The newest version of an artifact: its picture or preview, and its caption.
+/// The newest version of an artifact: its preview, and its caption. The caption's versions
+/// menu switches the preview to another version.
 #[component]
 fn Inline(here: Here, at: usize, artifact: Artifact, count: usize) -> impl IntoView {
+    let id = artifact.attachment.attachment_id.to_string();
+    let shown = RwSignal::new(artifact);
+    view! {
+        <figure class="entry artifact" data-entry=at data-artifact=id>
+            {move || {
+                let artifact = shown.get();
+                view! { <Preview here=here artifact=artifact /> }
+            }}
+            <Caption here=here shown=shown count=count />
+        </figure>
+    }
+}
+
+/// An artifact's preview inline: a picture at its own size within the column and 480 tall,
+/// a recording at 16:9, a text's first 14 lines, a page as the hub's live preview of it.
+/// Other artifacts have none.
+#[component]
+fn Preview(here: Here, artifact: Artifact) -> impl IntoView {
     let kind = transcript::artifact_kind(&artifact.name);
     let id = artifact.attachment.attachment_id.clone();
-    let open = {
-        let id = id.clone();
-        move || here.ui.viewer.set(Some(id.clone()))
-    };
-    let name = artifact.title.clone();
-    let media = match (kind, link(&artifact)) {
-        (ArtifactKind::Image, _) => {
-            let file = here.files.get(&id);
-            let open = open.clone();
+    let open = move || here.ui.viewer.set(Some(id.clone()));
+    let name = title(&artifact);
+    let alt = name.clone();
+    match (kind, link(&artifact)) {
+        (ArtifactKind::Image | ArtifactKind::Video | ArtifactKind::Text, _) => {
+            let file = here.files.get(&artifact.attachment.attachment_id);
+            let size = RwSignal::new(None::<(f64, f64)>);
+            let style = move || match size.get() {
+                Some((w, h)) => format!("width:{w}px;aspect-ratio:{w}/{h}"),
+                None => String::new(),
+            };
             Some(
                 view! {
-                    <button class="artifact-media" title=format!("Open {}", title(&artifact)) on:click=move |_| open()>
-                        {move || match file.get() {
-                            Fetched::Ready { url, .. } => view! { <img src=url alt=name.clone() /> }.into_any(),
-                            Fetched::Loading => view! { <span class="artifact-placeholder"><span class="spinner" aria-hidden="true"></span></span> }.into_any(),
-                            Fetched::Missing(why) => view! { <span class="artifact-placeholder secondary-text">{why}</span> }.into_any(),
+                    <button class="artifact-media" class:wide=kind != ArtifactKind::Image title=format!("Open {name}") on:click=move |_| open()>
+                        {move || match (file.get(), kind) {
+                            (Fetched::Ready { url, .. }, ArtifactKind::Image) => view! {
+                                <img
+                                    src=url
+                                    alt=alt.clone()
+                                    style=style
+                                    on:load=move |ev| {
+                                        use wasm_bindgen::JsCast;
+                                        if let Some(img) = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlImageElement>().ok()) {
+                                            size.set(Some(transcript::inline_size(img.natural_width(), img.natural_height())));
+                                        }
+                                    }
+                                />
+                            }
+                            .into_any(),
+                            (Fetched::Ready { url, .. }, ArtifactKind::Video) => view! {
+                                <video class="artifact-inline-video" src=url controls=true preload="metadata" on:click=|ev| ev.stop_propagation()></video>
+                            }
+                            .into_any(),
+                            (Fetched::Ready { text: Some(text), .. }, _) => view! {
+                                <pre class="artifact-code mono">{text.lines().take(14).collect::<Vec<_>>().join("\n")}</pre>
+                            }
+                            .into_any(),
+                            (Fetched::Loading, _) => view! { <span class="artifact-placeholder"><span class="spinner" aria-hidden="true"></span></span> }.into_any(),
+                            (Fetched::Missing(why), _) => view! { <span class="artifact-placeholder secondary-text">{why}</span> }.into_any(),
+                            (Fetched::Ready { .. }, _) => ().into_any(),
                         }}
                     </button>
                 }
                 .into_any(),
             )
         }
-        // The hub's preview page, live; a click opens it in the viewer.
-        (ArtifactKind::Page, Some(url)) => {
-            let open = open.clone();
-            Some(
-                view! {
-                    <div class="artifact-media artifact-page">
-                        <iframe src=url title=name.clone() tabindex="-1" sandbox="allow-scripts allow-same-origin"></iframe>
-                        <button class="artifact-page-cover" aria-label=format!("Open {}", title(&artifact)) on:click=move |_| open()></button>
-                    </div>
-                }
-                .into_any(),
-            )
-        }
+        // The hub's preview page, live: the top of it, a 4:3 screen of the column at most.
+        // A click opens it in the viewer.
+        (ArtifactKind::Page, Some(url)) => Some(
+            view! {
+                <div class="artifact-media artifact-page">
+                    <iframe src=url title=name.clone() tabindex="-1" sandbox="allow-scripts allow-same-origin"></iframe>
+                    <button class="artifact-page-cover" aria-label=format!("Open {name}") on:click=move |_| open()></button>
+                </div>
+            }
+            .into_any(),
+        ),
         _ => None,
-    };
-    let bare = media.is_none();
-    view! {
-        <figure class="entry artifact" class:bare=bare data-entry=at data-artifact=id.to_string()>
-            {media}
-            <Caption here=here artifact=artifact count=count />
-        </figure>
     }
 }
 
-/// One quiet line: what it is, which version, and its actions.
+/// The line under the preview: its title, type, size and link, its versions, Open and a menu.
+/// Without a preview, the file's glyph leads and the title reads as text.
 #[component]
-fn Caption(here: Here, artifact: Artifact, count: usize) -> impl IntoView {
-    let kind = transcript::artifact_kind(&artifact.name);
-    let id = artifact.attachment.attachment_id.clone();
+fn Caption(here: Here, shown: RwSignal<Artifact>, count: usize) -> impl IntoView {
     let more = RwSignal::new(false);
-    let link = link(&artifact);
-    let file = here.files.get(&id);
-    let name = artifact.name.clone();
-    let opened = id.clone();
-    let open = move || here.ui.viewer.set(Some(opened.clone()));
-    let text = caption(&artifact);
-    let glyph =
-        matches!(kind, ArtifactKind::Image) || matches!(kind, ArtifactKind::Page) && link.is_some();
-    let versions = (count > 1).then(|| view! { <Versions here=here artifact=artifact.clone() /> });
-    let new_tab = link.clone().map(|url| {
+    let line = move || {
+        let artifact = shown.get();
+        let kind = transcript::artifact_kind(&artifact.name);
+        let bare = match kind {
+            ArtifactKind::Image | ArtifactKind::Video | ArtifactKind::Text => false,
+            ArtifactKind::Page => link(&artifact).is_none(),
+            _ => true,
+        };
         view! {
-            <a class="icon-button quiet" href=url target="_blank" rel="noopener" title="Open in a new tab" aria-label="Open in a new tab" data-action="open-link">
-                <span aria-hidden="true">"↗"</span>
-            </a>
+            <span class="artifact-caption-text" class:bare=bare title=caption(&artifact)>
+                <span class="artifact-caption-title">
+                    {bare.then(|| view! { <span class="artifact-glyph" aria-hidden="true">{icon(kind)}</span> })}
+                    {title(&artifact)}
+                </span>
+                <span class="tertiary">
+                    <span class="artifact-sep">" · "</span>
+                    {transcript::details(&artifact)}
+                </span>
+            </span>
         }
-    });
-    let copy = link.clone().map(|link| {
-        view! {
-            <button role="menuitem" data-action="copy-link" on:click=move |_| {
-                more.set(false);
-                fetch::copy(&link);
-            }>"Copy link"</button>
-        }
-    });
-    let download = move || match file.get() {
-        Fetched::Ready { url, .. } => Some(view! {
-            <a role="menuitem" href=url download=name.clone() data-action="download" on:click=move |_| more.set(false)>"Download"</a>
-        }),
-        _ => None,
     };
-    let title_text = text.clone();
+    let versions = (count > 1).then(|| {
+        let current = Signal::derive(move || shown.with(|a| a.attachment.attachment_id.clone()));
+        let pick = Callback::new(move |version: Artifact| shown.set(version));
+        view! { <Versions here=here artifact=shown.get_untracked() current=current pick=pick /> }
+    });
+    let open = move || {
+        here.ui.viewer.set(Some(
+            shown.with_untracked(|a| a.attachment.attachment_id.clone()),
+        ));
+    };
+    let items = move || {
+        let artifact = shown.get();
+        let link = link(&artifact);
+        let file = here.files.get(&artifact.attachment.attachment_id);
+        let name = artifact.name.clone();
+        let browse = link.clone().map(|url| view! {
+            <a role="menuitem" href=url target="_blank" rel="noopener" data-action="open-link" on:click=move |_| more.set(false)>"Open in browser"</a>
+        });
+        let download = move || match file.get() {
+            Fetched::Ready { url, .. } => Some(view! {
+                <a role="menuitem" href=url download=name.clone() data-action="download" on:click=move |_| more.set(false)>"Download"</a>
+            }),
+            _ => None,
+        };
+        let copy = link.map(|link| {
+            view! {
+                <button role="menuitem" data-action="copy-link" on:click=move |_| {
+                    more.set(false);
+                    fetch::copy(&link);
+                }>"Copy link"</button>
+            }
+        });
+        view! { {browse} {download} {copy} }
+    };
     view! {
         <figcaption class="artifact-caption">
-            {(!glyph).then(|| view! { <span class="artifact-glyph" aria-hidden="true">{icon(kind)}</span> })}
-            <button class="artifact-caption-text" title=title_text on:click={
-                let open = open.clone();
-                move |_| open()
-            }>{text}</button>
-            {versions}
-            {new_tab}
-            <div class="menu-anchor">
-                <button
-                    class="icon-button quiet"
-                    title="More"
-                    aria-label="More"
-                    aria-expanded=move || more.get().to_string()
-                    data-action="artifact-more"
-                    on:click=move |_| more.update(|open| *open = !*open)
-                >
-                    <span aria-hidden="true">"⋯"</span>
-                </button>
-                <Show when=move || more.get()>
-                    <div class="menu" role="menu">
-                        <button role="menuitem" data-action="open" on:click={
-                            let open = open.clone();
-                            move |_| {
-                                more.set(false);
-                                open();
-                            }
-                        }>"Open"</button>
-                        {copy.clone()}
-                        {download.clone()}
-                    </div>
-                </Show>
-            </div>
+            <span class="artifact-caption-body">
+                {line}
+                {versions}
+            </span>
+            <span class="artifact-caption-actions">
+                <button class="artifact-open" data-action="open" on:click=move |_| open()>"Open"</button>
+                <span class="menu-anchor">
+                    <button
+                        class="icon-button quiet"
+                        title="More"
+                        aria-label="More"
+                        aria-expanded=move || more.get().to_string()
+                        data-action="artifact-more"
+                        on:click=move |_| more.update(|open| *open = !*open)
+                    >
+                        <span aria-hidden="true">"⋯"</span>
+                    </button>
+                    <Show when=move || more.get()>
+                        <div class="menu" role="menu">{items}</div>
+                    </Show>
+                </span>
+            </span>
         </figcaption>
     }
 }
 
-/// "Version 3 of 3", which opens a menu of the artifact's versions, newest first; one opens in
-/// the viewer.
+/// "· Version 3 of 3", a menu of the artifact's versions, newest first; one picked goes to
+/// `pick`.
 #[component]
-fn Versions(here: Here, artifact: Artifact) -> impl IntoView {
+fn Versions(
+    here: Here,
+    artifact: Artifact,
+    current: Signal<herder_protocol::AttachmentId>,
+    pick: Callback<Artifact>,
+) -> impl IntoView {
     let open = RwSignal::new(false);
     let artifacts = here.live.artifacts;
     let shown = artifact.clone();
     let label = move || {
-        let (number, count) = artifacts.with(|all| version_of(all, &shown));
-        format!("Version {number} of {count}")
+        let id = current.get();
+        let all = artifacts.get();
+        let found = versions(&all, &shown);
+        let number = found
+            .iter()
+            .position(|a| a.attachment.attachment_id == id)
+            .map_or(found.len(), |at| at + 1);
+        format!("Version {number} of {}", found.len())
     };
     let items = move || {
         let all = artifacts.get();
         let found = versions(&all, &artifact);
         let count = found.len();
+        let id = current.get();
         found
             .into_iter()
             .enumerate()
             .rev()
             .map(|(at, version)| {
-                let id = version.attachment.attachment_id.clone();
-                let current = here.ui.viewer.get().as_ref() == Some(&id);
+                let checked = version.attachment.attachment_id == id;
                 let label = if at + 1 == count {
                     format!("Version {} · latest · {}", at + 1, meta(&version))
                 } else {
                     format!("Version {} · {}", at + 1, meta(&version))
                 };
                 view! {
-                    <button role="menuitemradio" aria-checked=current.to_string() data-version=at + 1 on:click=move |_| {
+                    <button role="menuitemradio" aria-checked=checked.to_string() data-version=at + 1 on:click=move |_| {
                         open.set(false);
-                        here.ui.viewer.set(Some(id.clone()));
+                        pick.run(version.clone());
                     }>{label}</button>
                 }
             })
             .collect_view()
     };
     view! {
-        <div class="menu-anchor">
+        <span class="menu-anchor artifact-versions-anchor">
             <button
-                class="artifact-versions secondary-text"
+                class="artifact-versions"
                 aria-expanded=move || open.get().to_string()
                 aria-haspopup="menu"
                 data-action="versions"
                 on:click=move |_| open.update(|o| *o = !*o)
             >
                 {label}
-                <span aria-hidden="true">" ▾"</span>
+                <svg class="artifact-chevrons" width="8" height="11" viewBox="0 0 8 11" aria-hidden="true">
+                    <path d="M1 4 4 1l3 3M1 7l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"></path>
+                </svg>
             </button>
             {move || open.get().then(|| view! { <div class="menu" role="menu">{items.clone()}</div> })}
-        </div>
+        </span>
     }
 }
 
@@ -378,7 +444,7 @@ fn ZoomPicture(zoom: Zoom, url: String, name: String) -> impl IntoView {
         let cursor = zoom.centered(f64::from(ev.client_x()), f64::from(ev.client_y()));
         match zoom.scales() {
             Some((_, scale)) if zoom.scale.get_untracked().is_none() => {
-                zoom.by((1.0 / scale).max(2.0), cursor);
+                zoom.by(1.0 / scale, cursor);
             }
             _ => zoom.reset(),
         }
@@ -438,15 +504,25 @@ fn ZoomButtons(zoom: Zoom) -> impl IntoView {
 pub fn ArtifactViewer(here: Here) -> impl IntoView {
     let (ui, artifacts) = (here.ui, here.live.artifacts);
     let close = move || ui.viewer.set(None);
+    let zoom = Zoom::new();
     let escape = window_event_listener(leptos::ev::keydown, move |ev| {
-        if ev.key() == "Escape" && ui.viewer.get_untracked().is_some() && !ev.default_prevented() {
-            ev.prevent_default();
-            ev.stop_propagation();
-            close();
+        if ui.viewer.get_untracked().is_none() || ev.default_prevented() {
+            return;
+        }
+        match ev.key().as_str() {
+            "Escape" => {
+                ev.prevent_default();
+                ev.stop_propagation();
+                close();
+            }
+            "+" | "=" => zoom.by(1.25, (0.0, 0.0)),
+            "-" => zoom.by(1.0 / 1.25, (0.0, 0.0)),
+            "0" => zoom.to(1.0),
+            "9" => zoom.reset(),
+            _ => {}
         }
     });
     on_cleanup(move || escape.remove());
-    let zoom = Zoom::new();
     // Another artifact shows fitting.
     Effect::new(move |_| {
         ui.viewer.track();
@@ -461,7 +537,13 @@ pub fn ArtifactViewer(here: Here) -> impl IntoView {
             .clone();
         let list = latest(&all);
         let at = list.iter().position(|a| same(a, &artifact))?;
-        let (_, count) = version_of(&all, &artifact);
+        let (number, count) = version_of(&all, &artifact);
+        // "PNG · 35 KB · Version 2 of 3".
+        let subtitle = if count > 1 {
+            format!("{} · Version {number} of {count}", meta(&artifact))
+        } else {
+            meta(&artifact)
+        };
         let kind = transcript::artifact_kind(&artifact.name);
         let link = link(&artifact);
         let step = |to: Option<usize>| {
@@ -526,15 +608,24 @@ pub fn ArtifactViewer(here: Here) -> impl IntoView {
             _ => view! { <Shown file=shown.clone() kind=kind name=artifact.name.clone() zoom=zoom /> }.into_any(),
         };
         let title = title(&artifact);
-        let versions =
-            (count > 1).then(|| view! { <Versions here=here artifact=artifact.clone() /> });
+        let versions = (count > 1).then(|| {
+            let current = Signal::derive(move || {
+                ui.viewer
+                    .get()
+                    .unwrap_or_else(|| herder_protocol::AttachmentId::new(""))
+            });
+            let pick = Callback::new(move |version: Artifact| {
+                ui.viewer.set(Some(version.attachment.attachment_id));
+            });
+            view! { <Versions here=here artifact=artifact.clone() current=current pick=pick /> }
+        });
         Some(view! {
             <div class="viewer artifact-viewer" class:picture=picture role="dialog" aria-modal="true" aria-label=title.clone()>
                 <header class="viewer-head">
                     {stepping}
                     <div class="viewer-title">
                         <h2>{title.clone()}</h2>
-                        <p class="secondary-text">{format!("{} · {}", meta(&artifact), sharing(&artifact))}</p>
+                        <p class="secondary-text">{subtitle}</p>
                     </div>
                     {versions}
                     {picture.then(|| view! { <ZoomButtons zoom=zoom /> })}
