@@ -929,7 +929,7 @@ private struct FollowsEnd: ViewModifier {
         #if os(iOS)
         near.moved(place.frames, visible: whereItIs(state).visible)
         #endif
-        if follows { fillWindow(state.container.height) }
+        if follows { fitWindow(state.container.height) }
         let readerMoves = scrolling || moving.now || handJustMoved || wheeled
         guard !follows, !readerMoves || place.cameAbove else {
             let now = whereItIs(state)
@@ -976,15 +976,21 @@ private struct FollowsEnd: ViewModifier {
         }
     }
 
-    /// At the end, lays out more above where the rows laid out are short for a view `height` tall.
-    /// By the rows' own frames: the content's height can be from before they were there.
-    private func fillWindow(_ height: CGFloat) {
+    /// At the end, tells the window how many rows a turn needs there, by the frames of those laid
+    /// out: before one starts too, so that it does not begin with too few.
+    private func fitWindow(_ height: CGFloat) {
         let shown = latest.blocks[window.range(in: latest.blocks)]
-        guard let first = shown.first.flatMap({ place.frames[$0.id] }),
-              let last = shown.last.flatMap({ place.frames[$0.id] }) else { return }
-        var filled = window
-        filled.fill(last.maxY - first.minY, view: height, in: latest.blocks)
-        if filled != window { window = filled }
+        guard let end = shown.last.flatMap({ place.frames[$0.id]?.maxY }) else { return }
+        var tops: [CGFloat] = []
+        for block in shown.reversed() {
+            // Not laid out yet: once it is.
+            guard let frame = place.frames[block.id] else { return }
+            tops.append(end - frame.minY)
+            if end - frame.minY >= 3 * height { break }
+        }
+        var fitted = window
+        fitted.fit(tops, view: height)
+        if fitted != window { window = fitted }
     }
 
     /// Lays out the rows ahead once the view has stood still for half a second. By the view, not

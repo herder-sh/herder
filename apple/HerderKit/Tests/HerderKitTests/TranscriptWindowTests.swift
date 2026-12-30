@@ -21,9 +21,9 @@ struct TranscriptWindowTests {
     @Test func asATurnRunsFewerBlocksAreLaidOut() {
         var window = TranscriptWindow()
         window.turnRuns = true
-        #expect(window.range(in: blocks(0..<39)) == 0..<39)
-        #expect(window.range(in: blocks(0..<40)) == 10..<40)
-        #expect(window.range(in: blocks(0..<49)) == 10..<49)
+        #expect(window.range(in: blocks(0..<35)) == 0..<35)
+        #expect(window.range(in: blocks(0..<36)) == 6..<36)
+        #expect(window.range(in: blocks(0..<41)) == 6..<41)
         #expect(window.range(in: blocks(0..<3000)) == 2970..<3000)
         // Back at the end of the same turn, and once it is over.
         window.hold(in: blocks(0..<3000))
@@ -37,26 +37,39 @@ struct TranscriptWindowTests {
         #expect(window.range(in: blocks(0..<3000)) == 2940..<3000)
     }
 
-    @Test func shortRowsInATallWindowGetMoreAbove() {
+    @Test func asATurnRunsThreeViewsOfRowsAreLaidOut() {
         let all = blocks(0..<3000)
+        /// The distances from the end to the tops of `count` rows `height` tall.
+        func tops(_ count: Int, _ height: CGFloat) -> [CGFloat] { (1...count).map { CGFloat($0) * height } }
         var window = TranscriptWindow()
+        // Before the turn starts, by the two pages there.
+        window.fit(tops(60, 200), view: 500)
+        #expect(window.range(in: all) == 2940..<3000)
         window.turnRuns = true
-        window.fill(2000, view: 1000, in: all)
-        #expect(window.range(in: all) == 2970..<3000)
-        window.fill(1999, view: 1000, in: all)
+        #expect(window.range(in: all) == 2988..<3000)
+        // The same rows fit as they are, and with one step less as others come.
+        window.fit(tops(12, 200), view: 500)
+        #expect(window.range(in: all) == 2988..<3000)
+        window.fit(tops(12, 300), view: 500)
+        #expect(window.range(in: all) == 2988..<3000)
+        // A taller window: more until they do, and no more than two pages.
+        window.fit(tops(12, 200), view: 1000)
+        #expect(window.range(in: all) == 2982..<3000)
+        window.fit(tops(18, 200), view: 1000)
+        #expect(window.range(in: all) == 2982..<3000)
+        for rows in [18, 24, 30, 36, 42, 48, 54, 60, 60] { window.fit(tops(rows, 20), view: 1000) }
         #expect(window.range(in: all) == 2940..<3000)
         // As many again when the reader is back at the end.
         window.hold(in: all)
         window.followEnd()
         #expect(window.range(in: all) == 2940..<3000)
-        // Not where the session starts, nor up the transcript.
-        window = TranscriptWindow()
-        window.turnRuns = true
-        window.fill(10, view: 1000, in: blocks(0..<20))
-        window.hold(in: all)
-        window.fill(10, view: 1000, in: all)
-        window.followEnd()
-        #expect(window.range(in: all) == 2970..<3000)
+        // Nothing laid out says nothing.
+        window.fit([], view: 1000)
+        window.fit(tops(3, 2000), view: 0)
+        #expect(window.range(in: all) == 2940..<3000)
+        // One row taller than three views.
+        window.fit(tops(1, 5000), view: 1000)
+        #expect(window.range(in: all) == 2994..<3000)
     }
 
     @Test func heldNothingThatComesChangesWhatIsLaidOut() {
