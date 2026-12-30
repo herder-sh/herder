@@ -109,13 +109,22 @@ impl Fleet {
                 Scope::of(address) == Scope::Anywhere && (!browser || address.starts_with("wss://"))
             })
         };
+        // A browser reaches the hub through herder on its own computer, so only on the
+        // computers that sync to that hub.
+        let syncs = |host_id: &HostId| {
+            hub.is_none_or(|hub| hub.hosts.iter().any(|host| &host.host_id == host_id))
+        };
         let mut runs_herder: Vec<String> = Vec::new();
-        if here.is_some() {
+        if here.is_some_and(syncs) {
             runs_herder.push("this computer".to_owned());
         }
         for machine in machines {
             let is_hub = hub.is_some_and(|hub| hub.host_id == machine.host_id);
-            if is_hub || Some(&machine.host_id) == here || runs_herder.contains(&machine.name) {
+            if is_hub
+                || !syncs(&machine.host_id)
+                || Some(&machine.host_id) == here
+                || runs_herder.contains(&machine.name)
+            {
                 continue;
             }
             runs_herder.push(machine.name.clone());
@@ -266,15 +275,18 @@ pub fn add_device(
         row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
         // A new phone or browser signs in from the machines this device shares.
         row.set_sensitive(choice == Choice::Computer || fleet.can_share);
+        // Weak, as the row is the dialog's: a strong one would keep it alive once closed.
         let (nav, ops, fleet, paste, dialog) = (
-            nav.clone(),
+            nav.downgrade(),
             Rc::clone(ops),
             Rc::clone(&fleet),
             paste.clone(),
-            dialog.clone(),
+            dialog.downgrade(),
         );
         row.connect_activated(move |_| {
-            nav.push(&step(choice, &ops, &fleet, paste.clone(), &dialog));
+            if let (Some(nav), Some(dialog)) = (nav.upgrade(), dialog.upgrade()) {
+                nav.push(&step(choice, &ops, &fleet, paste.clone(), &dialog));
+            }
         });
         list.append(&row);
     }
@@ -285,9 +297,11 @@ pub fn add_device(
     body.append(&list);
     let cancel = gtk::Button::with_label("Cancel");
     {
-        let dialog = dialog.clone();
+        let dialog = dialog.downgrade();
         cancel.connect_clicked(move |_| {
-            dialog.close();
+            if let Some(dialog) = dialog.upgrade() {
+                dialog.close();
+            }
         });
     }
     let header = adw::HeaderBar::builder()
@@ -327,9 +341,11 @@ fn done_header(dialog: &adw::Dialog) -> adw::HeaderBar {
         .show_end_title_buttons(false)
         .build();
     let done = gtk::Button::with_label("Done");
-    let dialog = dialog.clone();
+    let dialog = dialog.downgrade();
     done.connect_clicked(move |_| {
-        dialog.close();
+        if let Some(dialog) = dialog.upgrade() {
+            dialog.close();
+        }
     });
     header.pack_end(&done);
     header
@@ -575,9 +591,11 @@ fn computer(fleet: &Fleet, paste: Option<Rc<dyn Fn()>>, dialog: &adw::Dialog) ->
         let open = gtk::Button::with_label("Paste a link…");
         open.add_css_class("pill");
         open.set_halign(gtk::Align::Start);
-        let dialog = dialog.clone();
+        let dialog = dialog.downgrade();
         open.connect_clicked(move |_| {
-            dialog.close();
+            if let Some(dialog) = dialog.upgrade() {
+                dialog.close();
+            }
             paste();
         });
         others.append(&open);

@@ -5534,7 +5534,7 @@ fn hubs_one_add_asks_what_is_added_and_shows_each_ones_step() {
     assert!(
         has(
             &texts,
-            "Browsers on trash-can-01, work-mbp and draugelis reach herder-hub-0: they run herder."
+            "Browsers on trash-can-01 and work-mbp reach herder-hub-0: they run herder."
         ),
         "{texts:?}"
     );
@@ -5641,14 +5641,18 @@ fn add_names_the_computers_whose_browsers_reach_the_hub_and_whether_it_is_public
     let here = HostId::new("work-mbp");
     let said = Fleet::new(&fleet, None, Some(&here));
     assert_eq!(said.hub.as_deref(), Some("herder-hub-0"));
+    // draugelis syncs to no hub, so a browser there doesn't reach this one.
+    assert_eq!(said.runs_herder, ["this computer", "trash-can-01"]);
+    // herder here, syncing to no hub, isn't named either.
+    let elsewhere = HostId::new("draugelis");
     assert_eq!(
-        said.runs_herder,
-        ["this computer", "trash-can-01", "draugelis"]
+        Fleet::new(&fleet, None, Some(&elsewhere)).runs_herder,
+        ["trash-can-01", "work-mbp"]
     );
     assert_eq!(
         said.reach_line(),
-        "Browsers on this computer, trash-can-01 and draugelis reach herder-hub-0: they run \
-         herder. On any other computer, install herder first."
+        "Browsers on this computer and trash-can-01 reach herder-hub-0: they run herder. On \
+         any other computer, install herder first."
     );
     assert!(!said.remote && !said.browser);
     assert_eq!(
