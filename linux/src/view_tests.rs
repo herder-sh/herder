@@ -10293,3 +10293,41 @@ fn a_reply_being_typed_outlives_the_board_drawn_anew() {
     settle(Duration::from_millis(50));
     assert_eq!(entry().text(), "Prices dropped");
 }
+
+/// While herder on this computer doesn't answer, Overview says so with Start and the daemon's
+/// error, and the hub's row doesn't read Connected for the app's own route to it (#1705).
+#[gtk::test]
+fn hub_overview_says_when_herder_on_this_computer_isnt_running() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    window.set_ops(Rc::new(FakeOps(Rc::default(), Rc::default())));
+    window.show_machines(&two_hubs());
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.root().present();
+    settle(Duration::from_millis(50));
+    let reaches = "This app reaches it, but herder on this computer isn’t on it";
+    let texts = window.hub_texts();
+    assert!(!has(&texts, crate::local_herder::LINE), "{texts:?}");
+    assert!(!has(&texts, reaches), "{texts:?}");
+
+    let error = "herder: listening on 100.64.0.7:7447: address not available";
+    window.local_herder_for_test(crate::local_herder::State::Down, Some(error));
+    settle(Duration::from_millis(50));
+    let texts = window.hub_texts();
+    assert!(has(&texts, crate::local_herder::LINE), "{texts:?}");
+    assert!(has(&texts, error), "{texts:?}");
+    assert!(has(&texts, reaches), "{texts:?}");
+    let buttons: Vec<gtk::Button> = all_in(&window);
+    assert!(
+        buttons
+            .iter()
+            .any(|button| button.label().as_deref() == Some("Start")),
+        "Start"
+    );
+
+    window.local_herder_for_test(crate::local_herder::State::Running, None);
+    settle(Duration::from_millis(50));
+    let texts = window.hub_texts();
+    assert!(!has(&texts, crate::local_herder::LINE), "{texts:?}");
+    assert!(!has(&texts, reaches), "{texts:?}");
+}

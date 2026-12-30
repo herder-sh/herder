@@ -89,6 +89,7 @@ fn activate(
         window.set_demo();
     } else {
         window.watch_releases();
+        window.watch_local_herder();
     }
     window.show_splash();
     let client = if demo { open_demo() } else { open_client() };

@@ -343,6 +343,14 @@ apple = "HubView"
 linux = "linux/src/hub.rs:HubPage"
 web = "crates/herder-web/src/hub_view.rs:Hub"
 
+# This computer's own herder, which the web app has none of.
+[[screen]]
+id = "local-herder-down"
+name = "Hub and This Mac: herder on this computer isn't running, with Start"
+apple = "LocalHerderDownCard"
+linux = "linux/src/local_herder.rs:card"
+web = { na = "a browser runs no herder of its own to start; it reaches your machines through the hub" }
+
 # Its "machines aren't on your hub" card (Link) is Mac and iPhone only: Linking trusts your
 # devices on each machine with your passkey, which the Linux app cannot sign with.
 [[screen]]

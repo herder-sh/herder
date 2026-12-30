@@ -559,6 +559,14 @@ struct HubState {
     latest: Option<String>,
     /// Told what the hub says of the person's agent, from a hub's page.
     on_agent: Option<Rc<dyn Fn(herder_protocol::PersonalAgent)>>,
+    /// herder on this computer, as last checked.
+    local: crate::local_herder::State,
+    /// Whether its service is installed, which Start restarts rather than installs.
+    local_installed: bool,
+    /// Why Start failed.
+    local_problem: Option<String>,
+    /// Start is running.
+    local_starting: bool,
 }
 
 impl HubPage {
@@ -755,6 +763,78 @@ impl HubPage {
         });
     }
 
+    /// Checks herder on this computer every few seconds, redrawing when it starts or stops.
+    pub fn watch_local_herder(&self) {
+        let page = self.clone();
+        glib::spawn_future_local(async move {
+            loop {
+                let gateway = page
+                    .machines
+                    .ops()
+                    .map(|ops| ops.gateway())
+                    .unwrap_or_default();
+                let (installed, local) = crate::local_herder::check(gateway).await;
+                let changed = {
+                    let mut state = page.state.borrow_mut();
+                    state.local_installed = installed;
+                    let changed = state.local != local;
+                    if changed {
+                        state.local = local;
+                        state.local_problem = None;
+                    }
+                    changed
+                };
+                if changed {
+                    page.refresh();
+                }
+                glib::timeout_future_seconds(5).await;
+            }
+        });
+    }
+
+    /// Says herder on this computer is `local`, with `problem` under it, as a check would.
+    #[cfg(test)]
+    pub fn set_local_herder_for_test(
+        &self,
+        local: crate::local_herder::State,
+        problem: Option<&str>,
+    ) {
+        {
+            let mut state = self.state.borrow_mut();
+            state.local = local;
+            state.local_problem = problem.map(str::to_owned);
+        }
+        self.refresh();
+    }
+
+    /// Start: `herder service restart`, or `install` where none is, then redraws with how
+    /// it went.
+    fn start_local_herder(&self) {
+        let action = {
+            let mut state = self.state.borrow_mut();
+            if state.local_starting {
+                return;
+            }
+            state.local_starting = true;
+            state.local_problem = None;
+            crate::local_herder::start_action(state.local_installed)
+        };
+        self.refresh();
+        let page = self.clone();
+        glib::spawn_future_local(async move {
+            let problem = crate::local_herder::start(action).await;
+            {
+                let mut state = page.state.borrow_mut();
+                state.local_starting = false;
+                if problem.is_none() {
+                    state.local = crate::local_herder::State::Running;
+                }
+                state.local_problem = problem;
+            }
+            page.refresh();
+        });
+    }
+
     /// Shows `section`, as its switcher button does: Hub's old places open the one that holds
     /// them now.
     pub fn show_section(&self, section: Section) {
@@ -826,6 +906,10 @@ impl HubPage {
         if showing {
             self.ask_people(&machines);
         }
+        let local = self.state.borrow().local;
+        for hub in &mut structure.hubs {
+            hub.state = local.hub_state(&hub.state, hub.connected);
+        }
         let reaches = self.reaches(&machines, &structure);
         for (entry, reach) in structure.hubs.iter_mut().zip(&reaches) {
             let hub = machines.iter().find(|m| m.host_id == entry.host_id);
@@ -857,11 +941,19 @@ impl HubPage {
         let section = self.state.borrow().section;
         let providers = provider_accounts(&machines);
         let dark = adw::StyleManager::default().is_dark();
+        let local = {
+            let state = self.state.borrow();
+            (
+                state.local,
+                state.local_problem.clone(),
+                state.local_starting,
+            )
+        };
         let drawn = (
             structure,
             cards,
             format!(
-                "{section:?} {problems:?} {directory:?} {left:?} {failures:?} {providers:?} {dark}"
+                "{section:?} {problems:?} {directory:?} {left:?} {failures:?} {providers:?} {dark} {local:?}"
             ),
         );
         if self.state.borrow().drawn.as_ref() == Some(&drawn) {
@@ -1280,6 +1372,25 @@ impl HubPage {
                 group.add(&self.hub_row(hub));
             }
             groups.push(group);
+        }
+        // The hub's row says the app reaches it; this says herder here doesn't.
+        let (local, problem, starting) = {
+            let state = self.state.borrow();
+            (
+                state.local,
+                state.local_problem.clone(),
+                state.local_starting,
+            )
+        };
+        if local == crate::local_herder::State::Down {
+            let page = self.clone();
+            groups.push(crate::local_herder::card(
+                problem.as_deref(),
+                starting,
+                move || {
+                    page.start_local_herder();
+                },
+            ));
         }
         // Every row Machines lists: the hubs, theirs, those not signed in, and the others.
         let machines: usize = structure

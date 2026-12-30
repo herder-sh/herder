@@ -940,6 +940,11 @@ impl MainWindow {
         self.hub.watch_releases();
     }
 
+    /// Has Hub say when herder on this computer isn't running.
+    pub fn watch_local_herder(&self) {
+        self.hub.watch_local_herder();
+    }
+
     /// Keeps what Remote access saw working from outside in `sightings`.
     pub fn set_sightings(&self, sightings: crate::remote::Sightings) {
         self.hub.set_sightings(sightings);
@@ -3050,6 +3055,10 @@ impl MainWindow {
 
     /// Shows Hub's `section`, as its switcher does.
     #[cfg(test)]
+    pub fn local_herder_for_test(&self, local: crate::local_herder::State, problem: Option<&str>) {
+        self.hub.set_local_herder_for_test(local, problem);
+    }
+
     pub fn hub_section_for_test(&self, section: crate::hub::Section) {
         self.hub.show_section(section);
     }

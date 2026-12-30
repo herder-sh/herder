@@ -105,6 +105,8 @@ mod jobs;
 #[cfg(target_os = "linux")]
 mod lists;
 #[cfg(target_os = "linux")]
+mod local_herder;
+#[cfg(target_os = "linux")]
 mod machine_page;
 #[cfg(target_os = "linux")]
 mod machines;
