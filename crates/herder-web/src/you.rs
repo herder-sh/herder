@@ -1,18 +1,18 @@
 //! You: your passkeys, your devices, approving your other devices, and how to get back in,
 //! as the Mac's You page. A passkey opens its sheet; Add a passkey adds one to every machine
-//! you are on; Add a device shows the link a new device signs in with.
+//! you are on; Add a device asks what you are adding (`add_device`).
 
 use herder_client_core::ConnectionState;
 use herder_protocol::{HostId, PasskeyKey, Timestamp};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
+use crate::add_device::AddDeviceSheet;
 use crate::app::Ctx;
 use crate::fleet_people::{self, FleetPeople};
 use crate::people::{self, Column, Device, Kind, You};
 use crate::people_view::{ConfirmBox, Confirming, run};
-use crate::sheet::{Avatar, Callout, CopyButton, QrCode, SectionHead, Sheet, Working};
-use crate::sign_in_words::NewDevice;
+use crate::sheet::{Avatar, Callout, SectionHead, Sheet, Working};
 
 /// What the You page shows over itself.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -705,74 +705,5 @@ pub fn RecoveryPage(ctx: Ctx) -> impl IntoView {
             </ul>
         </div>
         {sheet}
-    }
-}
-
-/// Add › A device of yours: what is being added and what to do on it, then the
-/// `herder://fleet` link of every machine this browser has, as a QR code to scan and a link to
-/// copy, which the new device signs in with using your passkey. Nearby discovery is Apple's; a
-/// browser shares the link.
-// screen: add-device
-#[component]
-fn AddDeviceSheet(ctx: Ctx, close: Callback<()>) -> impl IntoView {
-    let link = RwSignal::new(None::<Result<(String, Option<String>), String>>);
-    let adding = RwSignal::new(NewDevice::Browser);
-    spawn_local(async move {
-        let shared = ctx
-            .client
-            .share()
-            .await
-            .map(|link| {
-                let until = crate::sign_in_words::expiry_words(crate::paste::expires(&link));
-                (link.to_string(), until)
-            })
-            .map_err(crate::sign_in_words::describe);
-        link.try_set(Some(shared));
-    });
-    let choices = NewDevice::ALL.map(|device| {
-        view! {
-            <button
-                class="segment"
-                data-device=device.key()
-                aria-pressed=move || (adding.get() == device).to_string()
-                on:click=move |_| adding.set(device)
-            >
-                {device.label()}
-            </button>
-        }
-    });
-    let body = move || {
-        match link.get() {
-        None => view! { <Working doing="Making the link…" /> }.into_any(),
-        Some(Err(why)) => {
-            view! { <Callout tone="danger" title="Couldn't make the link" message=why /> }
-                .into_any()
-        }
-        Some(Ok((text, until))) => view! {
-            <div class="share">
-                <QrCode text=text.clone() label="QR code of the link" />
-                <div class="share-side">
-                    <CopyButton text=text.clone() action="copy-fleet" primary=true />
-                    {until.map(|until| view! { <p class="secondary-text" data-help="expires">{until}</p> })}
-                    <p class="footnote">
-                        "It holds your machines' names and addresses, not keys. The new device \
-                         still signs in with your passkey."
-                    </p>
-                </div>
-            </div>
-            <textarea class="mono link" readonly rows="2" data-link="fleet" aria-label="The link" prop:value=text></textarea>
-            <div class="sheet-foot">
-                <button class="secondary" on:click=move |_| close.run(())>"Done"</button>
-            </div>
-        }
-        .into_any(),
-    }
-    };
-    view! {
-        <Sheet title="Add a device" subtitle="What are you adding?" close=close kind="add-device">
-            <div class="segmented" role="group" aria-label="What you are adding">{choices}</div>
-            <p class="instruction" data-help="instruction">{move || adding.get().instruction()}</p>
-            {body}
-        </Sheet>
     }
 }

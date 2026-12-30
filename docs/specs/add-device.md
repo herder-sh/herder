@@ -65,6 +65,12 @@ pastes an address.
 - **Opened from a sign-in link** (`#join=`): "Sign in to &lt;hub&gt;" with the passkey, as a
   pasted link signs in today. The fragment never reaches app.herder.sh's server.
 - Pasting a link stays possible under "Have a link?", for links from older apps.
+- The code's QR and the one-tap approval carry a `herder://login` link. The page knows the hub
+  only by the probe (fingerprint, name, host id), not by address, so the link names it
+  `hub://<host id>`; the apps find it among their machines by fingerprint. A hub that never
+  said its host id gets no link, and its code is typed.
+- On the web app, a phone's choice shows the QR code at once, as on Linux: a browser has no
+  nearby pairing.
 
 ## Decisions
 

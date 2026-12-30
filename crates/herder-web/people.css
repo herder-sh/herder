@@ -36,8 +36,44 @@
   margin-top: 6px;
 }
 
-.sheet-foot .status {
+.sheet-foot .status,
+.sheet-foot .foot-left {
   margin-right: auto;
+}
+
+/* Add to herder: each choice's chevron, the code a browser shows, the install command. */
+.row-chevron {
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 17px;
+}
+
+.code-field {
+  width: 100%;
+  padding: 10px;
+  font-size: 22px;
+  text-align: center;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.command {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.command code {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
 }
 
 /* Pages */

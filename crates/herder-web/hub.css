@@ -204,7 +204,22 @@ button.danger.small {
   margin-left: auto;
 }
 
-/* The Hub area's tabs, over each of its sections. */
+/* The Hub area's tabs, over each of its sections, and Add beside them. */
+.pane-body > .hub-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  max-width: var(--content-max);
+}
+
+.hub-bar > .hub-tabs {
+  flex: none;
+  display: flex;
+}
+
 .pane-body > .hub-tabs {
   /* Other segmented controls fill their row; in the page's column this one keeps its
      height. */

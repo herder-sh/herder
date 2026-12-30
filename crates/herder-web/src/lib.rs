@@ -65,6 +65,8 @@ pub mod workload;
 #[cfg(target_arch = "wasm32")]
 mod activity_view;
 #[cfg(target_arch = "wasm32")]
+mod add_device;
+#[cfg(target_arch = "wasm32")]
 mod agent_view;
 #[cfg(target_arch = "wasm32")]
 mod app;

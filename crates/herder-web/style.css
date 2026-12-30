@@ -255,6 +255,49 @@ button.link {
   letter-spacing: 0.08em;
 }
 
+/* The welcome page's code: the code beside its QR code, for a phone to scan. */
+.welcome-card .login-code {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.welcome-card .login-code .code {
+  font-size: 34px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.12em;
+}
+
+.welcome-card .login-code .qr {
+  width: 132px;
+  height: 132px;
+}
+
+.welcome-card .check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.welcome-card .check .done-mark {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  font-size: 13px;
+}
+
+.welcome-card .footnote a {
+  color: var(--muted-foreground);
+  text-underline-offset: 3px;
+}
+
+.welcome-card .have-link {
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
 /* Shell: sidebar beside the content */
 
 .shell {

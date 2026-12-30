@@ -275,6 +275,12 @@ the inner connection, as it does to every connection. The bridge adds limits of 
      happens inside the click.
   4. Unless the probe threw, it adds `ws://127.0.0.1:7450/bridge/<fingerprint>` to the
      machine's `FleetMachine::hosts`, ahead of any other tunnel URL, and signs in as today.
+  With no link at all (P46.3, `docs/specs/add-device.md`), the welcome page's one Sign in runs
+  the same steps, reads the probe's `BridgeHello`, and signs in with a code to the hub it names
+  (or the machine, linked to none) at its bridge address. A probe that names nothing says
+  "herder isn't running on this computer"; a stream the bridge refuses as unreachable says
+  "Can't reach <hub>". A page served from this computer probes too, asking nothing, only to
+  read the hello.
 - **Later page loads.** The bridge URL is saved with the machine, like any address the person
   added. Links shared to other devices leave loopback addresses out (`lib.rs`, `address.rs`),
   so the URL never spreads to them.

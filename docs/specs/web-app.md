@@ -35,12 +35,15 @@ neither the hub nor anything in between sees inside or gains new authority.
 
 ### Signing in says where the link comes from (P40.17, #1388)
 
-- The welcome page says what to paste and where to get it: the `herder://fleet` link from
-  Hub › + › A device of yours › Copy link on a device the person already uses herder on.
-  Add a device puts Copy link beside the QR code, and asks what is being added (a phone, a
-  browser, another computer), with one instruction for each. It shows when the link stops
-  working only when the link carries a time: the relay token's expiry in the hub's sign-in
-  pass. A link without a time makes no claim about it.
+- Superseded by P46.3 (`docs/specs/add-device.md`): the welcome page is "Sign in to herder"
+  with one Sign in, which asks herder on this computer (its bridge's probe, P46.1) which hub
+  it is linked to and signs in there with a code another device approves; a sign-in link
+  (`https://app.herder.sh/#join=<the herder://fleet link>`) opens into signing in with no
+  paste. Pasting a link waits under "Have a link?", for links from older apps, and says where
+  one comes from: Hub › Add › A web browser › No herder on that computer?. Hub › Add asks what
+  is being added (your iPhone or iPad, a web browser, a computer to run agents) and shows one
+  step for each. A link shows when it stops working only when it carries a time: the relay
+  token's expiry in the hub's sign-in pass. A link without a time makes no claim about it.
 - A browser hears nothing of why a WebSocket failed. A hub that is off and one that refuses
   the upgrade with 403 (hubs before herder v0.32.0 refuse browsers) look the same to it, so
   the error names both, with what to do about each. Past the link's own expiry, failing to

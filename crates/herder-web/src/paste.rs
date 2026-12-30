@@ -13,7 +13,25 @@ pub const REMOTE_ACCESS: &str =
 
 /// Where a person gets the link a browser signs in with.
 pub const WHERE_TO_GET: &str =
-    "On your Mac, iPhone or Linux app: Hub › + › A device of yours › Copy link.";
+    "On your Mac or iPhone: Hub › Add › A web browser › No herder on that computer?";
+
+/// The sign-in link that opens the web app straight into signing in with `link`, a
+/// `herder://fleet` link: `https://app.herder.sh/#join=<the link, percent-encoded>`. The
+/// fragment never reaches the web app's server.
+pub fn sign_in_link(link: &str) -> String {
+    let encoded: String = url::form_urlencoded::byte_serialize(link.as_bytes()).collect();
+    format!("{}#join={encoded}", crate::WEB_APP_URL)
+}
+
+/// The `herder://fleet` link a page's fragment, `hash` as `location.hash` gives it, carries as
+/// a sign-in link ([`sign_in_link`]); `None` for any other fragment.
+pub fn join_link(hash: &str) -> Option<String> {
+    let fragment = hash.strip_prefix('#').unwrap_or(hash);
+    url::form_urlencoded::parse(fragment.as_bytes())
+        .find(|(key, _)| key == "join")
+        .map(|(_, link)| link.trim().to_owned())
+        .filter(|link| link.starts_with("herder://fleet"))
+}
 
 /// What was pasted.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -463,7 +481,10 @@ mod tests {
         // A fleet link cut short.
         let said = read("herder://fleet?person=Robin").unwrap_err();
         assert!(said.starts_with("This link is incomplete."), "{said}");
-        assert!(said.contains("A device of yours › Copy link"), "{said}");
+        assert!(
+            said.contains("A web browser › No herder on that computer?"),
+            "{said}"
+        );
         // A herder link of a kind a browser doesn't sign in with.
         let said = read("herder://pair?x=1").unwrap_err();
         assert!(said.contains("can't sign in with this kind"), "{said}");
@@ -799,5 +820,36 @@ mod tests {
         .unwrap();
         assert_eq!(invite.out_of_reach(&[]), None);
         assert_eq!(read("wss://a.example.com").unwrap().out_of_reach(&[]), None);
+    }
+
+    #[test]
+    fn a_sign_in_link_carries_its_fleet_link_in_the_fragment() {
+        let fleet = "herder://fleet?person=Robin&passkey=cHJvYmU&host=wss%3A%2F%2Fvault.example.com\
+                     &fp=ab&name=vault · Hub";
+        let link = sign_in_link(fleet);
+        assert!(
+            link.starts_with("https://app.herder.sh/#join=herder%3A%2F%2Ffleet%3F"),
+            "{link}"
+        );
+        let hash = link
+            .split_once('#')
+            .map(|(_, hash)| format!("#{hash}"))
+            .unwrap();
+        assert_eq!(join_link(&hash).as_deref(), Some(fleet));
+        // As encodeURIComponent would, too.
+        assert_eq!(
+            join_link("#join=herder%3A%2F%2Ffleet%3Fperson%3DRobin").as_deref(),
+            Some("herder://fleet?person=Robin")
+        );
+        // Any other fragment, or another kind of link, is none.
+        for hash in [
+            "",
+            "#",
+            "#hub",
+            "#join=",
+            "#join=herder%3A%2F%2Fown%3Fhost%3Da",
+        ] {
+            assert_eq!(join_link(hash), None, "{hash}");
+        }
     }
 }

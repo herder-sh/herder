@@ -19,6 +19,10 @@ pub const LOOK_UP_TIMEOUT: Duration = Duration::from_secs(15);
 /// What every approval of a sign-in advises.
 pub const ADVICE: &str = "Approve only a login you started just now.";
 
+/// What a machine with no login waiting for a code means.
+pub const NOTHING_WAITS: &str = "Nothing waits to sign in with that code on that machine. Check \
+     the code, or start the login again.";
+
 /// A waiting login, as its machine tells of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Waiting {
@@ -65,12 +69,16 @@ impl Waiting {
             {
                 Ok(Self::Untold)
             }
-            Err(Error::Rejected { info }) if info.code == ErrorCode::NotFound => Err(local(
-                "Nothing waits to sign in with that code on that machine. Check the code, or \
-                 start the login again.",
-            )),
+            Err(Error::Rejected { info }) if info.code == ErrorCode::NotFound => {
+                Err(local(NOTHING_WAITS))
+            }
             Err(err) => Err(err),
         }
+    }
+
+    /// Whether the device that waits is a browser, the web app, as it names itself.
+    pub fn browser(&self) -> bool {
+        matches!(self, Self::Known { client, .. } if client.starts_with(crate::people::THIS_CLIENT))
     }
 
     /// The device the machine said waits, for approving to name.
