@@ -141,6 +141,8 @@ const REPORT_LINES: usize = 40;
 /// A turn of 900 rounds 200 ms apart, three minutes of a session that streams: long enough
 /// for a UI test's scrolling, on a runner where each scroll takes seconds, before it ends.
 const STREAM: &str = "Stream rounds.";
+/// Twice as many, for the iPhone: on a loaded simulator the same scrolling outlasted three minutes.
+const STREAM_LONGER: &str = "Stream more rounds.";
 
 /// The script each prompt plays, by account; other prompts get a short reply.
 /// The pull requests [`DemoGitHub`] serves: number, title, head branch and state (`open`,
@@ -2010,6 +2012,7 @@ fn script(dir: &Path, account: &str, text: &str, turn_id: &TurnId) -> Result<Vec
         KEEP_GOING => return Ok(work(turn_id, 3600, 1000)),
         SLOW_STEP => return Ok(work(turn_id, BUSY_ROUNDS, 1000)),
         STREAM => return Ok(work(turn_id, 900, 200)),
+        STREAM_LONGER => return Ok(work(turn_id, 1800, 200)),
         AUDIT => return Ok(audit(turn_id)),
         _ => {}
     }

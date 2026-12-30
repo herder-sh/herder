@@ -1,7 +1,7 @@
 import XCTest
 
 /// A long session opens at its end and follows a turn that streams; scrolled up, by a little
-/// or to the top, what comes keeps the reader's place, with a round arrow that takes them back
+/// or further up, what comes keeps the reader's place, with a round arrow that takes them back
 /// to the end. On the owner's iPhone, a session that streamed took them back to its end after
 /// their first 50 points up. Against `fake_daemon --long`, whose link and passkey a profile of
 /// its own joins: pass them to `xcodebuild test` as `TEST_RUNNER_HERDER_LONG_LINK` and
@@ -84,7 +84,7 @@ final class TranscriptScrollUITests: XCTestCase {
         XCTAssertTrue(rounds.firstMatch.waitForExistence(timeout: 10))
 
         composer.tap()
-        composer.typeText("Stream rounds.")
+        composer.typeText("Stream more rounds.")
         // Dismiss the keyboard while the transcript is idle. Once rounds arrive every 200 ms,
         // XCTest can time out taking an accessibility snapshot to check whether it went away.
         for _ in 0..<3 where app.keyboards.firstMatch.exists {
@@ -94,7 +94,7 @@ final class TranscriptScrollUITests: XCTestCase {
         }
         XCTAssertFalse(app.keyboards.firstMatch.exists, "the keyboard did not go")
 
-        // A turn of 900 rounds, 200 ms apart, three minutes: at the end, following each as it comes.
+        // A turn of 1,800 rounds, 200 ms apart, six minutes: at the end, following each as it comes.
         app.buttons["Send"].tap()
         for _ in 0..<2 {
             sleep(1)
@@ -103,7 +103,7 @@ final class TranscriptScrollUITests: XCTestCase {
             XCTAssertFalse(pill.exists, "the transcript left its end as rounds came")
         }
 
-        // A little up, where the end took the owner back, then to the top: the rounds that
+        // A little up, where the end took the owner back, then further: the rounds that
         // come leave the reader where they were.
         let scrolls: [(String, () -> Void)] = [
             ("a little up", {
@@ -118,11 +118,14 @@ final class TranscriptScrollUITests: XCTestCase {
                     _ = pill.waitForExistence(timeout: 5)
                 }
             }),
-            ("at the top", { for _ in 0..<6 { transcript.swipeDown(velocity: .fast) } }),
+            // Two flings: six took a loaded simulator over a minute. A turn that ends before the
+            // arrow is tapped folds its rounds from under the reader, who is then at the end,
+            // without an arrow.
+            ("further up", { for _ in 0..<2 { transcript.swipeDown(velocity: .fast) } }),
         ]
         for (shape, scroll) in scrolls {
             scroll()
-            // Where the reader's own scroll comes to rest: a fling to the top was still settling
+            // Where the reader's own scroll comes to rest: a fling was still settling
             // a second after it, 21 points from where it came to rest.
             guard let (text, frame) = Self.settledTextInView(transcript) else {
                 XCTFail("\(shape): nothing to read after scrolling up")
@@ -146,6 +149,56 @@ final class TranscriptScrollUITests: XCTestCase {
         XCTAssertTrue(Self.aRoundInView(transcript), "the arrow took the reader to a blank end")
         XCTAssertTrue(Self.workingLineInView(transcript), "the arrow did not take the reader to the end")
         XCTAssertFalse(pill.exists, "the transcript left its end again")
+    }
+
+    /// A hard fling up a long session reached the first row laid out and stayed at the top as
+    /// more came in above, page after page: the next one was at the session's start.
+    @MainActor
+    func testAHardFlingUpALongSessionGoesAsFarAsItWasFlung() throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let link = environment["HERDER_LONG_LINK"], let passkey = environment["HERDER_LONG_PASSKEY"],
+              !link.isEmpty, !passkey.isEmpty else {
+            throw XCTSkip("needs HERDER_LONG_LINK and HERDER_LONG_PASSKEY")
+        }
+        let app = XCUIApplication()
+        app.launchEnvironment["HERDER_PROFILE"] = "transcript-fling-\(UUID().uuidString)"
+        app.launchEnvironment["HERDER_FAKE_FLEET"] = link
+        app.launchEnvironment["HERDER_FAKE_PASSKEY"] = passkey
+        app.launch()
+        let session = app.buttons.matching(NSPredicate(format: "label CONTAINS 'A long transcript,'")).firstMatch
+        XCTAssertTrue(session.waitForExistence(timeout: 30))
+        session.tap()
+        let transcript = app.descendants(matching: .any)["transcript"].firstMatch
+        XCTAssertTrue(transcript.waitForExistence(timeout: 10))
+        XCTAssertTrue(Self.drawn(transcript, within: 10))
+        sleep(2)
+
+        // A fling at 8,000 points a second goes some 4,200. With the fault the second or third
+        // went past 15,000; ended as the rows came in, the second went 2,600.
+        var before = try Self.belowView(transcript)
+        for fling in 1...3 {
+            transcript.swipeDown(velocity: XCUIGestureVelocity(rawValue: 8000))
+            // Until it holds still: a fling takes over three seconds, and one on its way adds to the next.
+            var now = try Self.belowView(transcript)
+            for _ in 0..<20 {
+                sleep(1)
+                let last = now
+                now = try Self.belowView(transcript)
+                if abs(now - last) < 1 { break }
+            }
+            print("RESULT fling \(fling) moved \(now - before)")
+            XCTAssertGreaterThan(now - before, 3500, "fling \(fling) stopped short")
+            XCTAssertLessThan(now - before, 7000, "fling \(fling) went past what it was flung")
+            before = now
+        }
+    }
+
+    /// How far the transcript goes on below the view, by the last text laid out.
+    @MainActor
+    private static func belowView(_ transcript: XCUIElement) throws -> CGFloat {
+        let snapshot = try transcript.snapshot()
+        let end = try XCTUnwrap(shown(in: snapshot).map(\.frame.maxY).max(), "nothing laid out")
+        return end - snapshot.frame.maxY
     }
 
     /// The owner's iPhone showed a long coordinator of tall reports blank from its header to its
@@ -242,7 +295,11 @@ final class TranscriptScrollUITests: XCTestCase {
     @MainActor
     private static func aRoundInView(_ transcript: XCUIElement) -> Bool {
         let deadline = Date().addingTimeInterval(10)
+        // Three looks however long they take: on a loaded simulator one took 17 seconds, as rounds
+        // came and went, and found none though the newest was on screen.
+        var looks = 0
         repeat {
+            looks += 1
             if let snapshot = try? transcript.snapshot() {
                 let view = snapshot.frame
                 if rounds(in: snapshot).contains(where: { $0.frame.maxY > view.minY && $0.frame.minY < view.maxY }) {
@@ -250,7 +307,7 @@ final class TranscriptScrollUITests: XCTestCase {
                 }
             }
             Thread.sleep(forTimeInterval: 0.1)
-        } while Date() < deadline
+        } while Date() < deadline || looks < 3
         return false
     }
 
