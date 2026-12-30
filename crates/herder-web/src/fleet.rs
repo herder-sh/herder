@@ -4,6 +4,8 @@
 use herder_client_core::{ConnectionState, Machine};
 use herder_protocol::{HostId, ProjectId, Seq, SessionHead, SessionId, SessionStatus, Timestamp};
 
+use crate::asks::Waiting;
+
 /// A machine of the fleet, as a row and a section of the fleet page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Place {
@@ -53,6 +55,10 @@ pub struct SessionRow {
     pub title: String,
     /// Where it stands.
     pub status: SessionStatus,
+    /// Whether it waits for the person to answer an approval or a question: while a connected
+    /// hub covers its machine, while the hub's list of asks has one of it or of its children
+    /// (`docs/specs/asks.md`); else while its status says so.
+    pub needs_you: bool,
     /// Its project, by id and name, when it has one.
     pub project: Option<(ProjectId, String)>,
     /// Whether it is a chat, about no project.
@@ -67,17 +73,24 @@ pub struct SessionRow {
     pub head_seq: Seq,
 }
 
+impl SessionRow {
+    /// Its state as its row shows it: needing you only while it waits on the person's answer
+    /// (a request its hub holds for the agent is work going on), and while a child of it does.
+    pub fn shown_status(&self) -> SessionStatus {
+        match self.status {
+            SessionStatus::NeedsYou if !self.needs_you => SessionStatus::Running,
+            _ if self.needs_you => SessionStatus::NeedsYou,
+            status => status,
+        }
+    }
+}
+
 impl Place {
     /// The count of sessions waiting for the person, as the sidebar's amber badge shows.
     pub fn waiting(&self) -> usize {
         self.sessions
             .iter()
-            .filter(|row| {
-                matches!(
-                    row.status,
-                    SessionStatus::NeedsYou | SessionStatus::NeedsLogin
-                )
-            })
+            .filter(|row| row.needs_you || row.status == SessionStatus::NeedsLogin)
             .count()
     }
 
@@ -94,6 +107,7 @@ impl Place {
 /// the hosts it lists that this browser is not signed in to.
 pub fn places(machines: &[Machine]) -> Vec<Place> {
     let signed_in: Vec<&HostId> = machines.iter().map(|machine| &machine.host_id).collect();
+    let waiting = Waiting::new(machines);
     let mut places = Vec::new();
     for machine in machines {
         let hub = !machine.hosts.is_empty();
@@ -111,7 +125,12 @@ pub fn places(machines: &[Machine]) -> Vec<Place> {
                 ConnectionState::Connecting => Reach::Connecting,
                 ConnectionState::Disconnected { error } => Reach::Offline(Some(error.clone())),
             },
-            sessions: rows(machine.sessions.iter().filter(own), machine),
+            sessions: rows(
+                machine.sessions.iter().filter(own),
+                machine,
+                &machine.host_id,
+                &waiting,
+            ),
         });
         for host in &machine.hosts {
             if host.host_id == machine.host_id || signed_in.contains(&&host.host_id) {
@@ -132,6 +151,8 @@ pub fn places(machines: &[Machine]) -> Vec<Place> {
                         .iter()
                         .filter(|head| head.host_id.as_ref() == Some(&host.host_id)),
                     machine,
+                    &host.host_id,
+                    &waiting,
                 ),
             });
         }
@@ -141,15 +162,28 @@ pub fn places(machines: &[Machine]) -> Vec<Place> {
 
 /// The top-level sessions of `heads`, as `machine` lists them, worth listing, live work first:
 /// needs you, then running, then the rest, each newest first. Archived and moved sessions are
-/// left out.
-fn rows<'a>(heads: impl Iterator<Item = &'a SessionHead>, machine: &Machine) -> Vec<SessionRow> {
+/// left out. `host` is the machine they run on, whose hub's asks say which wait for the person.
+fn rows<'a>(
+    heads: impl Iterator<Item = &'a SessionHead>,
+    machine: &Machine,
+    host: &HostId,
+    waiting: &Waiting,
+) -> Vec<SessionRow> {
     let mut rows: Vec<SessionRow> = heads
         .filter(|head| head.parent.is_none())
         .filter(|head| !matches!(head.status, SessionStatus::Archived | SessionStatus::Moved))
-        .map(|head| row(head, machine))
+        .map(|head| {
+            let mut row = row(head, machine);
+            row.needs_you = waiting.needs_you(host, &head.session_id, row.needs_you);
+            row
+        })
         .collect();
     // Session ids are ULIDs: newest sorts last.
-    rows.sort_by(|a, b| rank(a.status).cmp(&rank(b.status)).then(b.id.cmp(&a.id)));
+    rows.sort_by(|a, b| {
+        rank(a.shown_status())
+            .cmp(&rank(b.shown_status()))
+            .then(b.id.cmp(&a.id))
+    });
     rows
 }
 
@@ -165,6 +199,7 @@ pub fn row(head: &SessionHead, machine: &Machine) -> SessionRow {
             .filter(|title| !title.trim().is_empty())
             .unwrap_or_else(|| "Untitled session".to_owned()),
         status: head.status,
+        needs_you: head.status == SessionStatus::NeedsYou,
         project: head.project_id.as_ref().map(|id| {
             let name = machine
                 .projects
@@ -408,6 +443,34 @@ pub(crate) mod tests {
         // Seen through the hub, it opens through the hub.
         assert_eq!(places[1].sessions[0].via, HostId::new("hub"));
         assert_eq!(places[2].sessions.len(), 0);
+    }
+
+    #[test]
+    fn behind_a_connected_hub_a_session_needs_you_only_while_it_lists_an_ask_of_it() {
+        let mut hub = crate::asks::tests::hub_with(vec![crate::asks::tests::approval(
+            "01B",
+            "Run `npm test`",
+            "2026-12-28T09:00:00Z",
+        )]);
+        hub.sessions = vec![
+            head("01A", Some("devbox"), SessionStatus::NeedsYou, Some("Held")),
+            head("01B", Some("devbox"), SessionStatus::Running, Some("Asks")),
+        ];
+        let places = places(&[hub]);
+        let devbox = &places[1];
+        let needs: Vec<(&str, bool)> = devbox
+            .sessions
+            .iter()
+            .map(|row| (&*row.title, row.needs_you))
+            .collect();
+        assert!(needs.contains(&("Held", false)), "{needs:?}");
+        let held = devbox.sessions.iter().find(|row| row.title == "Held");
+        assert_eq!(
+            held.map(SessionRow::shown_status),
+            Some(SessionStatus::Running)
+        );
+        assert!(needs.contains(&("Asks", true)), "{needs:?}");
+        assert_eq!(devbox.waiting(), 1);
     }
 
     #[test]

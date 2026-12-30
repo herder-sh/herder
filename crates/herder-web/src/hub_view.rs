@@ -11,6 +11,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::app::Ctx;
+use crate::asks_view::{AskRow, Asks, ask_to_notify, may_ask_to_notify};
 use crate::hub::{self, Device, Fix, HubEntry, MachineRow, Problem, Structure};
 use crate::sign_in;
 
@@ -146,8 +147,9 @@ fn fix(ctx: &Ctx, links: HubLinks, fix: &Fix, error: RwSignal<Option<String>>) {
     });
 }
 
-/// The top of the Hub: each thing that needs you as a callout, with the button that fixes it.
-/// Removing a machine's accounts its hub provides asks first.
+/// The top of the Hub: the sessions' asks, each answered in place, then each other thing that
+/// needs you as a callout, with the button that fixes it. Removing a machine's accounts its hub
+/// provides asks first.
 // screen: needs-you
 #[component]
 fn NeedsYou(ctx: Ctx, problems: Memo<Vec<Problem>>, links: HubLinks) -> impl IntoView {
@@ -205,10 +207,42 @@ fn NeedsYou(ctx: Ctx, problems: Memo<Vec<Problem>>, links: HubLinks) -> impl Int
             })
             .collect_view()
     };
+    // The sessions' asks, from the hubs' one list, answered in place.
+    let asks = use_context::<Asks>();
+    let listed = Memo::new(move |_| asks.map(|asks| asks.list.get()).unwrap_or_default());
+    let asked = move || {
+        let list = listed.get();
+        let asks = asks?;
+        (!list.is_empty()).then(|| {
+            let rows = list
+                .into_iter()
+                .map(|ask| view! { <AskRow asks=asks ask=ask /> })
+                .collect_view();
+            view! { <ul class="sessions card asks">{rows}</ul> }
+        })
+    };
+    // The browser tells of the next ask while the page is hidden, once the person allows it.
+    let may_ask = RwSignal::new(may_ask_to_notify());
+    let offer = move || {
+        (may_ask.get() && listed.with(|l| !l.is_empty())).then(|| {
+            view! {
+                <p class="caption secondary-text notify-offer">
+                    "Get a browser notification when something new needs you. "
+                    <button class="link" data-action="allow-notifications" on:click=move |_| {
+                        ask_to_notify(move || { let _ = may_ask.try_set(may_ask_to_notify()); });
+                    }>"Turn on"</button>
+                </p>
+            }
+        })
+    };
     view! {
-        <Show when=move || problems.with(|p| p.iter().any(|p| !p.suggestion))>
+        <Show when=move || {
+            problems.with(|p| p.iter().any(|p| !p.suggestion)) || listed.with(|l| !l.is_empty())
+        }>
             <section class="page-section needs-you">
                 <h2 class="section-heading">"Needs you"</h2>
+                {asked}
+                {offer}
                 {shown.clone()}
                 {move || error.get().map(|e| view! { <p class="error" role="alert">{e}</p> })}
             </section>

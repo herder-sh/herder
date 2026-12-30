@@ -108,12 +108,10 @@ impl Recency {
     }
 }
 
-/// Whether a task waits for the person: an approval, a question, a login or a failed turn.
-fn waits(status: SessionStatus) -> bool {
-    matches!(
-        status,
-        SessionStatus::NeedsYou | SessionStatus::NeedsLogin | SessionStatus::Error
-    )
+/// Whether a task waits for the person: an approval or a question (while a hub covers its
+/// machine, one on the hub's list of asks), a login or a failed turn.
+fn waits(row: &SessionRow) -> bool {
+    row.needs_you || matches!(row.status, SessionStatus::NeedsLogin | SessionStatus::Error)
 }
 
 /// The tasks of `list` across `places`, in sections: what waits for the person first, then
@@ -148,8 +146,7 @@ pub fn list(
     };
     // Newest first; ties, and tasks without a time, newest created first: ids are ULIDs.
     tasks.sort_by(|(a, _), (b, _)| at(b).cmp(&at(a)).then_with(|| b.id.cmp(&a.id)));
-    let (waiting, rest): (Vec<_>, Vec<_>) =
-        tasks.into_iter().partition(|(row, _)| waits(row.status));
+    let (waiting, rest): (Vec<_>, Vec<_>) = tasks.into_iter().partition(|(row, _)| waits(row));
     let mut sections = Vec::new();
     if !waiting.is_empty() {
         sections.push(Section {
@@ -204,6 +201,24 @@ pub fn list(
     Listed { sections }
 }
 
+/// `listed` without the waiting tasks an ask of `asks` stands for (the session that asks, or
+/// its primary): a list that shows those asks above it says them there. A waiting section left
+/// empty goes.
+pub fn without_asked(mut listed: Listed, asks: &[crate::asks::HubAsk]) -> Listed {
+    let asked: Vec<String> = asks
+        .iter()
+        .flat_map(|ask| std::iter::once(&ask.ask.session_id).chain(ask.ask.parent.as_ref()))
+        .map(ToString::to_string)
+        .collect();
+    for section in listed.sections.iter_mut().filter(|s| s.waiting) {
+        section.tasks.retain(|(row, _)| !asked.contains(&row.id));
+    }
+    listed
+        .sections
+        .retain(|section| !section.waiting || !section.tasks.is_empty());
+    listed
+}
+
 /// A project as the sidebar lists it, merged across machines.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ProjectEntry {
@@ -234,7 +249,7 @@ pub fn projects(machines: &[Machine], places: &[Place]) -> Vec<ProjectEntry> {
         let Some(entry) = projects.iter_mut().find(|p| p.project_id == *id) else {
             continue;
         };
-        if waits(row.status) {
+        if waits(row) {
             entry.waiting += 1;
         } else if row.status == SessionStatus::Running {
             entry.running += 1;
@@ -329,6 +344,7 @@ mod tests {
             via: HostId::new("devbox"),
             title: title.to_owned(),
             status,
+            needs_you: status == SessionStatus::NeedsYou,
             project: None,
             chat: false,
             agent: false,
@@ -435,6 +451,43 @@ mod tests {
             day,
         );
         assert_eq!(shown(&project), sections(&[("day 1", &["Api"])]));
+    }
+
+    #[test]
+    fn a_list_with_its_asks_above_leaves_their_sessions_out_of_waiting() {
+        let asks_row = row(&id(1, 1), SessionStatus::NeedsYou, "Asks");
+        let mut login = row(&id(1, 2), SessionStatus::NeedsLogin, "Login");
+        login.needs_you = false;
+        let places = [place(vec![
+            asks_row.clone(),
+            login,
+            row(&id(2, 0), SessionStatus::Running, "Busy"),
+        ])];
+        let listed = list(
+            &places,
+            &List::Board,
+            Sort::Created,
+            &Recency::default(),
+            day,
+        );
+        let ask = crate::asks::HubAsk {
+            hub: HostId::new("hub"),
+            ask: crate::asks::tests::approval(&asks_row.id, "Run", "2026-12-28T09:00:00Z"),
+        };
+        let left = without_asked(listed.clone(), std::slice::from_ref(&ask));
+        assert_eq!(
+            shown(&left),
+            sections(&[("Waiting for you", &["Login"]), ("day 2", &["Busy"])])
+        );
+        // With nothing else waiting, the section goes.
+        let mut only = listed;
+        only.sections[0]
+            .tasks
+            .retain(|(row, _)| row.title == "Asks");
+        assert_eq!(
+            shown(&without_asked(only, &[ask])),
+            sections(&[("day 2", &["Busy"])])
+        );
     }
 
     #[test]

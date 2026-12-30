@@ -33,11 +33,11 @@ pub fn TaskRow(row: SessionRow, machine: String, open: Callback<Opened>) -> impl
     view! {
         <li class="session" data-session=row.id.clone()>
             <button class="task-row" on:click=move |_| open.run(opened.clone())>
-                <span class=format!("glyph {}", fleet::status_class(row.status)) aria-hidden="true"></span>
+                <span class=format!("glyph {}", fleet::status_class(row.shown_status())) aria-hidden="true"></span>
                 <span class="task-text">
                     <span class="session-title">{row.title.clone()}</span>
                     <span class="task-line secondary-text">
-                        {format!("{machine} · {}", fleet::status_text(row.status))}
+                        {format!("{machine} · {}", fleet::status_text(row.shown_status()))}
                     </span>
                 </span>
             </button>

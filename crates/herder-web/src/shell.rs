@@ -8,6 +8,7 @@ use crate::activity_view::{ActivityPanel, ActivityRow};
 use crate::agent_view::{AgentChat, AgentLine, MyAgent};
 use crate::app::Ctx;
 use crate::approve::{ActionRequests, ApprovePage};
+use crate::asks_view::Asks;
 use crate::board::{Board, TaskRow};
 use crate::bots_view::BotSessions;
 use crate::fleet::{self, Kind, Place, Reach, Target};
@@ -126,6 +127,9 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
         content.set(true);
     });
     let open_session = Callback::new(move |opened: Opened| open.run(Page::Session(opened)));
+    // The hubs' pending asks, which every surface reads (docs/specs/asks.md).
+    let asks = Asks::new(&ctx, open_session);
+    provide_context(asks);
     // The keyboard shortcuts, and the cheat sheet that lists them.
     let shortcuts = Shortcuts::load();
     let cheat_sheet = RwSignal::new(false);
@@ -192,11 +196,17 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
         Page::Project(id) => Some(id),
         _ => None,
     });
+    // A project's asks show above its list, which then leaves their sessions out of waiting.
+    let project_asks = Memo::new(move |_| {
+        let id = project.get()?;
+        asks.list.track();
+        Some(asks.of_project(&id))
+    });
     let project_list = Memo::new(move |_| {
         let Some(id) = project.get() else {
             return lists::Listed::default();
         };
-        places.with(|places| {
+        let listed = places.with(|places| {
             recency.with(|recency| {
                 lists::list(
                     places,
@@ -206,12 +216,13 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
                     lists_view::day,
                 )
             })
-        })
+        });
+        project_asks.with(|asks| lists::without_asked(listed, asks.as_deref().unwrap_or_default()))
     });
     let projects = Memo::new(move |_| {
         machines.with(|machines| places.with(|places| lists::projects(machines, places)))
     });
-    let tasks = TasksData::new(&ctx, places);
+    let tasks = TasksData::new(&ctx, places, asks.list);
     let tasks_sidebar = tasks.clone();
     let title = move || match page.get() {
         Page::Board => "Board".to_owned(),
@@ -280,6 +291,7 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
                 sort=sessions_sort
                 open=open_session
                 chats=false
+                asks=project_asks
             />
         }
         .into_any(),

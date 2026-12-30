@@ -19,6 +19,8 @@ use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 
 use crate::app::Ctx;
+use crate::asks::HubAsk;
+use crate::asks_view::{AskAnswers, Asks};
 use crate::fleet::{self, Place};
 use crate::hub;
 use crate::hub_page_view::ask;
@@ -92,8 +94,9 @@ pub struct TasksData {
 }
 
 impl TasksData {
-    /// The board's data over the fleet's `places`, read now and every [`POLL`].
-    pub fn new(ctx: &Ctx, places: Memo<Vec<Place>>) -> Self {
+    /// The board's data over the fleet's `places` and the hubs' pending `asks`, read now and
+    /// every [`POLL`].
+    pub fn new(ctx: &Ctx, places: Memo<Vec<Place>>, asks: Memo<Vec<HubAsk>>) -> Self {
         let machines = ctx.machines;
         let hub_machine = Memo::new(move |_| {
             machines.with(|machines| {
@@ -144,14 +147,17 @@ impl TasksData {
                 items.with(|items| {
                     areas.with(|areas| {
                         projects.with(|projects| {
-                            tasks::cards(&tasks::Sources {
-                                entries: entries.as_deref().unwrap_or_default(),
-                                items,
-                                areas,
-                                projects,
-                                sessions: &sessions,
-                                machines: &names,
-                                today: today(),
+                            asks.with(|asks| {
+                                tasks::cards(&tasks::Sources {
+                                    entries: entries.as_deref().unwrap_or_default(),
+                                    items,
+                                    areas,
+                                    projects,
+                                    sessions: &sessions,
+                                    machines: &names,
+                                    today: today(),
+                                    asks,
+                                })
                             })
                         })
                     })
@@ -522,6 +528,7 @@ pub fn TasksPage(tasks: TasksData, open_session: Callback<Opened>) -> impl IntoV
 
     let client = tasks.ctx.client.clone();
     let hub = tasks.hub;
+    let asks = use_context::<Asks>();
     let act = {
         let tasks = tasks.clone();
         let client = client.clone();
@@ -555,6 +562,12 @@ pub fn TasksPage(tasks: TasksData, open_session: Callback<Opened>) -> impl IntoV
                 });
             };
             match what {
+                // A session's ask names no task: it opens the session.
+                CardAct::Open if matches!(card.key, CardKey::Ask(_)) => {
+                    if let (Some(asks), Some(ask)) = (asks, card.pending.as_ref()) {
+                        asks.open(ask);
+                    }
+                }
                 CardAct::Open => selected.set(Some(card.key.clone())),
                 CardAct::Start(project_id) => start(&card, project_id),
                 CardAct::Ask => match card.ask.as_ref().map(|ask| ask.action.clone()) {
@@ -625,7 +638,8 @@ pub fn TasksPage(tasks: TasksData, open_session: Callback<Opened>) -> impl IntoV
                                 .find(|c| c.key.attr() == attr)
                                 .map(|c| c.key.clone())
                         });
-                        selected.set(found);
+                        // A session's ask has no task page.
+                        selected.set(found.filter(|key| !matches!(key, CardKey::Ask(_))));
                     }
                 }
             }
@@ -703,7 +717,9 @@ pub fn TasksPage(tasks: TasksData, open_session: Callback<Opened>) -> impl IntoV
     // The open task's card, which changes only when that task does, so the panel is not
     // drawn again for a change to another one.
     let open_card = Memo::new(move |_| {
-        let key = selected.get()?;
+        let key = selected
+            .get()
+            .filter(|key| !matches!(key, CardKey::Ask(_)))?;
         cards.with(|cards| cards.iter().find(|c| c.key == key).cloned())
     });
     // What the person is writing on the open task, kept while its panel is drawn again and
@@ -1291,11 +1307,32 @@ fn TaskCard(
         Some(LaneBy::Project) => card.area.as_ref().map(|(_, name)| name.clone()),
         None => Some(card.place()),
     };
-    let ask = card.ask.clone().map(|ask| {
+    // The hub's ask, answered on the card, in place of what the ledger says it needs.
+    let pending = card.pending.clone();
+    let ask = match &pending {
+        Some(pending) => Some(
+            view! {
+                <div class="card-ask" data-pending="">
+                    {if pending.approval() { icon("shield", "") } else { icon("message", "") }}
+                    <span>{pending.line()}</span>
+                </div>
+            }
+            .into_any(),
+        ),
+        None => card.ask.clone().map(|ask| {
+            view! {
+                <div class="card-ask" class:failed=ask.glyph == Glyph::Failed>
+                    {glyph_icon(ask.glyph)}
+                    <span>{ask.text}</span>
+                </div>
+            }
+            .into_any()
+        }),
+    };
+    let answers = pending.zip(use_context::<Asks>()).map(|(pending, asks)| {
         view! {
-            <div class="card-ask" class:failed=ask.glyph == Glyph::Failed>
-                {glyph_icon(ask.glyph)}
-                <span>{ask.text}</span>
+            <div class="card-answers">
+                <AskAnswers asks=asks ask=pending class="quiet-button small" />
             </div>
         }
     });
@@ -1351,21 +1388,25 @@ fn TaskCard(
         .start
         .then(|| view! { <StartButton card=card.clone() act=act small=true /> });
     let ask_card = card.clone();
-    let ask_button = card.ask.as_ref().map(|ask| {
-        let label = ask.action.label();
-        view! {
-            <button
-                class="quiet-button small"
-                data-action="ask"
-                on:click=move |ev| {
-                    ev.stop_propagation();
-                    act.run((ask_card.clone(), CardAct::Ask));
-                }
-            >
-                {label}
-            </button>
-        }
-    });
+    let ask_button = card
+        .ask
+        .as_ref()
+        .filter(|_| card.pending.is_none())
+        .map(|ask| {
+            let label = ask.action.label();
+            view! {
+                <button
+                    class="quiet-button small"
+                    data-action="ask"
+                    on:click=move |ev| {
+                        ev.stop_propagation();
+                        act.run((ask_card.clone(), CardAct::Ask));
+                    }
+                >
+                    {label}
+                </button>
+            }
+        });
     let has_foot = checks.is_some()
         || pr.is_some()
         || from.is_some()
@@ -1392,7 +1433,11 @@ fn TaskCard(
             data-col=card.column.class()
             on:click=move |_| act.run((open_card.clone(), CardAct::Open))
             on:keydown=move |ev| {
-                if ev.key() == "Enter" || ev.key() == " " {
+                // Enter and the space bar on a button of the card are that button's.
+                let own = ev.target().is_some_and(|target| {
+                    ev.current_target().is_some_and(|card| card == target)
+                });
+                if own && (ev.key() == "Enter" || ev.key() == " ") {
                     ev.prevent_default();
                     act.run((key_card.clone(), CardAct::Open));
                 }
@@ -1401,6 +1446,7 @@ fn TaskCard(
             <div class="card-title">{card.title.clone()}</div>
             {ask}
             {place.map(|place| view! { <div class="card-place">{place}</div> })}
+            {answers}
             {live}
             {intake}
             {foot}
@@ -1589,7 +1635,7 @@ fn TaskPanel(
                 .find(|e| e.entry_id == *id)
                 .cloned()
         }),
-        CardKey::Item { .. } => None,
+        CardKey::Item { .. } | CardKey::Ask(_) => None,
     };
     let item = match &card.key {
         CardKey::Item { tracker, task_id } => tasks.items.with_untracked(|items| {
@@ -1598,7 +1644,7 @@ fn TaskPanel(
                 .find(|i| i.task.tracker == *tracker && i.task.task_id == *task_id)
                 .cloned()
         }),
-        CardKey::Entry(_) => None,
+        CardKey::Entry(_) | CardKey::Ask(_) => None,
     };
     let panel_ref = NodeRef::<leptos::html::Aside>::new();
     Effect::new(move |_| {
