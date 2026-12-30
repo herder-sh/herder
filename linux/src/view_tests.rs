@@ -1239,7 +1239,7 @@ impl crate::machines::MachineOps for FakeOps {
     }
 }
 
-/// The `herder://fleet` link Add › A device of yours shares: the hub with its sign-in pass,
+/// The `herder://fleet` link Add › Your iPhone or iPad shares: the hub with its sign-in pass,
 /// at a home address, then a machine behind it.
 pub fn link_with_pass() -> herder_client_core::FleetLink {
     use herder_client_core::{FleetLink, FleetMachine, FleetPerson};
@@ -3192,8 +3192,20 @@ impl crate::machines::MachineOps for RemoteOps {
         _: Box<dyn FnOnce(Result<String, crate::machines::Failed>)>,
     ) {
     }
+    /// The link with the hub's sign-in pass, as a hub gives it: it works for 15 minutes.
     fn share(&self, done: Box<dyn FnOnce(Result<herder_client_core::FleetLink, String>)>) {
-        done(Ok(shared_link()));
+        let mut link = shared_link();
+        let expires_at =
+            Timestamp::from_second(Timestamp::now().as_second() + 15 * 60 - 1).expect("a time");
+        link.machines[0].pass = Some(herder_protocol::SignInPass {
+            wireguard: None,
+            relay: Some(herder_protocol::RelayGrant {
+                url: "https://relay.example.com".to_owned(),
+                token: "t".to_owned(),
+                expires_at,
+            }),
+        });
+        done(Ok(link));
     }
     fn install_provider(
         &self,
@@ -5360,15 +5372,6 @@ fn shared_link() -> herder_client_core::FleetLink {
     }
 }
 
-/// The row titled `title` anywhere in the window, Hub's Add menu included.
-fn action_row(window: &MainWindow, title: &str) -> adw::ActionRow {
-    let mut rows: Vec<adw::ActionRow> = Vec::new();
-    crate::window::find_all_for_test(window.root().upcast_ref(), &mut rows);
-    rows.into_iter()
-        .find(|row| row.title() == title)
-        .unwrap_or_else(|| panic!("a row {title}"))
-}
-
 /// Texts name the web app as its address without the scheme and the last slash.
 #[test]
 fn the_web_apps_name_is_its_address_shown() {
@@ -5376,15 +5379,61 @@ fn the_web_apps_name_is_its_address_shown() {
     assert!(!crate::WEB_APP.contains("://") && !crate::WEB_APP.ends_with('/'));
 }
 
-#[gtk::test]
-fn hubs_add_shows_a_device_of_yours_the_fleet_code_and_link() {
+/// Hub's one Add, as the header holds it: a button, no menu.
+fn hubs_add(window: &MainWindow) -> gtk::Button {
+    let mut menus: Vec<gtk::MenuButton> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut menus);
+    assert!(
+        !menus.iter().any(
+            |menu| menu.tooltip_text().as_deref() == Some("Add a device of yours or a machine")
+        ),
+        "Add is a menu no more"
+    );
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut buttons);
+    buttons
+        .into_iter()
+        .find(|button| {
+            button.tooltip_text().as_deref() == Some("Add a phone, a browser or a computer")
+        })
+        .expect("Hub's Add")
+}
+
+/// The open Add to herder, and the title of the page it shows.
+fn add_sheet(window: &MainWindow) -> (adw::Dialog, adw::NavigationView) {
+    let mut dialogs: Vec<adw::Dialog> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+    let dialog = dialogs
+        .into_iter()
+        .rfind(|dialog| dialog.title() == crate::add_device::TITLE)
+        .expect("Add to herder");
+    let nav = dialog
+        .child()
+        .and_downcast::<adw::NavigationView>()
+        .expect("its pages");
+    (dialog, nav)
+}
+
+fn shown_title(nav: &adw::NavigationView) -> String {
+    nav.visible_page()
+        .map(|page| page.title().to_string())
+        .unwrap_or_default()
+}
+
+fn hub_window() -> MainWindow {
     adw::init().expect("libadwaita initializes");
     let window = MainWindow::new(None);
     window.set_sender(Rc::new(move |host_id: HostId, command| {
         Box::pin(async move { hub_answers(&host_id, &command) })
     }));
     window.set_ops(Rc::new(FakeOps(Rc::default(), Rc::default())));
-    // Signed in as no person, this device has nothing to share.
+    window
+}
+
+#[gtk::test]
+fn hubs_one_add_asks_what_is_added_and_shows_each_ones_step() {
+    let window = hub_window();
+    // Signed in as no person, this device has nothing to share with a phone or a browser.
     let mut strangers = hub_fleet();
     for machine in &mut strangers {
         machine.person_id = None;
@@ -5393,66 +5442,78 @@ fn hubs_add_shows_a_device_of_yours_the_fleet_code_and_link() {
     window.pick_for_test(crate::lists::Section::Hub);
     window.root().present();
     settle(Duration::from_millis(50));
-    let device = action_row(&window, "A device of yours");
-    assert!(!device.is_sensitive());
-    assert!(action_row(&window, "A machine").is_sensitive());
+    hubs_add(&window).emit_clicked();
+    settle(Duration::from_millis(100));
+    let (dialog, nav) = add_sheet(&window);
+    assert_eq!(shown_title(&nav), "Add to herder");
+    let mut texts = Vec::new();
+    crate::window::collect_labels_for_test(dialog.upcast_ref(), &mut texts);
+    assert!(has(&texts, "What are you adding?"), "{texts:?}");
+    let row = |title: &str| {
+        let mut rows: Vec<adw::ActionRow> = Vec::new();
+        crate::window::find_all_for_test(dialog.upcast_ref(), &mut rows);
+        rows.into_iter()
+            .find(|row| row.title() == title)
+            .unwrap_or_else(|| panic!("a row {title}"))
+    };
+    assert!(!row("Your iPhone or iPad").is_sensitive());
+    assert!(!row("A web browser").is_sensitive());
+    assert_eq!(
+        row("A web browser").subtitle().as_deref(),
+        Some(format!("Use herder at {} on any computer", crate::WEB_APP).as_str())
+    );
+    assert!(row("A computer to run agents").is_sensitive());
+    dialog.force_close();
 
     window.show_machines(&hub_fleet());
-    assert!(device.is_sensitive());
-    device.emit_activate();
+    hubs_add(&window).emit_clicked();
     settle(Duration::from_millis(100));
-    let mut dialogs: Vec<adw::AlertDialog> = Vec::new();
-    crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
-    let dialog = dialogs.pop().expect("A device of yours");
-    assert_eq!(dialog.heading().as_deref(), Some("Add a device"));
-    assert_eq!(dialog.body(), "What are you adding?");
-    let mut texts = Vec::new();
-    crate::window::collect_labels_for_test(dialog.upcast_ref(), &mut texts);
-    // A browser first, with what to do there; each choice says its own.
-    assert!(
-        has(
-            &texts,
-            &format!("Open {} on it and paste this link.", crate::WEB_APP)
-        ),
-        "{texts:?}"
-    );
-    assert!(has(&texts, crate::add_device::NOTE), "{texts:?}");
-    // The link carries no pass, so no expiry is made up for it.
-    assert!(
-        !texts.iter().any(|text| text.starts_with("Use it by")),
-        "{texts:?}"
-    );
-    let mut toggles: Vec<gtk::ToggleButton> = Vec::new();
-    crate::window::find_all_for_test(dialog.upcast_ref(), &mut toggles);
-    let phone = toggles
-        .iter()
-        .find(|toggle| toggle.label().as_deref() == Some("A phone"))
-        .expect("A phone");
-    phone.set_active(true);
-    let mut texts = Vec::new();
-    crate::window::collect_labels_for_test(dialog.upcast_ref(), &mut texts);
-    assert!(
-        has(&texts, &crate::add_device::NewDevice::Phone.instruction()),
-        "{texts:?}"
-    );
-    // The code is the link's, drawn sharp on white.
+    let (dialog, nav) = add_sheet(&window);
+    let rows = || {
+        let mut rows: Vec<adw::ActionRow> = Vec::new();
+        crate::window::find_all_for_test(dialog.upcast_ref(), &mut rows);
+        rows
+    };
+    let pick = |title: &str| {
+        rows()
+            .into_iter()
+            .find(|row| row.title() == title)
+            .unwrap_or_else(|| panic!("a row {title}"))
+            .emit_activate();
+        settle(Duration::from_millis(50));
+    };
+    let shown = |nav: &adw::NavigationView| {
+        let mut texts = Vec::new();
+        let page = nav.visible_page().expect("a page");
+        crate::window::collect_labels_for_test(page.upcast_ref(), &mut texts);
+        texts
+    };
+
+    // The phone scans the link's code, with its one instruction; Copy link copies the link.
+    pick("Your iPhone or iPad");
+    assert_eq!(shown_title(&nav), "Add your iPhone or iPad");
+    let texts = shown(&nav);
+    assert!(has(&texts, crate::add_device::PHONE_STEP), "{texts:?}");
+    // The link carries no pass, so how long it works is not made up.
+    assert!(!has(&texts, "Works for"), "{texts:?}");
+    let page = nav.visible_page().expect("the phone's step");
     let mut images: Vec<gtk::Image> = Vec::new();
-    crate::window::find_all_for_test(dialog.upcast_ref(), &mut images);
+    crate::window::find_all_for_test(page.upcast_ref(), &mut images);
     let code = images
         .iter()
         .find(|image| image.storage_type() == gtk::ImageType::Paintable)
         .expect("the QR code");
     let texture = crate::add_device::qr_texture(&shared_link().to_string()).expect("a code");
-    let shown = code.paintable().expect("drawn");
-    assert_eq!(shown.intrinsic_width(), texture.width());
-    // Copy link sits beside the code, and copies the link; the code stays up.
+    assert_eq!(
+        code.paintable().expect("drawn").intrinsic_width(),
+        texture.width()
+    );
     let mut buttons: Vec<gtk::Button> = Vec::new();
-    crate::window::find_all_for_test(dialog.upcast_ref(), &mut buttons);
+    crate::window::find_all_for_test(page.upcast_ref(), &mut buttons);
     let copy = buttons
         .iter()
         .find(|button| button.label().as_deref() == Some("Copy link"))
         .expect("Copy link");
-    assert!(copy.has_css_class("suggested-action"));
     copy.emit_clicked();
     assert_eq!(copy.label().as_deref(), Some("Copied"));
     let copied = glib::MainContext::default()
@@ -5460,14 +5521,200 @@ fn hubs_add_shows_a_device_of_yours_the_fleet_code_and_link() {
         .expect("the clipboard")
         .map(|text| text.to_string());
     assert_eq!(copied, Some(shared_link().to_string()));
+    nav.pop();
+    settle(Duration::from_millis(50));
+    assert_eq!(shown_title(&nav), "Add to herder");
+
+    // The browser signs in at the web app, which a Mac or iPhone approves; the line under it
+    // names the computers whose browsers reach the hub.
+    pick("A web browser");
+    assert_eq!(shown_title(&nav), "Add a web browser");
+    let texts = shown(&nav);
+    assert!(has(&texts, &crate::add_device::browser_step()), "{texts:?}");
+    assert!(
+        has(
+            &texts,
+            "Browsers on trash-can-01, work-mbp and draugelis reach herder-hub-0: they run herder."
+        ),
+        "{texts:?}"
+    );
+    let page = nav.visible_page().expect("the browser's step");
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(page.upcast_ref(), &mut buttons);
+    buttons
+        .iter()
+        .find(|button| button.label().as_deref() == Some("No herder on that computer?"))
+        .expect("No herder on that computer?")
+        .emit_clicked();
+    settle(Duration::from_millis(50));
+    assert_eq!(shown_title(&nav), "No herder on that computer");
+    let texts = shown(&nav);
+    assert!(
+        has(
+            &texts,
+            "herder-hub-0 is on your home network only, so a browser reaches it only through herder on its own computer."
+        ),
+        "{texts:?}"
+    );
+    // The hub has no public wss:// address, so no sign-in link is offered.
+    let page = nav.visible_page().expect("no herder");
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(page.upcast_ref(), &mut buttons);
+    assert!(
+        !buttons
+            .iter()
+            .any(|button| button.label().as_deref() == Some("Copy link"))
+    );
+    nav.pop_to_tag("choices");
+    settle(Duration::from_millis(50));
+
+    // A computer runs the install, and is told first whether it will reach the hub: by the
+    // hub's remote access, as it answered.
+    pick("A computer to run agents");
+    assert_eq!(shown_title(&nav), "Add a computer to run agents");
+    let texts = shown(&nav);
+    assert!(has(&texts, crate::add_device::INSTALL), "{texts:?}");
+    assert!(has(&texts, crate::add_device::OWN_STEP), "{texts:?}");
+    assert!(
+        has(
+            &texts,
+            "herder-hub-0 has Remote access on, so a computer on any network reaches it."
+        ),
+        "{texts:?}"
+    );
+    dialog.force_close();
+}
+
+#[gtk::test]
+fn add_on_machines_opens_on_a_computer_and_paste_opens_add_machine() {
+    let window = hub_window();
+    window.show_machines(&hub_fleet());
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.hub_section_for_test(crate::hub::Section::Machines);
+    window.root().present();
+    settle(Duration::from_millis(50));
+    hubs_add(&window).emit_clicked();
+    settle(Duration::from_millis(100));
+    let (dialog, nav) = add_sheet(&window);
+    assert_eq!(shown_title(&nav), "Add a computer to run agents");
+    // Back goes to the choices.
+    nav.pop();
+    settle(Duration::from_millis(50));
+    assert_eq!(shown_title(&nav), "Add to herder");
+    let mut rows: Vec<adw::ActionRow> = Vec::new();
+    crate::window::find_all_for_test(dialog.upcast_ref(), &mut rows);
+    rows.into_iter()
+        .find(|row| row.title() == "A computer to run agents")
+        .expect("a computer")
+        .emit_activate();
+    settle(Duration::from_millis(50));
+    let page = nav.visible_page().expect("the computer's step");
+    let mut expanders: Vec<gtk::Expander> = Vec::new();
+    crate::window::find_all_for_test(page.upcast_ref(), &mut expanders);
+    expanders
+        .iter()
+        .find(|expander| expander.label().as_deref() == Some("Other ways"))
+        .expect("Other ways")
+        .set_expanded(true);
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(page.upcast_ref(), &mut buttons);
+    buttons
+        .iter()
+        .find(|button| button.label().as_deref() == Some("Paste a link…"))
+        .expect("Paste a link…")
+        .emit_clicked();
+    settle(Duration::from_millis(100));
+    let mut dialogs: Vec<adw::AlertDialog> = Vec::new();
+    crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+    assert!(
+        dialogs
+            .iter()
+            .any(|dialog| dialog.heading().as_deref() == Some("Add machine")),
+        "Paste a link opens Add machine"
+    );
 }
 
 #[test]
-fn a_shared_link_says_when_it_expires_only_when_its_pass_does() {
+fn add_names_the_computers_whose_browsers_reach_the_hub_and_whether_it_is_public() {
+    use crate::add_device::Fleet;
+    let mut fleet = hub_fleet();
+    let here = HostId::new("work-mbp");
+    let said = Fleet::new(&fleet, None, Some(&here));
+    assert_eq!(said.hub.as_deref(), Some("herder-hub-0"));
+    assert_eq!(
+        said.runs_herder,
+        ["this computer", "trash-can-01", "draugelis"]
+    );
+    assert_eq!(
+        said.reach_line(),
+        "Browsers on this computer, trash-can-01 and draugelis reach herder-hub-0: they run \
+         herder. On any other computer, install herder first."
+    );
+    assert!(!said.remote && !said.browser);
+    assert_eq!(
+        said.computer_note(),
+        Some((
+            "herder-hub-0 is on your home network only. Put that computer on the same network, \
+             or turn on Remote access for herder-hub-0."
+                .to_owned(),
+            true
+        ))
+    );
+    // The hub's relay reaches it from any network, but a browser only at a public wss://.
+    let relay = |state: &str| -> herder_protocol::RemoteAccess {
+        serde_json::from_value(serde_json::json!({
+            "relay": { "url": "https://relay.example.workers.dev", "state": state },
+        }))
+        .expect("remote access")
+    };
+    // A relay still being set up reaches nothing yet.
+    assert!(!Fleet::new(&fleet, Some(&relay("setting_up")), None).remote);
+    let said = Fleet::new(&fleet, Some(&relay("up")), None);
+    assert!(said.remote && !said.browser);
+    assert_eq!(said.computer_note().map(|(_, warns)| warns), Some(false));
+    fleet[0].addresses = vec!["wss://hub.example.com".to_owned()];
+    let said = Fleet::new(&fleet, None, None);
+    assert!(said.remote && said.browser);
+    assert_eq!(
+        said.no_herder(),
+        [
+            "Open this link in the browser on that computer. It signs in with your passkey; \
+          nothing to paste."
+        ]
+    );
+    // One computer runs it.
+    let said = Fleet {
+        hub: Some("home-hub".to_owned()),
+        runs_herder: vec!["this computer".to_owned()],
+        ..Fleet::default()
+    };
+    assert_eq!(
+        said.reach_line(),
+        "Browsers on this computer reach home-hub: it runs herder. On any other computer, \
+         install herder first."
+    );
+}
+
+#[test]
+fn a_sign_in_link_carries_the_fleet_link_in_its_fragment() {
+    let link = shared_link();
+    let join = crate::add_device::join_link(&link);
+    let (page, fleet) = join.split_once("#join=").expect("a fragment");
+    assert_eq!(page, crate::WEB_APP_URL);
+    assert!(!fleet.contains(['?', '&', '=', ':', '/']), "{fleet}");
+    assert_eq!(
+        glib::Uri::unescape_string(fleet, None).as_deref(),
+        Some(link.to_string().as_str())
+    );
+}
+
+#[test]
+fn a_shared_link_says_how_long_it_works_only_when_its_pass_does() {
+    let now = herder_protocol::Timestamp::from_second(1_800_000_000).expect("a time");
     let mut link = shared_link();
-    assert_eq!(crate::add_device::expiry(&link), None);
+    assert_eq!(crate::add_device::lasts(&link, now), None);
     link.machines[0].pass = Some(herder_protocol::SignInPass::default());
-    assert_eq!(crate::add_device::expiry(&link), None);
+    assert_eq!(crate::add_device::lasts(&link, now), None);
     let at = |second| herder_protocol::Timestamp::from_second(second).expect("a time");
     let relay = |second| herder_protocol::SignInPass {
         wireguard: None,
@@ -5477,15 +5724,11 @@ fn a_shared_link_says_when_it_expires_only_when_its_pass_does() {
             expires_at: at(second),
         }),
     };
-    link.machines[0].pass = Some(relay(1_800_000_900));
-    link.machines[1].pass = Some(relay(1_800_000_000));
-    let clock = at(1_800_000_000)
-        .to_zoned_datetime(jiff::tz::TimeZone::system())
-        .strftime("%H:%M")
-        .to_string();
+    link.machines[0].pass = Some(relay(1_800_000_000 + 1800));
+    link.machines[1].pass = Some(relay(1_800_000_000 + 899));
     assert_eq!(
-        crate::add_device::expiry(&link),
-        Some(format!("Use it by {clock}, or make a new one."))
+        crate::add_device::lasts(&link, now).as_deref(),
+        Some("Works for the next 15 minutes.")
     );
 }
 

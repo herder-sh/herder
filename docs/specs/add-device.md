@@ -44,6 +44,9 @@ pastes an address.
     sh`. It prints a link. Paste it here" (iPhone: scan its QR or paste). Kubernetes and
     "already runs herder" sit under **Other ways**. The approval after it is Add machine's,
     unchanged, and its failures say what to do in one sentence.
+    Linux has no passkey to own the new computer with, so its step says to open the printed
+    `herder://own` link in herder on a Mac or iPhone; pasting a link from a device you use
+    (Add machine) sits under Other ways.
 - Every choice ends on what now works.
 
 ## The web sign-in page
