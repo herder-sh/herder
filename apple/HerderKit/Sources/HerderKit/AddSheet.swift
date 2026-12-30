@@ -85,6 +85,13 @@ struct AddSheet: View {
     }
 
     var body: some View {
+        // A machine's link copied while the sheet is open is for the computer step.
+        steps.onChange(of: fleet.openedClaim, initial: true) {
+            if fleet.openedClaim != nil { step = .computer }
+        }
+    }
+
+    @ViewBuilder private var steps: some View {
         switch step {
         case nil:
             AddChooser(thisMac: AddChoice.offersThisMac(fleet.machines), canShare: fleet.canShare) { step = $0 }
@@ -647,14 +654,22 @@ final class BrowserSignIn {
 
     /// Approves the browser found, with your passkey. Closing the passkey prompt leaves it to
     /// approve again; a failure says why under it.
+    /// Whether a passkey approval is under way; the code can't change meanwhile.
+    var approving: Bool {
+        if case .approving = state { return true }
+        return false
+    }
+
     func approve() async {
         guard case .found(let request) = state else { return }
         problem = nil
         state = .approving(request)
         do {
             try await approver(request)
+            guard state == .approving(request) else { return }
             state = .approved(request)
         } catch {
+            guard state == .approving(request) else { return }
             state = .found(request)
             if !isCancelled(error) { problem = describe(error) }
         }
@@ -721,13 +736,22 @@ extension Fleet {
     func waitingBrowser(code: String) async throws -> ApprovalRequest {
         let connected = machines.filter { $0.connection == .connected }
         let hubs = connected.filter(\.isHub)
+        var failure: Error?
         for machine in hubs.isEmpty ? connected : hubs {
             let request = ApprovalRequest(kind: .login, name: machine.name, code: code,
                                           fingerprint: machine.fingerprint, hosts: machine.addresses)
-            guard let found = try? await lookedUp(request), found.login != .untold else { continue }
-            return found
+            do {
+                let found = try await lookedUp(request)
+                guard found.login != .untold else { continue }
+                return found
+            } catch HerderError.Local(let detail) where detail == ApprovalRequest.Login.nothingWaits {
+                continue
+            } catch {
+                // A hub that can't be asked is worth saying, not "nothing waits".
+                failure = failure ?? error
+            }
         }
-        throw BrowserSignIn.NoBrowserWaiting()
+        throw failure ?? BrowserSignIn.NoBrowserWaiting()
     }
 }
 
@@ -844,6 +868,7 @@ struct AddBrowserView: View {
             SheetScaffold(title: AddChoice.browser.heading(touch: touch), height: touch ? 560 : 440, back: back) {
                 AddStepText(text: AddBrowser.step(touch: touch))
                 CodeField(code: $signIn.code)
+                    .disabled(signIn.approving)
                 details
             } footer: {
                 footer

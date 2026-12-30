@@ -754,6 +754,10 @@ struct AddMachineView: View {
             } else {
                 otherWays
                 Spacer()
+                // The clipboard is watched only from the sheet's opening: a link copied
+                // before it is taken from here.
+                FlowButton(title: "Paste Link", action: actions.paste)
+                    .accessibilityIdentifier("pairing-link")
                 FlowButton(title: "Cancel", action: actions.finish)
             }
         case .approve(let target):

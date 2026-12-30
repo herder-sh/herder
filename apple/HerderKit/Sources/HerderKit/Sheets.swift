@@ -45,11 +45,11 @@ enum AppSheet: Identifiable, Hashable {
 
     var id: Self { self }
 
-    /// Whether `sheet` is Add machine, or Add on A computer to run agents, which takes the
-    /// `herder://own` link `herder service install` opens itself (`Fleet.openedClaim`).
+    /// Whether `sheet` is Add machine, or Add, which goes on to A computer to run agents for
+    /// the `herder://own` link `herder service install` opens itself (`Fleet.openedClaim`).
     static func takesClaims(_ sheet: AppSheet?) -> Bool {
         switch sheet {
-        case .addMachine?, .add(.computer?)?: true
+        case .addMachine?, .add?: true
         default: false
         }
     }

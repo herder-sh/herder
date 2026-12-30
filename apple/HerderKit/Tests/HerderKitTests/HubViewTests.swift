@@ -108,14 +108,15 @@ struct SetupTests {
         #expect(AddChoice.allCases.filter(\.signsInAsYou) == [.phone, .browser])
     }
 
-    /// Add opens on its choices, or on a step: Machines opens it on A computer to run agents,
-    /// which takes a claim link `herder service install` opens, as Add machine does.
+    /// Add opens on its choices, or on a step: Machines opens it on A computer to run agents.
+    /// On any step it takes a claim link `herder service install` opens, as Add machine does,
+    /// and turns to the computer step.
     @Test func addOpensOnItsChoicesOrOnAStep() {
         #expect(AppSheet.add() == .add(nil))
         #expect(AppSheet.takesClaims(.add(.computer)))
         #expect(AppSheet.takesClaims(.addMachine()))
-        #expect(!AppSheet.takesClaims(.add(.phone)))
-        #expect(!AppSheet.takesClaims(.add()))
+        #expect(AppSheet.takesClaims(.add(.phone)))
+        #expect(AppSheet.takesClaims(.add()))
         #expect(!AppSheet.takesClaims(nil))
     }
 

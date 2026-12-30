@@ -92,6 +92,21 @@ import Testing
         #expect(AddBrowserView.client(Self.request) == "Chrome on macOS")
     }
 
+    /// While the passkey prompt is up the field is locked; an approval that ends after the
+    /// state moved on is not taken.
+    @Test func anApprovalThatEndsLateIsNotTaken() async {
+        var signIn: BrowserSignIn!
+        signIn = BrowserSignIn(lookUp: { _ in Self.request }, approve: { _ in
+            #expect(signIn.approving)
+            signIn.code = ""
+        })
+        signIn.code = "KQ7-T4X"
+        await signIn.settled()
+        await signIn.approve()
+        #expect(signIn.state == .typing)
+        #expect(!signIn.approving)
+    }
+
     /// The line under the field names the computers whose browsers reach the hub today: this Mac
     /// first, then the machines that run herder.
     @Test func theReachLineNamesTheComputersThatRunHerder() {
