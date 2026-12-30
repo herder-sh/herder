@@ -228,10 +228,9 @@ struct HubPane: View {
                     .help("Skills")
                     .accessibilityLabel("Skills")
                     .accessibilityIdentifier("skills-link")
-                AddMenu(canShare: fleet.canShare, choices: AddChoice.offered(fleet.machines), inHeader: true) { sheet = $0 }
+                HubAddButton(inHeader: true) { sheet = $0 }
             case .machines:
-                PaneButton(title: "Add machine", symbol: "plus", prominent: true) { sheet = .addMachine() }
-                    .accessibilityIdentifier("add-machine")
+                HubAddButton(start: .computer, inHeader: true) { sheet = $0 }
             case .providers:
                 let updatable = ProvidersOverview(fleet: fleet).updatable
                 if !updatable.isEmpty {
@@ -343,7 +342,7 @@ struct HubView: View {
         .toolbar {
             #if os(iOS)
             ActivityToolbarButton(fleet: fleet) { sheet = .activity }
-            AddMenu(canShare: fleet.canShare, choices: AddChoice.offered(fleet.machines)) { sheet = $0 }
+            HubAddButton { sheet = $0 }
             #endif
         }
     }
@@ -396,119 +395,26 @@ struct HubView: View {
     }
 }
 
-/// What Hub's one Add adds, asked in plain words: a device of yours, which signs in as you to
-/// every machine, or a machine that runs agents; on a Mac that runs none yet, this Mac.
-enum AddChoice: CaseIterable {
-    case device, machine, thisMac
-
-    var title: String {
-        switch self {
-        case .device: "A device of yours"
-        case .machine: "A machine"
-        case .thisMac: "This Mac"
-        }
-    }
-
-    var detail: String {
-        switch self {
-        case .device: "A phone, computer or browser: signs in as you to every machine"
-        case .machine: "A computer or server that runs agents"
-        case .thisMac: "Run agents on this Mac too"
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .device: "laptopcomputer.and.iphone"
-        case .machine: "server.rack"
-        case .thisMac: "desktopcomputer"
-        }
-    }
-
-    /// The sheet it opens: waiting for the new device, or Add a machine, on This Mac for this one.
-    var sheet: AppSheet {
-        switch self {
-        case .device: .addDevice
-        case .machine: .addMachine()
-        case .thisMac: .addMachine(.thisMac)
-        }
-    }
-
-    var identifier: String {
-        switch self {
-        case .device: "add-device"
-        case .machine: "add-machine"
-        case .thisMac: "add-this-mac"
-        }
-    }
-
-    /// What Add offers: This Mac only on a Mac none of `machines` runs on.
-    static func offered(_ machines: [Machine], localNames: Set<String> = MachineRow.localNames) -> [AddChoice] {
-        #if os(macOS)
-        MachineRow.thisMac(machines, names: localNames) == nil ? allCases : [.device, .machine]
-        #else
-        [.device, .machine]
-        #endif
-    }
-}
-
-/// Hub's Add, in its header on the Mac and iPad and its toolbar on iPhone: a menu of the two
-/// `AddChoice`s. A device of yours is greyed while this device has no machine to share.
-struct AddMenu: View {
-    let canShare: Bool
-    /// What it offers (`AddChoice.offered`).
-    var choices: [AddChoice] = [.device, .machine]
+/// Hub's one Add, in its header on the Mac and iPad and its toolbar on iPhone: it opens Add
+/// (`AddSheet`), on its choices, or on `start`'s step, as Machines opens it on A computer to run
+/// agents.
+struct HubAddButton: View {
+    var start: AddChoice?
     /// In a pane's header, as its prominent button; else the toolbar's own look.
     var inHeader = false
     let add: (AppSheet) -> Void
-    @Environment(\.compactActions) private var compact
 
     var body: some View {
-        Menu {
-            ForEach(choices, id: \.self) { choice in
-                Button { add(choice.sheet) } label: {
-                    Label {
-                        Text(choice.title)
-                        Text(choice.detail)
-                    } icon: {
-                        Image(systemName: choice.symbol)
-                    }
-                }
-                .disabled(choice == .device && !canShare)
-                .accessibilityIdentifier(choice.identifier)
-            }
-        } label: {
-            if inHeader && compact {
-                HeaderLabel(symbol: "plus")
+        Group {
+            if inHeader {
+                PaneButton(title: "Add", symbol: "plus", prominent: true) { add(.add(start)) }
             } else {
-                Label("Add", systemImage: "plus")
+                Button { add(.add(start)) } label: { Label("Add", systemImage: "plus") }
             }
         }
-        .modifier(AddMenuStyle(inHeader: inHeader, compact: compact))
-        .help("Add a device of yours or a machine")
+        .help(start == .computer ? "Add a computer to run agents" : "Add a device or a computer")
         .accessibilityLabel("Add")
         .accessibilityIdentifier("add")
-    }
-}
-
-/// A pane header's Add: a primary button that opens the menu, as `PaneButton` draws one; in a
-/// narrow header, its glyph alone.
-private struct AddMenuStyle: ViewModifier {
-    let inHeader: Bool
-    let compact: Bool
-
-    func body(content: Content) -> some View {
-        if inHeader && compact {
-            content.modifier(HeaderMenuStyle())
-        } else if inHeader {
-            content
-                .menuStyle(.button)
-                .buttonStyle(HerderButtonStyle(.primary))
-                .menuIndicator(.hidden)
-                .fixedSize()
-        } else {
-            content
-        }
     }
 }
 

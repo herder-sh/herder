@@ -4,9 +4,10 @@ import SwiftUI
 import AppKit
 #endif
 
-/// How a new machine starts: Add a machine's three tabs.
-enum MachineSource: CaseIterable, Hashable {
-    /// A Linux box or a Mac, with the one-line install.
+/// How a new machine starts: This Mac or another computer, with the one-line install; or, under
+/// Other ways, Kubernetes or a machine that runs herder already.
+enum MachineSource: Hashable {
+    /// Another computer, Linux or a Mac, with the one-line install.
     case install
     /// A hub in a Kubernetes cluster, from `deploy/hub.yaml`.
     case kubernetes
@@ -15,20 +16,20 @@ enum MachineSource: CaseIterable, Hashable {
     /// The Mac this app runs on (P28.19): its install in Terminal, which opens the link here.
     case thisMac
 
-    /// The tabs this device offers: This Mac on a Mac only.
-    static var allCases: [MachineSource] {
-        #if os(macOS)
-        [.install, .kubernetes, .hasHerder, .thisMac]
-        #else
-        [.install, .kubernetes, .hasHerder]
-        #endif
+    /// The segments over the step: This Mac beside Another computer on a Mac that runs no
+    /// agents yet (`thisMac`), else none.
+    static func tabs(thisMac: Bool) -> [MachineSource] {
+        thisMac ? [.thisMac, .install] : []
     }
+
+    /// The ways under Other ways.
+    static let others: [MachineSource] = [.kubernetes, .hasHerder]
 
     var title: String {
         switch self {
-        case .install: "Linux or Mac"
-        case .kubernetes: "Kubernetes"
-        case .hasHerder: "Has herder"
+        case .install: "Another computer"
+        case .kubernetes: "A hub in Kubernetes"
+        case .hasHerder: "A computer that runs herder already"
         case .thisMac: "This Mac"
         }
     }
@@ -36,10 +37,10 @@ enum MachineSource: CaseIterable, Hashable {
     /// Where to run `command`.
     var runOn: String {
         switch self {
-        case .install: "On the new machine, run"
-        case .kubernetes: "Where kubectl reaches your cluster, run"
-        case .hasHerder: "On the machine, run"
-        case .thisMac: "In Terminal on this Mac, run"
+        case .install: "On that computer, in a terminal or over SSH, run:"
+        case .kubernetes: "Where kubectl reaches your cluster, run:"
+        case .hasHerder: "On that computer, run:"
+        case .thisMac: "In Terminal on this Mac, run:"
         }
     }
 
@@ -58,7 +59,7 @@ enum MachineSource: CaseIterable, Hashable {
     /// The line under the command: what it does.
     var note: String {
         switch self {
-        case .install: "It installs herder, starts it at every boot, and prints a link and a QR code."
+        case .install: ""
         case .kubernetes: "It runs a hub, which backs up your machines and keeps their secrets. Create its Secrets first, as deploy/README.md says."
         case .hasHerder: "It prints a link and a QR code that make you its owner, whether it has none yet or you own it from another device."
         case .thisMac: "This app is sandboxed and can’t install herder’s background service itself, so it’s one step in Terminal. "
@@ -69,9 +70,30 @@ enum MachineSource: CaseIterable, Hashable {
     /// What to run on a machine, or a hub's: it prints the `herder://own` link that makes
     /// you its owner, whether it has none yet or you own it from another device.
     static let claimCommand = "herder claim"
+}
 
-    /// Add a machine's progress.
-    static let steps = ["Install", "Approve", "Done"]
+/// Whether a new computer reaches your hub from any network, said before it installs, from the
+/// hub's remote access: a public address, the Cloudflare tunnel or relay.
+enum HubReach: Equatable {
+    case anywhere(String)
+    case homeOnly(String)
+
+    var line: String {
+        switch self {
+        case .anywhere(let hub): "\(hub) has Remote access on, so a computer on any network reaches it."
+        case .homeOnly(let hub): "\(hub) is on your home network only. Put that computer on the same network, or turn on Remote access."
+        }
+    }
+
+    /// The hub's reach in `access`; nil with no hub, and while the hub has not said what it
+    /// runs.
+    static func of(_ access: FleetReach) -> HubReach? {
+        guard let hub = access.hub.name else { return nil }
+        if access.hub.address != nil || access.options.relay != nil || access.options.tunnel != nil {
+            return .anywhere(hub)
+        }
+        return access.options.answered ? .homeOnly(hub) : nil
+    }
 }
 
 /// What Add a machine adds: a machine whose `herder://own` link was scanned or pasted, or a hub
@@ -94,15 +116,6 @@ enum AddMachineStep: Hashable {
     case approve(AddMachineTarget)
     /// Approved: the machine's host id here.
     case done(AddMachineTarget, HostId)
-
-    /// Its place in `MachineSource.steps`; past the last once done.
-    var index: Int {
-        switch self {
-        case .install: 0
-        case .approve: 1
-        case .done: MachineSource.steps.count
-        }
-    }
 }
 
 /// Who approves, as the approve step's card says it: you as your machines know you, with where
@@ -138,10 +151,11 @@ struct BackupOffer: Equatable {
     var saved: SaveState?
 }
 
-/// Add a machine: one sheet that runs Install, Approve, Done. Install has three tabs (a
-/// Linux or Mac box, Kubernetes, a machine that has herder) with the command that prints the
-/// machine's `herder://own` link; the Mac watches the clipboard for it, the iPhone scans its QR
-/// code. Approve shows the machine's name, the code its terminal shows and the passkey that
+/// Add › A computer to run agents, and Add machine: one sheet that runs Install, Approve, Done.
+/// Install is This Mac or another computer (Kubernetes and a machine that has herder under Other
+/// ways), with the command that prints the machine's `herder://own` link and, before it, whether
+/// the computer will reach your hub; the Mac watches the clipboard for the link, the iPhone
+/// scans its QR code. Approve shows the machine's name, the code its terminal shows and the passkey that
 /// approves. Done lists your other devices and backs the machine up to a hub you own. A hub
 /// your machines back up to is signed in to the same way. Any other herder link (a terminal's
 /// `herder://login`, another device's `herder://fleet`) hands over to its own sheet.
@@ -153,6 +167,10 @@ struct AddMachineSheet: View {
     let present: (AppSheet) -> Void
     /// Starts a session on the new machine.
     let drafted: (Draft) -> Void
+    /// Whether This Mac is offered beside another computer.
+    let thisMac: Bool
+    /// Back to Add's choices, when it opened from there.
+    let back: (() -> Void)?
     @State private var source: MachineSource
     @State private var step: AddMachineStep
     @State private var text = ""
@@ -169,8 +187,11 @@ struct AddMachineSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     init(fleet: Fleet, source: MachineSource = .install, hub: UnpairedHub? = nil, scanning: Bool = false,
+         thisMac: Bool = false, back: (() -> Void)? = nil,
          present: @escaping (AppSheet) -> Void, drafted: @escaping (Draft) -> Void) {
         self.fleet = fleet
+        self.thisMac = thisMac
+        self.back = back
         self.present = present
         self.drafted = drafted
         _source = State(initialValue: source)
@@ -217,10 +238,13 @@ struct AddMachineSheet: View {
     }
 
     private var sheet: some View {
-        AddMachineView(source: $source, text: $text, newName: $newName, step: step,
-                       approver: approver, offersNewPasskey: fleet.machines.isEmpty,
-                       paired: { fleet.machine(fingerprint: $0)?.name }, hubs: hubs,
-                       devices: devices, backup: backup, error: error, herderHere: herderHere, actions: actions)
+        RemoteAccessReader(fleet: fleet, hub: FleetReach.hub(among: fleet.machines)?.hostId) { access, _ in
+            AddMachineView(source: $source, text: $text, newName: $newName, step: step, thisMac: thisMac,
+                           reach: HubReach.of(access), back: back,
+                           approver: approver, offersNewPasskey: fleet.machines.isEmpty,
+                           paired: { fleet.machine(fingerprint: $0)?.name }, hubs: hubs,
+                           devices: devices, backup: backup, error: error, herderHere: herderHere, actions: actions)
+        }
             // `herder service install` opens this Mac's link in the app: it goes on to Approve here.
             .onChange(of: fleet.openedClaim, initial: true) {
                 guard let request = fleet.openedClaim, step == .install else { return }
@@ -241,7 +265,6 @@ struct AddMachineSheet: View {
             text = Clipboard.string ?? ""
             if let link = pairLink(in: text) { take(link) }
         }
-        actions.go = { if let link = pairLink(in: text) { take(link) } }
         actions.approve = { await approve() }
         actions.decline = {
             text = ""
@@ -252,7 +275,7 @@ struct AddMachineSheet: View {
             error = nil
             step = .approve(.hub(hub))
         }
-        actions.addDevice = !fleet.canShare ? nil : { present(.addDevice) }
+        actions.addDevice = !fleet.canShare ? nil : { present(.add(.phone)) }
         if case .done(.machine, let hostId) = step, runsSessions(hostId) {
             actions.startSession = {
                 drafted(Draft(hostId: hostId))
@@ -260,6 +283,7 @@ struct AddMachineSheet: View {
             }
         }
         actions.finish = { dismiss() }
+        actions.addAnother = back
         actions.setBackup = { setBackup($0) }
         return actions
     }
@@ -391,8 +415,6 @@ struct AddMachineView: View {
         /// Opens the camera, where there is one.
         var scan: (() -> Void)?
         var paste: () -> Void = {}
-        /// Goes on with the link typed or pasted.
-        var go: () -> Void = {}
         var approve: () async -> Void = {}
         var decline: () -> Void = {}
         var signIn: (UnpairedHub) -> Void = { _ in }
@@ -400,6 +422,8 @@ struct AddMachineView: View {
         var addDevice: (() -> Void)?
         var startSession: (() -> Void)?
         var finish: () -> Void = {}
+        /// Back to Add's choices once done, when it opened from there.
+        var addAnother: (() -> Void)?
         var setBackup: (Bool) -> Void = { _ in }
     }
 
@@ -408,6 +432,12 @@ struct AddMachineView: View {
     /// The name of the passkey to make now; nil to approve with the one you have.
     @Binding var newName: String?
     let step: AddMachineStep
+    /// Whether This Mac is offered beside another computer.
+    var thisMac = false
+    /// Whether the new computer will reach your hub; nil with no hub, or before it says.
+    var reach: HubReach?
+    /// Back to Add's choices, from Install.
+    var back: (() -> Void)?
     var approver = Approver.unknown
     /// On a device with no machines yet, someone new to herder can make a passkey here.
     var offersNewPasskey = false
@@ -423,25 +453,20 @@ struct AddMachineView: View {
     var actions = Actions()
     /// The sheet's height on the Mac; by default each step's, so it fits what the step shows.
     var height: CGFloat?
-
-    #if os(iOS)
-    private static let sheetTitle = "Add machine"
-    #else
-    private static let sheetTitle = "Add machine"
-    #endif
+    @Environment(\.touchLayout) private var touch
 
     /// Each step's height on the Mac: the content scrolls past it.
     private var stepHeight: CGFloat {
         switch step {
-        case .install: source == .kubernetes ? 500 : hubs.isEmpty ? 480 : 580
+        case .install: touch ? 600 : source == .kubernetes ? 460 : 420
         case .approve: 500
         case .done: 520
         }
     }
 
     var body: some View {
-        SheetScaffold(title: title, subtitle: subtitle, height: height ?? stepHeight, hint: hint) {
-            FlowProgress(steps: MachineSource.steps, current: step.index)
+        SheetScaffold(title: title, subtitle: subtitle, height: height ?? stepHeight, hint: hint,
+                      back: step == .install ? back : nil) {
             switch step {
             case .install: install
             case .approve(let target): approving(target)
@@ -458,7 +483,7 @@ struct AddMachineView: View {
     }
 
     private var title: String {
-        guard case .done(let target, _) = step else { return Self.sheetTitle }
+        guard case .done(let target, _) = step else { return AddChoice.computer.heading(touch: touch) }
         switch target {
         case .machine: return "\(target.name) is yours"
         case .hub: return "Signed in to \(target.name)"
@@ -487,46 +512,90 @@ struct AddMachineView: View {
     // MARK: Install
 
     @ViewBuilder private var install: some View {
-        SourcePicker(source: $source)
+        let tabs = MachineSource.tabs(thisMac: thisMac || source == .thisMac)
+        if tabs.contains(source) {
+            SourcePicker(source: $source, tabs: tabs)
+        }
         #if os(macOS)
-        // Plain headings, not numbered: the steps above already count.
+        if touch { touchInstall } else { macInstall }
+        #else
+        touchInstall
+        #endif
+        if source != .thisMac && source != .kubernetes, let reach {
+            switch reach {
+            case .anywhere: AddNote(text: reach.line).accessibilityIdentifier("add-machine-reach")
+            case .homeOnly: AddCheck(kind: .warning, text: reach.line).accessibilityIdentifier("add-machine-reach")
+            }
+        }
+        if touch { otherWays }
+    }
+
+    #if os(macOS)
+    /// The Mac's: the command, then the clipboard watched for the link it prints; for This Mac,
+    /// herder starting here.
+    @ViewBuilder private var macInstall: some View {
         if source == .thisMac && ThisMacAgent.bundled {
             // The direct-download app runs herder itself: a switch, not a Terminal step.
             SettingsGroup { RunAgentsHereRow() }
         } else {
             VStack(alignment: .leading, spacing: Space.p8) {
-                Text(source.runOn).font(Theme.label).foregroundStyle(Theme.text)
+                Text(source.runOn).font(Theme.body).foregroundStyle(Theme.text)
                 command
-                if source != .kubernetes && source != .thisMac {
-                    note("Only reachable over Tailscale? Turn Tailscale on here first.", symbol: "network")
-                }
             }
         }
         if source == .thisMac && (!ThisMacAgent.bundled || ThisMacAgent.shared.on) {
             herderHereStatus
-        } else {
-            VStack(alignment: .leading, spacing: Space.p8) {
-                Text("Then copy the link it prints").font(Theme.label).foregroundStyle(Theme.text)
-                watchField
-            }
+        } else if source != .thisMac {
+            Text("Copy the link it prints. It appears here.").font(Theme.body).foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && link == nil { notALink }
         }
-        #else
+    }
+    #endif
+
+    /// iPhone's and iPad's: the command, then its QR code to scan.
+    @ViewBuilder private var touchInstall: some View {
         VStack(alignment: .leading, spacing: Space.p8) {
-            Text(source.runOn).font(Theme.body).foregroundStyle(Theme.secondary)
+            Text(source.runOn).font(Theme.body).foregroundStyle(Theme.text)
             command
-            note("It prints a QR code. Scan it here.", symbol: "qrcode")
-            note("Only reachable over Tailscale? Turn Tailscale on here first.", symbol: "network")
-            if !text.isEmpty && link == nil { notALink }
         }
-        #endif
-        if !hubs.isEmpty { hubList }
+        Text("It prints a QR code. Scan it here.").font(Theme.body).foregroundStyle(Theme.text)
+        if !text.isEmpty && link == nil { notALink }
+    }
+
+    /// Kubernetes and a computer that runs herder already, and a hub of yours to sign in to; with
+    /// one of them chosen, back to installing herder on a computer.
+    private var otherWays: some View {
+        Menu {
+            if !MachineSource.tabs(thisMac: true).contains(source) {
+                Button("Install herder on a computer") { source = .install }
+            }
+            ForEach(MachineSource.others.filter { $0 != source }, id: \.self) { other in
+                Button(other.title) { source = other }
+            }
+            if !hubs.isEmpty {
+                Divider()
+                ForEach(hubs) { hub in
+                    Button("Sign in to \(hub.name)") { actions.signIn(hub) }
+                }
+            }
+        } label: {
+            Text("Other ways").font(Theme.body).foregroundStyle(Theme.accent)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityIdentifier("add-machine-other-ways")
     }
 
     private var command: some View {
         VStack(alignment: .leading, spacing: Space.p8) {
             CommandBlock(command: source.command)
-            Text(LocalizedStringKey(source.note)).font(Theme.meta).foregroundStyle(Theme.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
+            if !source.note.isEmpty {
+                Text(LocalizedStringKey(source.note)).font(Theme.meta).foregroundStyle(Theme.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -558,56 +627,10 @@ struct AddMachineView: View {
         .accessibilityIdentifier(herderHere ? "this-mac-running" : "this-mac-waiting")
     }
 
-    /// The Mac's: the clipboard is watched for the link, which can be pasted here too.
-    private var watchField: some View {
-        VStack(alignment: .leading, spacing: Space.p6) {
-            HStack(spacing: Space.p8) {
-                if text.isEmpty { ProgressView().controlSize(.small) }
-                TextField("Watching the clipboard for a herder link…", text: $text)
-                    .textFieldStyle(.plain)
-                    .font(text.isEmpty ? Theme.body : Theme.mono)
-                    .foregroundStyle(Theme.text)
-                    .autocorrectionDisabled()
-                    .onSubmit(actions.go)
-                    .accessibilityIdentifier("pairing-link")
-            }
-            .padding(.horizontal, Space.p12)
-            .frame(minHeight: ControlHeight.lg)
-            .surface(radius: Radius.md, border: Theme.strokeStrong)
-            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && link == nil { notALink }
-        }
-    }
-
     private var notALink: some View {
         Text("That is not a herder link. Copy the whole `herder://own…` line the command printed.")
             .font(Theme.meta).foregroundStyle(Theme.failure)
             .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func note(_ text: String, symbol: String) -> some View {
-        Label {
-            Text(text).fixedSize(horizontal: false, vertical: true)
-        } icon: {
-            Image(systemName: symbol).foregroundStyle(Theme.tertiary)
-        }
-        .font(Theme.body)
-        .foregroundStyle(Theme.secondary)
-    }
-
-    /// The hubs your machines back up to that this device has not signed in to: a hub is
-    /// added as a machine is, and one that knows you already lets you in with your passkey.
-    private var hubList: some View {
-        SettingsList(title: "Or sign in to a hub you use") {
-            ForEach(Array(hubs.enumerated()), id: \.element.id) { index, hub in
-                if index > 0 { RowDivider() }
-                SettingRow(label: hub.name, hint: hub.backsUp) {
-                    Button("Sign in", action: { actions.signIn(hub) })
-                        .buttonStyle(.secondary)
-                        .controlSize(.small)
-                        .accessibilityIdentifier("sign-in-hub")
-                }
-            }
-        }
     }
 
     // MARK: Approve
@@ -719,21 +742,24 @@ struct AddMachineView: View {
     @ViewBuilder private var footer: some View {
         switch step {
         case .install:
-            #if os(iOS)
-            VStack(spacing: Space.p6) {
-                if let scan = actions.scan {
-                    FlowButton(title: "Scan the code", symbol: "camera", forward: true, action: scan)
-                        .accessibilityIdentifier("scan-pairing-code")
+            if touch {
+                VStack(spacing: Space.p6) {
+                    if let scan = actions.scan {
+                        FlowButton(title: "Scan the Code", symbol: "camera", forward: true, action: scan)
+                            .accessibilityIdentifier("scan-pairing-code")
+                    }
+                    FlowButton(title: "Paste Link", action: actions.paste)
+                        .accessibilityIdentifier("pairing-link")
                 }
-                FlowButton(title: "Paste a link", plain: true, action: actions.paste)
+            } else {
+                otherWays
+                Spacer()
+                // The clipboard is watched only from the sheet's opening: a link copied
+                // before it is taken from here.
+                FlowButton(title: "Paste Link", action: actions.paste)
                     .accessibilityIdentifier("pairing-link")
+                FlowButton(title: "Cancel", action: actions.finish)
             }
-            #else
-            Spacer()
-            FlowButton(title: "Continue", forward: true, action: actions.go)
-                .disabled(link == nil)
-                .keyboardShortcut(.defaultAction)
-            #endif
         case .approve(let target):
             gap
             if case .machine = target {
@@ -746,6 +772,9 @@ struct AddMachineView: View {
                 .accessibilityIdentifier("approve")
         case .done:
             gap
+            if let addAnother = actions.addAnother {
+                FlowButton(title: "Add Another", action: addAnother)
+            }
             if let startSession = actions.startSession {
                 FlowButton(title: "Start a session", action: startSession)
             }
@@ -757,9 +786,7 @@ struct AddMachineView: View {
 
     /// Pushes the Mac's footer buttons to the right; the iPhone's fill the width.
     @ViewBuilder private var gap: some View {
-        #if os(macOS)
-        Spacer()
-        #endif
+        if !touch { Spacer() }
     }
 
     private func approveTitle(_ target: AddMachineTarget) -> String {
@@ -771,13 +798,14 @@ struct AddMachineView: View {
     }
 }
 
-/// Install's tabs, as a segmented control.
+/// This Mac and Another computer, as a segmented control.
 private struct SourcePicker: View {
     @Binding var source: MachineSource
+    let tabs: [MachineSource]
 
     var body: some View {
         Picker("Where it runs", selection: $source) {
-            ForEach(MachineSource.allCases, id: \.self) { option in
+            ForEach(tabs, id: \.self) { option in
                 Text(option.title).tag(option)
             }
         }
@@ -882,6 +910,7 @@ private struct FlowButton: View {
     var action: () -> Void = {}
     var run: (() async -> Void)?
     @State private var running = false
+    @Environment(\.touchLayout) private var touch
 
     var body: some View {
         Button {
@@ -900,14 +929,10 @@ private struct FlowButton: View {
                 }
                 Text(title)
             }
-            #if os(iOS)
-            .frame(maxWidth: .infinity)
-            #endif
+            .frame(maxWidth: touch ? .infinity : nil)
         }
         .buttonStyle(HerderButtonStyle(forward ? .primary : danger ? .danger : plain ? .ghost : .secondary))
-        #if os(iOS)
-        .controlSize(.large)
-        #endif
+        .controlSize(touch ? .large : .regular)
         .disabled(running)
     }
 }

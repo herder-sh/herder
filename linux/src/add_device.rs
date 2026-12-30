@@ -247,6 +247,7 @@ pub fn lasts(link: &FleetLink, now: Timestamp) -> Option<String> {
 /// Opens **Add to herder** over `parent`, on `start`'s step when given, else on what is being
 /// added. `ops` makes the link to share; `paste` opens Add machine, which signs this computer
 /// in to the machines of a pasted link.
+// screen: add
 // screen: add-device
 pub fn add_device(
     parent: &impl IsA<gtk::Widget>,
@@ -461,6 +462,7 @@ fn copy_button(title: &str, text: String) -> gtk::Button {
 
 /// The browser's step, the computers whose browsers reach the hub, and No herder on that
 /// computer?
+// screen: add-browser
 fn browser(ops: &Rc<dyn MachineOps>, fleet: &Rc<Fleet>) -> gtk::Box {
     let body = column();
     body.append(&marked(&browser_step()));

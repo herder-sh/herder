@@ -374,7 +374,7 @@ struct YouPage: View {
                                 signOut: { signingOut = signOutAction($0, machines: machines) },
                                 signOutOf: { signingOut = signOutAction($0, of: $1, machines: machines) },
                                 turnOn: { turnOn($0, on: $1, machines: machines) },
-                                addDevice: fleet.canShare ? { sheet = .addDevice } : nil,
+                                addDevice: fleet.canShare ? { sheet = .add() } : nil,
                                 approveBrowser: fleet.machines.isEmpty ? nil : { sheet = .approveBrowser },
                                 recovery: { pages.open(.recovery) },
                                 devicesOnly: devicesOnly)

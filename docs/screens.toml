@@ -662,7 +662,7 @@ web = { na = "A browser can't set headers on a WebSocket: a front door such as C
 
 [[screen]]
 id = "add-machine"
-name = "Add machine"
+name = "Add › A computer to run agents (Add machine)"
 apple = "AddMachineSheet"
 linux = "linux/src/machines.rs:add_machine"
 web = "crates/herder-web/src/welcome.rs:AddMachine"
@@ -784,15 +784,29 @@ linux = { todo = "P26.51" }
 web = "crates/herder-web/src/you.rs:RecoveryPage"
 
 [[screen]]
+id = "add"
+name = "Hub › Add: what are you adding? (a phone, a web browser, a computer to run agents)"
+apple = "AddSheet"
+linux = "linux/src/add_device.rs:add_device"
+web = { todo = "P46.3" }
+
+[[screen]]
 id = "add-device"
-name = "Add › A device of yours (waiting for your new device)"
-apple = "AddDeviceSheet"
+name = "Add › Your iPhone or iPad (nearby, or its QR code)"
+apple = "AddPhoneStep"
 linux = "linux/src/add_device.rs:add_device"
 web = "crates/herder-web/src/add_device.rs:AddDeviceSheet"
 
 [[screen]]
+id = "add-browser"
+name = "Add › A web browser (the code its page shows; no herder on that computer)"
+apple = "AddBrowserStep"
+linux = "linux/src/add_device.rs:browser"
+web = { todo = "P46.3" }
+
+[[screen]]
 id = "nearby-request"
-name = "A new device nearby asks to sign in as you (on Add › A device of yours)"
+name = "A new device nearby asks to sign in as you (the card that pops up on its own)"
 apple = "NearbyRequestCard"
 linux = { na = "Apple's Multipeer Connectivity carries it; Linux keeps the QR link, as Bluetooth is not worth its attack surface there" }
 web = { na = "Apple's Multipeer Connectivity carries it; a browser has no nearby discovery, so it approves by link (approve-link)" }

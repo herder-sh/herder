@@ -6,7 +6,7 @@ import os
 import SwiftUI
 
 // Approving a new device from one nearby (P28.14): a Mac or iPhone with no machines asks a
-// device of yours next to it, which sends it the `herder://fleet` link Add › A device of yours
+// device of yours next to it, which sends it the `herder://fleet` link Hub › Add › Your iPhone or iPad
 // shows, so nobody scans or pastes it. The two find each other over a `NearbyTransport` (Multipeer
 // Connectivity in the apps, a fake in tests). The device of yours hears a request only while
 // herder is in the foreground on it, and pops it up (`NearbyApproval`); the new device asks only
@@ -428,7 +428,7 @@ final class NearbyApproval {
         move(.listening)
     }
 
-    /// Hears every device again: opening Add › A device of yours asks for one.
+    /// Hears every device again: opening Hub › Add › Your iPhone or iPad asks for one.
     func forgive() {
         ignored = [:]
     }

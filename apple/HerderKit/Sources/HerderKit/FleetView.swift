@@ -756,7 +756,7 @@ struct FleetView: View {
             linked = key
             resolveLink()
         case .approve(let request):
-            if case .addMachine? = sheet, request.kind == .machine {
+            if request.kind == .machine, AppSheet.takesClaims(sheet) {
                 fleet.openedClaim = request
             } else {
                 sheet = .approve(request)

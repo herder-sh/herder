@@ -414,11 +414,12 @@ func sampleFleetMachines(now: Date = .now) -> [Machine] {
         // The sample fleet's work-mbp is reached on loopback: here it runs on another Mac.
         machines[0].address = "work-mbp.tail.ts.net:7447"
         #if os(macOS)
-        #expect(AddChoice.offered(machines, localNames: MachineRow.loopback) == [.device, .machine, .thisMac])
-        #expect(MachineSource.allCases.last == .thisMac)
+        #expect(AddChoice.offersThisMac(machines, localNames: MachineRow.loopback))
         #endif
+        #expect(MachineSource.tabs(thisMac: true) == [.thisMac, .install])
+        #expect(MachineSource.tabs(thisMac: false) == [])
         machines[1].address = "127.0.0.1:7447"
-        #expect(AddChoice.offered(machines, localNames: MachineRow.loopback) == [.device, .machine])
+        #expect(!AddChoice.offersThisMac(machines, localNames: MachineRow.loopback))
     }
 
     /// A machine on this Mac is reached at its link's port on loopback.

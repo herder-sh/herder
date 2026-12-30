@@ -48,9 +48,12 @@ struct ApprovalRequest: Equatable, Hashable {
             } catch let error as HerderError where error.needsNewerHerder {
                 return .untold
             } catch HerderError.Rejected(let info) where info.code == .notFound {
-                throw HerderError.Local(detail: "Nothing waits to sign in with that code there. Check the code, or start the login again.")
+                throw HerderError.Local(detail: nothingWaits)
             }
         }
+
+        /// Why looking a code up found nothing: no login waits with it on that machine.
+        static let nothingWaits = "Nothing waits to sign in with that code there. Check the code, or start the login again."
 
         /// The device approving names, so no other is approved in its place.
         var device: String? {

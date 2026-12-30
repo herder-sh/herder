@@ -95,14 +95,29 @@ struct SetupTests {
         #expect(found.needingYou.map(\.id) == ["not-on-hub"])
     }
 
-    /// Hub's one Add asks which, in plain words: a device of yours opens the screen that waits
-    /// for it, a machine opens Add a machine.
-    @Test func addAsksForADeviceOfYoursOrAMachine() {
-        #expect(AddChoice.allCases.map(\.title) == ["A device of yours", "A machine", "This Mac"])
-        #expect(AddChoice.thisMac.sheet == .addMachine(.thisMac))
-        #expect(AddChoice.device.sheet == .addDevice)
-        #expect(AddChoice.machine.sheet == .addMachine())
-        #expect(AddChoice.device.detail.hasPrefix("A phone, computer or browser"))
+    /// Hub's one Add asks what you are adding, in plain words: a phone, a web browser or a
+    /// computer to run agents; this Mac only where it can be added.
+    @Test func addAsksWhatYouAreAdding() {
+        #expect(AddChoice.allCases.map { $0.title(touch: false) }
+            == ["Your iPhone or iPad", "A web browser", "A computer to run agents"])
+        #expect(AddChoice.phone.title(touch: true) == "Another iPhone or iPad")
+        #expect(AddChoice.phone.subtitle(thisMac: true) == "Use herder on your phone")
+        #expect(AddChoice.browser.subtitle(thisMac: false) == "Use herder at app.herder.sh on any computer")
+        #expect(AddChoice.computer.subtitle(thisMac: false) == "A Mac or Linux computer")
+        #expect(AddChoice.computer.subtitle(thisMac: true) == "A Mac or Linux computer, or this Mac")
+        #expect(AddChoice.allCases.filter(\.signsInAsYou) == [.phone, .browser])
+    }
+
+    /// Add opens on its choices, or on a step: Machines opens it on A computer to run agents.
+    /// On any step it takes a claim link `herder service install` opens, as Add machine does,
+    /// and turns to the computer step.
+    @Test func addOpensOnItsChoicesOrOnAStep() {
+        #expect(AppSheet.add() == .add(nil))
+        #expect(AppSheet.takesClaims(.add(.computer)))
+        #expect(AppSheet.takesClaims(.addMachine()))
+        #expect(AppSheet.takesClaims(.add(.phone)))
+        #expect(AppSheet.takesClaims(.add()))
+        #expect(!AppSheet.takesClaims(nil))
     }
 
     @Test func aTeammatesDevicesAreTheirsAndNeverThisOne() async throws {

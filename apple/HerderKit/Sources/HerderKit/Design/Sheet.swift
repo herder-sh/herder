@@ -12,6 +12,9 @@ struct SheetScaffold<Content: View, Footer: View>: View {
     var hint = ""
     /// Something it started is under way: it cannot be closed until that ends.
     var busy = false
+    /// Goes back a step of a guided sheet: Back leads the footer on the Mac, and sits over the
+    /// title on iPhone, as a navigation bar's.
+    var back: (() -> Void)?
     @ViewBuilder var content: Content
     @ViewBuilder var footer: Footer
     @Environment(\.dismiss) private var dismiss
@@ -23,6 +26,13 @@ struct SheetScaffold<Content: View, Footer: View>: View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: Space.p12) {
                 VStack(alignment: .leading, spacing: Space.p4) {
+                    if touch, let back {
+                        Button(action: back) { Label("Back", systemImage: "chevron.left") }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Theme.accent)
+                            .font(Theme.body)
+                            .accessibilityIdentifier("sheet-back")
+                    }
                     // As tall as the close button, so the title's line sits level with its ×.
                     Text(title).font(Theme.heading).foregroundStyle(Theme.text)
                         .frame(minHeight: ControlHeight.md)
@@ -44,24 +54,10 @@ struct SheetScaffold<Content: View, Footer: View>: View {
                     .padding(.horizontal, Space.p20)
                     .padding(.bottom, Space.p20)
             }
-            Rectangle().fill(Theme.stroke).frame(height: 1)
-            Group {
-                if typeSize.isAccessibilitySize {
-                    // The hint over the buttons at the largest sizes: beside them it was down
-                    // to a letter a line.
-                    VStack(alignment: .leading, spacing: Space.p8) {
-                        if !hint.isEmpty { hintText }
-                        HStack(spacing: Space.p12) { footer }
-                    }
-                } else {
-                    HStack(spacing: Space.p12) {
-                        if !hint.isEmpty { hintText }
-                        footer
-                    }
-                }
+            // A sheet with nothing to put there, such as a list of choices on iPhone, has no footer.
+            if Footer.self != EmptyView.self || !hint.isEmpty || back != nil && !touch {
+                footerBar
             }
-            .padding(.horizontal, Space.p20)
-            .padding(.vertical, Space.p16)
         }
         .layer(.sheet)
         .interactiveDismissDisabled(busy)
@@ -78,6 +74,44 @@ struct SheetScaffold<Content: View, Footer: View>: View {
         .presentationBackground(Theme.sheet)
         #endif
         .forcedColorScheme()
+    }
+
+    /// The divider, then the hint and the buttons.
+    private var footerBar: some View {
+        VStack(spacing: 0) {
+            Rectangle().fill(Theme.stroke).frame(height: 1)
+            Group {
+                if typeSize.isAccessibilitySize {
+                    // The hint over the buttons at the largest sizes: beside them it was down
+                    // to a letter a line.
+                    VStack(alignment: .leading, spacing: Space.p8) {
+                        if !hint.isEmpty { hintText }
+                        HStack(spacing: Space.p12) {
+                            backButton
+                            footer
+                        }
+                    }
+                } else {
+                    HStack(spacing: Space.p12) {
+                        backButton
+                        if !hint.isEmpty { hintText }
+                        footer
+                    }
+                }
+            }
+            .padding(.horizontal, Space.p20)
+            .padding(.vertical, Space.p16)
+        }
+    }
+
+    /// The Mac's Back, leading the footer; on iPhone it sits over the title.
+    @ViewBuilder private var backButton: some View {
+        if !touch, let back {
+            Button("Back", action: back)
+                .buttonStyle(.secondary)
+                .fixedSize()
+                .accessibilityIdentifier("sheet-back")
+        }
     }
 
     private var hintText: some View {

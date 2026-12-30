@@ -108,7 +108,7 @@ struct HubArea: View {
                 #if os(iOS)
                 if section == .devices || section == .machines {
                     ActivityToolbarButton(fleet: fleet) { sheet = .activity }
-                    AddMenu(canShare: fleet.canShare, choices: AddChoice.offered(fleet.machines)) { sheet = $0 }
+                    HubAddButton(start: section == .machines ? .computer : nil) { sheet = $0 }
                 }
                 #endif
             }
