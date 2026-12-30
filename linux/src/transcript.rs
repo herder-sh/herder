@@ -101,6 +101,11 @@ pub fn signature(session: &Session, entry: &Entry) -> String {
             session.result(id).is_none() && session.running()
         ),
         Entry::Pr(number) => format!("{:?}", session.prs.iter().find(|pr| pr.number == *number)),
+        // An earlier version shows as a line once a newer one is published.
+        Entry::Artifact(artifact) => format!(
+            "{:?}",
+            crate::artifacts::version_of(&crate::artifacts::all(&session.entries), artifact)
+        ),
         _ => String::new(),
     }
 }
@@ -243,7 +248,10 @@ pub fn entry(cx: &Context, entry: &Entry) -> Option<gtk::Widget> {
             let pr = cx.session.prs.iter().find(|pr| pr.number == *number)?;
             pr_line(pr).upcast()
         }
-        Entry::Artifact(artifact) => crate::artifacts::card(artifact, cx.artifacts).upcast(),
+        Entry::Artifact(artifact) => {
+            let all = crate::artifacts::all(&cx.session.entries);
+            crate::artifacts::card(artifact, &all, cx.artifacts).upcast()
+        }
     };
     Some(widget)
 }

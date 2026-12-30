@@ -7,10 +7,10 @@ use std::collections::HashMap;
 use herder_agent_line::Turns;
 use herder_client_core::{AgentTurn, AgentView, SessionUpdate, agent_turn_after};
 use herder_protocol::{
-    AccountId, Answer, Answerer, ApprovalId, ApprovalOutcome, Attachment, ErrorClass,
-    EscalationReason, Event, EventBody, Item, ItemBody, ItemId, PermissionMode, Provider,
-    PullRequest, QuestionId, Route, SecretRequest, SecretStoreRequest, SessionId, SessionStatus,
-    Timestamp, TurnId, UserId,
+    AccountId, Answer, Answerer, ApprovalId, ApprovalOutcome, ArtifactVersion, Attachment,
+    ErrorClass, EscalationReason, Event, EventBody, Item, ItemBody, ItemId, PermissionMode,
+    Provider, PullRequest, QuestionId, Route, SecretRequest, SecretStoreRequest, SessionId,
+    SessionStatus, Timestamp, TurnId, UserId,
 };
 
 /// One session as built from its events.
@@ -149,6 +149,8 @@ pub struct Artifact {
     pub url: Option<String>,
     /// When `url` stops working; `None` when it never does.
     pub expires_at: Option<Timestamp>,
+    /// Which artifact it is a version of; `None` when the publish has no history.
+    pub version: Option<ArtifactVersion>,
 }
 
 /// One completed entry of the transcript.
@@ -658,7 +660,7 @@ impl Session {
                 attachment,
                 url,
                 expires_at,
-                ..
+                version,
             } => Some(Entry::Artifact(Artifact {
                 title: title.clone(),
                 name: attachment
@@ -668,6 +670,7 @@ impl Session {
                 attachment: attachment.clone(),
                 url: url.clone(),
                 expires_at: *expires_at,
+                version: version.clone(),
             })),
             // Shown from the session list's title.
             EventBody::TitleChanged { .. }
