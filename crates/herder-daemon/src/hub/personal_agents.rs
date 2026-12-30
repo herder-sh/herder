@@ -25,7 +25,8 @@
 //!
 //! The agent hears about the work it runs from the hub, which sees every machine's journals as
 //! they replicate ([`PersonalAgents::stored`]): about each session its person's ledger names
-//! while the entry is active or blocked, and each of its helpers (its children). It gets a
+//! while the entry is active or blocked, and each of its helpers (its children); and about the
+//! asks held for it of the children of such sessions ([`super::asks`]). It gets a
 //! note when such a session's turn ends, when it asks a question or an approval, and when its
 //! person writes to it directly. Each note is an agent message from that session, delivered
 //! to the agent's machine as a `session_message` from another machine is, keyed by the
@@ -656,8 +657,29 @@ impl PersonalAgents {
         (agent.current.clone(), waiting)
     }
 
+    /// Whether `person`'s agent runs, or is being placed: while it does, the asks of the work
+    /// it runs are held for it (`docs/specs/asks.md`). Taken for running while the hub has
+    /// not read its agents back since it started.
+    pub(crate) fn runs(&self, person: &PersonId) -> bool {
+        let state = self.lock();
+        state.enabled
+            && (!state.loaded
+                || state
+                    .agents
+                    .get(person)
+                    .is_some_and(|agent| agent.current.is_some() || agent.starting.is_some()))
+    }
+
+    /// Has `person`'s agent run at `agent`, for tests.
+    #[cfg(test)]
+    pub(crate) fn runs_for_test(&self, person: &PersonId, agent: LedgerSession) {
+        let mut state = self.lock();
+        (state.enabled, state.loaded) = (true, true);
+        state.agents.entry(person.clone()).or_default().current = Some(agent);
+    }
+
     /// The person whose agent `session` is, of the agents running now.
-    fn person_of_agent(&self, session: &SessionId) -> Option<(PersonId, LedgerSession)> {
+    pub(crate) fn person_of_agent(&self, session: &SessionId) -> Option<(PersonId, LedgerSession)> {
         self.lock().agents.iter().find_map(|(person, agent)| {
             let current = agent.current.as_ref()?;
             (current.session_id == *session).then(|| (person.clone(), current.clone()))
@@ -863,9 +885,43 @@ impl PersonalAgents {
         Ok(())
     }
 
+    /// Notes `person`'s agent about the request `body`, event `seq` of `host`'s session
+    /// `summary`, held for it: as it notes a watched session's requests, keyed alike, so one
+    /// noted both ways reaches it once.
+    pub(crate) async fn note_ask(
+        &self,
+        person: &PersonId,
+        host: &HostId,
+        summary: &SessionSummary,
+        seq: u64,
+        body: &EventBody,
+    ) -> anyhow::Result<()> {
+        let session = &summary.session_id;
+        let helper = summary.parent.as_ref().is_some_and(|parent| {
+            self.agent_of(person)
+                .0
+                .is_some_and(|agent| agent.session_id == *parent)
+        });
+        let hops = self.lock().turns.get(session).map_or(0, |turn| turn.hops);
+        let Some(text) = note_text(summary, host, body, &Turn::default(), false, helper) else {
+            return Ok(());
+        };
+        let message = AgentMessage {
+            sender_session_id: session.clone(),
+            message_id: note_id(session, seq),
+            hop_count: hops + 1,
+            permission_ceiling: PermissionMode::FullAccess,
+            note: Some(Box::new(NoteAbout {
+                line: note_line(summary, body, helper),
+                request: asks(body),
+            })),
+        };
+        self.send(person, AgentNote { text, message }).await
+    }
+
     /// Takes back the notes about the requests of `session` that `resolved` settles: those kept
     /// for `person`'s agent, and those in its queue.
-    async fn withdraw(
+    pub(crate) async fn withdraw(
         &self,
         person: &PersonId,
         session: &SessionId,

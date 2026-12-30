@@ -972,6 +972,14 @@ impl Schedules {
             .is_some_and(|facts| owned(facts, &owners))
     }
 
+    /// The owners and the members of `host`, as its latest facts say, while it is connected
+    /// and has reported them.
+    pub(crate) fn people_of(&self, host: &HostId) -> Option<(Vec<PersonId>, Vec<PersonId>)> {
+        let state = self.lock();
+        let facts = state.hosts.get(host)?.facts.as_ref()?;
+        Some((facts.owners.clone(), facts.members.clone()))
+    }
+
     /// Sends `message` to `host` if it is connected; whether it went.
     pub(crate) fn send_to(&self, host: &HostId, message: HubMessage) -> bool {
         self.lock()

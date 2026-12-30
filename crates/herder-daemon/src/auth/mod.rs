@@ -1134,6 +1134,28 @@ impl Auth {
             .collect()
     }
 
+    /// The push registrations of the client devices of `person`, with each device.
+    pub fn push_registrations_of(
+        &self,
+        person: &PersonId,
+    ) -> Vec<(DeviceId, herder_protocol::PushRegistration)> {
+        let state = self.lock();
+        state
+            .users
+            .devices
+            .iter()
+            .filter(|device| device.role == DeviceRole::Client)
+            .filter(|device| {
+                state
+                    .users
+                    .member(&device.user_id)
+                    .and_then(|(_, of)| of)
+                    .is_some_and(|of| of == *person)
+            })
+            .filter_map(|device| Some((device.device_id.clone(), device.push.clone()?)))
+            .collect()
+    }
+
     /// Drops device `device_id`'s push registration if it still has `token`: APNs said the
     /// token is no longer valid.
     pub fn drop_push_token(&self, device_id: &DeviceId, token: &str) -> Result<()> {

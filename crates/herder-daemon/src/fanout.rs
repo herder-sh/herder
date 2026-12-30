@@ -34,9 +34,9 @@ use std::time::Duration;
 
 use herder_protocol::{
     Account, Event, EventBody, FailoverSettings, FleetHost, HostNeed, HostResources, HubStatus,
-    Item, ItemBody, ItemId, Placement, Project, ProviderStatus, Role, ScheduleSummary, Seq,
-    ServerMessage, SessionHead, SessionId, SessionSkill, SessionUsage, SkillsStatus, Terminal,
-    TerminalId, UpdateStage,
+    Item, ItemBody, ItemId, PendingAsk, PersonId, Placement, Project, ProviderStatus, Role,
+    ScheduleSummary, Seq, ServerMessage, SessionHead, SessionId, SessionSkill, SessionUsage,
+    SkillsStatus, Terminal, TerminalId, UpdateStage,
 };
 
 use crate::session::EventSink;
@@ -84,6 +84,9 @@ struct State {
     schedules: Option<Vec<ScheduleSummary>>,
     /// A hub's placed sessions; `None` on a daemon.
     placements: Option<Vec<Placement>>,
+    /// A hub's pending asks, by the person who sees them; `None` on a daemon. A person
+    /// missing has none.
+    asks: Option<HashMap<PersonId, Vec<PendingAsk>>>,
     /// The skill library's latest status; `None` until the daemon publishes one.
     skills: Option<SkillsStatus>,
     /// The skills of each session that has any.
@@ -362,6 +365,52 @@ impl Fanout {
             outbox.lock().push(message.clone());
             outbox.wake();
         }
+    }
+
+    /// Sends `person`'s pending asks to each of their clients, and to those that connect
+    /// later, unless they are the ones they have. A hub only.
+    pub(crate) fn pending_asks(&self, person: &PersonId, asks: Vec<PendingAsk>) {
+        let mut state = self.lock();
+        let first = state.asks.is_none();
+        let all = state.asks.get_or_insert_default();
+        if !first && all.get(person).map_or(asks.is_empty(), |had| *had == asks) {
+            return;
+        }
+        let message = ServerMessage::PendingAsks { asks: asks.clone() };
+        if asks.is_empty() {
+            all.remove(person);
+        } else {
+            all.insert(person.clone(), asks);
+        }
+        for outbox in &state.outboxes {
+            let mut inner = outbox.lock();
+            if inner.person.as_ref() == Some(person) {
+                inner.push(message.clone());
+            } else if first && inner.person.is_some() {
+                // Connected before the hub had lists: theirs is empty so far.
+                inner.push(ServerMessage::PendingAsks { asks: Vec::new() });
+            } else {
+                continue;
+            }
+            drop(inner);
+            outbox.wake();
+        }
+    }
+
+    /// Notes the person a client registered with [`Fanout::connect`] signed in as, if any, and
+    /// sends it their pending asks, on a hub.
+    pub(crate) fn connect_person(&self, outbox: &Outbox, person: Option<PersonId>) {
+        let state = self.lock();
+        let mut inner = outbox.lock();
+        if let Some(asks) = &state.asks {
+            let mine = person.as_ref().and_then(|person| asks.get(person));
+            inner.push(ServerMessage::PendingAsks {
+                asks: mine.cloned().unwrap_or_default(),
+            });
+        }
+        inner.person = person;
+        drop(inner);
+        outbox.wake();
     }
 
     /// Sends the skill library's status to every client, and to clients that connect later.
@@ -666,6 +715,8 @@ struct Inner {
     providers_sent: bool,
     /// Whether the client's user is an owner, and so sees terminals.
     owner: bool,
+    /// The person the client signed in as, whose pending asks it gets on a hub.
+    person: Option<PersonId>,
     /// Whether a terminal list change has been queued since the client connected.
     terminals_sent: bool,
     /// Whether a project list change has been queued since the client connected.

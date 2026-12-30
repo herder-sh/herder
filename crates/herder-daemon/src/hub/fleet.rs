@@ -78,6 +78,8 @@ pub(crate) struct Fleet {
     tasks: Arc<super::tasks::Tasks>,
     /// The skill library every linked machine has.
     skills: Arc<super::skill_library::SkillLibrary>,
+    /// The asks that wait for a person; set once, by [`super::Server::new`].
+    asks: Arc<std::sync::OnceLock<Arc<super::asks::Asks>>>,
 }
 
 /// How often at most clients get the hub's status.
@@ -135,7 +137,13 @@ impl Fleet {
             agents,
             trackers,
             tasks,
+            asks: Arc::default(),
         }
+    }
+
+    /// Answers `answer_ask` with `asks`; once.
+    pub(crate) fn use_asks(&self, asks: Arc<super::asks::Asks>) {
+        let _ = self.asks.set(asks);
     }
 
     /// The hub's sign-ins to Basecamp and Jira.
@@ -795,12 +803,18 @@ impl Backend for Fleet {
             | CommandBody::CancelPlacement { .. } => {
                 return self.schedule_command(by, command).await;
             }
-            // The hub's pending-asks list and its answers come with P45.3.
-            CommandBody::AnswerAsk { .. } => {
-                return Err(error(
-                    ErrorCode::Unsupported,
-                    "this hub does not answer asks yet".into(),
-                ));
+            CommandBody::AnswerAsk {
+                host_id,
+                session_id,
+                answer,
+            } => {
+                let Some(asks) = self.asks.get() else {
+                    return Err(error(
+                        ErrorCode::Unsupported,
+                        "this hub does not answer asks".into(),
+                    ));
+                };
+                return asks.answer(by, host_id, session_id, answer).await;
             }
             CommandBody::GetTrackerIntegration { .. }
             | CommandBody::SetTrackerIntegration { .. }

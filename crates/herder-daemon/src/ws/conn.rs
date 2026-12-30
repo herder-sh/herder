@@ -448,6 +448,9 @@ async fn read<B: Backend>(
         deflate: true,
     }));
     shared.fanout.connect(outbox, identity.role);
+    shared
+        .fanout
+        .connect_person(outbox, shared.auth.person_of(&identity.user_id));
     let person = shared.auth.resolve(&identity.user_id);
     shared.approvals.connect(&person, outbox, hello.passkey);
     match shared.backend.sessions().await {
@@ -670,6 +673,8 @@ fn takes_minutes(command: &CommandBody) -> bool {
             | CommandBody::ComposeDown { .. }
             // It waits up to a minute for the agent's machine to take it.
             | CommandBody::ReplyToTask { .. }
+            // It waits for the session's machine to take it.
+            | CommandBody::AnswerAsk { .. }
     )
 }
 

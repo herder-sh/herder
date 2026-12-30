@@ -10,7 +10,8 @@
 //! It refuses a message itself when no machine has the session, when the session's machine is
 //! not connected, or is not one of its owners', and a personal agent's message to another
 //! session's child (Decided in P39.9). It forwards an agent's answer to a session's question or
-//! approval request (`session_answer`) the same way. What it forwarded is kept in memory, for
+//! approval request (`session_answer`) the same way, and a client's `answer_ask` too, for the
+//! client's person ([`super::asks`]). What it forwarded is kept in memory, for
 //! [`FORWARD_TTL`].
 
 use std::collections::{BTreeMap, HashMap};
@@ -25,6 +26,9 @@ use herder_protocol::{
 };
 use tracing::warn;
 
+use tokio::sync::oneshot;
+
+use super::schedules::Schedules;
 use super::{Shared, blocking};
 
 /// Seconds a sender is told to wait when the session's machine is not connected.
@@ -32,6 +36,9 @@ const RETRY_AFTER_SECS: u32 = 60;
 
 /// How long the hub waits for the receiving host's result; longer than the sender waits.
 const FORWARD_TTL: Duration = Duration::from_secs(120);
+
+/// How long a client's `answer_ask` waits for the session's machine to take it.
+const CLIENT_WAIT: Duration = Duration::from_secs(30);
 
 /// The messages the hub forwarded and has no result of yet.
 #[derive(Default)]
@@ -52,10 +59,17 @@ struct Waiting {
     kind: Kind,
     /// The host the message went to, the one whose result the hub takes.
     to: HostId,
-    /// The host that sent it, and its own id of it.
-    from: HostId,
-    request_id: u64,
+    /// Who sent it, whom its result goes back to.
+    from: From,
     sent: Instant,
+}
+
+/// Who sent what the hub forwarded.
+enum From {
+    /// A host, and its own id of it.
+    Host { host: HostId, request_id: u64 },
+    /// A client's `answer_ask`, which waits for the result here.
+    Client(oneshot::Sender<SessionAnswerOutcome>),
 }
 
 /// What the hub forwarded.
@@ -73,9 +87,8 @@ impl SessionMessages {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Remembers a `kind` forwarded to `to`, which `from` sent as `request_id`; the hub's own
-    /// id of it.
-    fn wait(&self, to: &HostId, from: &HostId, request_id: u64, kind: Kind) -> u64 {
+    /// Remembers a `kind` forwarded to `to`, which `from` sent; the hub's own id of it.
+    fn wait(&self, to: &HostId, from: From, kind: Kind) -> u64 {
         let mut state = self.lock();
         state
             .waiting
@@ -87,12 +100,63 @@ impl SessionMessages {
             Waiting {
                 kind,
                 to: to.clone(),
-                from: from.clone(),
-                request_id,
+                from,
                 sent: Instant::now(),
             },
         );
         id
+    }
+
+    /// Takes `host`'s result of an answer the hub forwarded it, and sends it back to whoever
+    /// sent the answer.
+    pub(crate) fn answered(
+        &self,
+        host: &HostId,
+        mut result: SessionAnswerResult,
+        schedules: &Schedules,
+    ) {
+        let Some(waiting) = self.take(host, result.request_id, Kind::Answer) else {
+            return;
+        };
+        match waiting.from {
+            From::Host { host, request_id } => {
+                result.request_id = request_id;
+                // A sender that went away gave up on it.
+                schedules.send_to(&host, HubMessage::SessionAnswerResult(result));
+            }
+            // A client that went away gave up on it.
+            From::Client(back) => drop(back.send(result.outcome)),
+        }
+    }
+
+    /// Sends `answer`, a client's for `person`, to `host`, which has its session, and waits
+    /// for its result; `None` when `host` is not connected or never answers.
+    pub(crate) async fn answer_for_client(
+        &self,
+        schedules: &Schedules,
+        host: &HostId,
+        person: PersonId,
+        session_id: SessionId,
+        answer: herder_protocol::SessionAnswerBody,
+    ) -> Option<SessionAnswerOutcome> {
+        let (back, result) = oneshot::channel();
+        let request_id = self.wait(host, From::Client(back), Kind::Answer);
+        let sent = schedules.send_to(
+            host,
+            HubMessage::SessionAnswer(SessionAnswer {
+                request_id,
+                person,
+                session_id,
+                answer,
+            }),
+        );
+        if !sent {
+            self.lock().waiting.remove(&request_id);
+            return None;
+        }
+        let outcome = tokio::time::timeout(CLIENT_WAIT, result).await;
+        self.lock().waiting.remove(&request_id);
+        outcome.ok()?.ok()
     }
 
     /// The `kind` forwarded as `id` to `host`, which answered it; `None` for any other.
@@ -193,21 +257,20 @@ pub(super) async fn host_message(
             let waiting = shared
                 .session_messages
                 .take(host, result.request_id, Kind::Message)?;
-            result.request_id = waiting.request_id;
+            let From::Host { host, request_id } = waiting.from else {
+                return None;
+            };
+            result.request_id = request_id;
             // A sender that went away gave up on it.
             shared
                 .schedules
-                .send_to(&waiting.from, HubMessage::SessionMessageResult(result));
+                .send_to(&host, HubMessage::SessionMessageResult(result));
             None
         }
-        HostMessage::SessionAnswerResult(mut result) => {
-            let waiting = shared
-                .session_messages
-                .take(host, result.request_id, Kind::Answer)?;
-            result.request_id = waiting.request_id;
+        HostMessage::SessionAnswerResult(result) => {
             shared
-                .schedules
-                .send_to(&waiting.from, HubMessage::SessionAnswerResult(result));
+                .session_messages
+                .answered(host, result, &shared.schedules);
             None
         }
         _ => None,
@@ -242,9 +305,11 @@ async fn forward_message(
         return refuse(refusal);
     }
     let session = message.session_id.clone();
-    message.request_id = shared
-        .session_messages
-        .wait(&target, host, request_id, Kind::Message);
+    let from = From::Host {
+        host: host.clone(),
+        request_id,
+    };
+    message.request_id = shared.session_messages.wait(&target, from, Kind::Message);
     let id = message.request_id;
     if shared
         .schedules
@@ -278,9 +343,11 @@ async fn forward_answer(
         Err(refusal) => return refuse(refusal),
     };
     let session = answer.session_id.clone();
-    answer.request_id = shared
-        .session_messages
-        .wait(&target, host, request_id, Kind::Answer);
+    let from = From::Host {
+        host: host.clone(),
+        request_id,
+    };
+    answer.request_id = shared.session_messages.wait(&target, from, Kind::Answer);
     let id = answer.request_id;
     if shared
         .schedules

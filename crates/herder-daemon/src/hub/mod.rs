@@ -63,6 +63,7 @@ mod cloudflare_relay;
 /// How long a token `get_relay_token` gives a device lasts.
 pub(crate) use cloudflare_relay::CLIENT_TTL as RELAY_CLIENT_TTL;
 pub(crate) mod agent_todos;
+mod asks;
 pub(crate) mod children;
 mod conn;
 pub(crate) mod edits;
@@ -186,11 +187,13 @@ struct Shared {
     /// Children on other machines, placed on hosts and carried between them.
     children: children::Children,
     /// Messages to sessions on other machines the hub forwarded and has no result of yet.
-    session_messages: hub_sessions::SessionMessages,
+    session_messages: Arc<hub_sessions::SessionMessages>,
     /// Sessions people asked for on the best machine.
     placements: Arc<placements::Placements>,
     /// Each person's personal agent.
     agents: Arc<personal_agents::PersonalAgents>,
+    /// The asks that wait for a person.
+    asks: Arc<asks::Asks>,
     /// The Basecamp and Jira tasks the hub runs.
     tasks: Arc<tasks::Tasks>,
 }
@@ -249,6 +252,17 @@ impl Server {
         let host_id = host.id.clone();
         let children = children::Children::new(Arc::clone(&store), Arc::clone(&schedules));
         let pusher = push::Pusher::new(Arc::clone(&auth), Arc::clone(&store));
+        let session_messages = Arc::new(hub_sessions::SessionMessages::default());
+        let asks = Arc::new(asks::Asks::new(
+            Arc::clone(&store),
+            Arc::clone(&auth),
+            Arc::clone(&schedules),
+            Arc::clone(&agents),
+            Arc::clone(&fanout),
+            pusher.clone(),
+            Arc::clone(&session_messages),
+        ));
+        fleet.use_asks(Arc::clone(&asks));
         let cloudflare_relay = Arc::new(cloudflare_relay::Relay::default());
         // No session has a worktree here, so no terminal ever opens.
         let terminals = Terminals::new(Arc::clone(&fanout), terminal::login_shell());
@@ -299,9 +313,10 @@ impl Server {
                 web,
                 schedules,
                 children,
-                session_messages: hub_sessions::SessionMessages::default(),
+                session_messages,
                 placements,
                 agents,
+                asks,
                 tasks,
             }),
         }
@@ -486,6 +501,7 @@ impl Server {
         tokio::spawn(Arc::clone(&self.shared.schedules).run(shutdown.child_token()));
         tokio::spawn(Arc::clone(&self.shared.placements).run(shutdown.child_token()));
         tokio::spawn(Arc::clone(&self.shared.agents).run(shutdown.child_token()));
+        tokio::spawn(Arc::clone(&self.shared.asks).run(shutdown.child_token()));
         tokio::spawn(Arc::clone(&self.shared.tasks).run(shutdown.child_token()));
         let flusher = tokio::spawn({
             let fanout = Arc::clone(&self.shared.fanout);

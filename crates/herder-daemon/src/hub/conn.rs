@@ -532,6 +532,9 @@ async fn backup(ws: &mut Ws, shared: &Shared, host: &HostId, cap: Option<u64>) -
                             shared
                                 .agents
                                 .stored(host, &session_id, &batch.events[fresh..]);
+                            shared
+                                .asks
+                                .stored(host, &session_id, &batch.events[fresh..]);
                         }
                         dirty = true;
                         HubMessage::Ack(Cursor {
