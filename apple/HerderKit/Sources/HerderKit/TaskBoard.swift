@@ -35,11 +35,14 @@ enum BoardLanes: Hashable {
     case none, byArea, byProject
 }
 
-/// One card of the board: a native task, or a tracker item no native task completes.
+/// One card of the board: a native task, a tracker item no native task completes, or a
+/// session's pending ask no task on the board names.
 struct BoardCard: Identifiable {
     enum Source {
         case task(HubEntry)
         case item(HubTask)
+        /// A pending ask of a session no task on the board names (`docs/specs/asks.md`).
+        case ask(HubAsk)
     }
 
     let source: Source
@@ -61,9 +64,12 @@ struct BoardCard: Identifiable {
     let tracker: Tracker?
     /// When it last changed; `nil` for a tracker item, which says none.
     let updatedAt: Date?
+    /// The hub's pending ask it shows, answered in place: it puts the card in Needs you, in
+    /// place of its `needsYou` line.
+    var ask: HubAsk?
 
     var column: BoardColumn? {
-        if needsYou != nil { return .needsYou }
+        if ask != nil || needsYou != nil { return .needsYou }
         switch stage {
         case .toDo: return .toDo
         case .working: return .working
@@ -83,6 +89,12 @@ struct BoardCard: Identifiable {
     var startable: Bool {
         if case .item(let item) = source { return TaskWords.startable(item.task.state) && stage == .toDo }
         return false
+    }
+
+    /// Whether it opens a task page: a session's own ask opens its session instead.
+    var opensPage: Bool {
+        if case .ask = source { return false }
+        return true
     }
 
     var entry: HubEntry? {
@@ -115,15 +127,18 @@ struct TaskBoard {
 
     /// The cards of every hub: each native task the board shows, and each tracker item no task
     /// that isn't dropped completes (one a task completes shows only as that task's reference).
-    /// A native task's project is its area's, else its main session's.
+    /// A native task's project is its area's, else its main session's. Each of `asks` goes on
+    /// the card of the task it names, one ask a card, else on a card of its own for the session
+    /// that asks.
     static func cards(entries: [HubEntry], items: [HubTask], areas: [AreaKey: [ProjectArea]],
+                      asks: [HubAsk] = [],
                       facts: (HubEntry) -> TaskFacts = { TaskFacts($0.entry) },
                       sessionProject: (SessionId) -> ProjectId?) -> [BoardCard] {
         var areaProject: [AreaId: ProjectId] = [:]
         for (key, list) in areas {
             for area in list { areaProject[area.areaId] = key.projectId }
         }
-        let tasks = entries.map { entry -> BoardCard in
+        var tasks = entries.map { entry -> BoardCard in
             let spec = entry.entry.spec
             let read = facts(entry)
             let checks = read.checks
@@ -143,7 +158,18 @@ struct TaskBoard {
             !(item.task.entryId.map(liveIds.contains) ?? false)
                 && !completed.contains { $0.tracker == item.task.task.tracker && $0.taskId == item.task.task.taskId }
         }
-        return tasks + shown.map { item in
+        var own: [BoardCard] = []
+        for ask in asks {
+            if let entry = ask.ask.entryId,
+               let index = tasks.firstIndex(where: { $0.ask == nil && $0.stage != nil && $0.entry?.entry.entryId == entry }) {
+                tasks[index].ask = ask
+            } else {
+                own.append(BoardCard(source: .ask(ask), id: "ask/\(ask.id)", hub: ask.hub, title: ask.title, stage: nil,
+                                     needsYou: nil, projectId: ask.ask.projectId.isEmpty ? nil : ask.ask.projectId,
+                                     areaId: nil, checks: nil, tracker: nil, updatedAt: ask.askedAt, ask: ask))
+            }
+        }
+        return own + tasks + shown.map { item in
             BoardCard(source: .item(item), id: item.id, hub: item.hub, title: item.task.title, stage: stage(item.task.state),
                       needsYou: nil, projectId: item.task.projectId, areaId: item.task.areaId, checks: nil,
                       tracker: item.task.task.tracker, updatedAt: nil)
@@ -187,7 +213,7 @@ struct TaskBoard {
     /// Whether `query` finds `card`: in its title, its ask, or `names` (its project's and
     /// area's).
     static func matches(_ card: BoardCard, _ query: String, names: [String]) -> Bool {
-        ([card.title] + names + [card.needsYou.map { CardWords.needsYou($0).text } ?? ""])
+        ([card.title, card.ask?.line ?? ""] + names + [card.needsYou.map { CardWords.needsYou($0).text } ?? ""])
             .contains { $0.localizedCaseInsensitiveContains(query) }
     }
 
@@ -202,10 +228,13 @@ struct TaskBoard {
         Self.sorted(cards.filter { $0.column == column })
     }
 
+    /// The cards with a pending ask first, the newest ask first; then the last changed first.
     private static func sorted(_ cards: [BoardCard]) -> [BoardCard] {
         // A stable sort, so items keep their hub's order.
         cards.enumerated().sorted { a, b in
-            let (x, y) = (a.element.updatedAt ?? .distantPast, b.element.updatedAt ?? .distantPast)
+            if (a.element.ask == nil) != (b.element.ask == nil) { return a.element.ask != nil }
+            let (x, y) = (a.element.ask?.askedAt ?? a.element.updatedAt ?? .distantPast,
+                          b.element.ask?.askedAt ?? b.element.updatedAt ?? .distantPast)
             return x != y ? x > y : a.offset < b.offset
         }.map(\.element)
     }

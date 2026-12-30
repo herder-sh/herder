@@ -76,10 +76,9 @@ public struct HerderScene: Scene {
                             .overlay { Splash(fleet: fleet) }
                             // Every request that starts waiting for the user, a child's too, is
                             // a notification; the demo's are not.
-                            .onChange(observing: { fleet.lists.requests }, initial: true) { _, requests in
-                                RequestNotifier.shared.show(
-                                    requests, hubs: fleet.machines.contains { $0.hub != nil })
-                            }
+                            .onChange(observing: { fleet.lists.requests }, initial: true) { _, _ in notify(fleet) }
+                            // And every ask that joins a hub's list.
+                            .onChange(observing: { fleet.pendingAsks }) { _, _ in notify(fleet) }
                             // The hubs push once this device has a machine to hear from.
                             .onChange(observing: { fleet.machines.isEmpty }, initial: true) { _, empty in
                                 if !empty { RequestNotifier.shared.askForPush() }
@@ -149,5 +148,12 @@ public struct HerderScene: Scene {
             HerderSettings().preferredColorScheme(.dark)
         }
         #endif
+    }
+
+    /// Notifies of the requests and the hubs' asks that start waiting.
+    @MainActor private func notify(_ fleet: Fleet) {
+        RequestNotifier.shared.show(
+            fleet.lists.requests, asks: fleet.hubConnected ? fleet.pendingAsks : nil,
+            hubs: fleet.machines.contains { $0.hub != nil }, place: { fleet.projectName($0.ask.projectId) })
     }
 }

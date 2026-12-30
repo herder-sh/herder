@@ -23,7 +23,7 @@ import SwiftUI
         }
         self.sessions = sessions
         cards = TaskBoard.cards(entries: model.entries(hubs: ids), items: model.tasks(hubs: ids), areas: model.areas,
-                                facts: model.facts(for:)) { sessions[$0]?.projectId }
+                                asks: fleet.pendingAsks, facts: model.facts(for:)) { sessions[$0]?.projectId }
     }
 
     func card(_ id: String) -> BoardCard? { cards.first { $0.id == id } }
@@ -70,6 +70,8 @@ import SwiftUI
             if item.task.state == .failed { return item.task.message.map(CardWords.oneLine) }
             guard let session = item.task.sessionId, let live = sessions[session], live.state == .running else { return nil }
             return live.activity.isEmpty ? nil : live.activity
+        case .ask:
+            return nil
         }
     }
 
@@ -87,6 +89,8 @@ import SwiftUI
             return (url, known?.state)
         case .item(let item):
             return item.task.prUrl.map { ($0, .open) }
+        case .ask:
+            return nil
         }
     }
 }
@@ -142,6 +146,12 @@ struct TasksView: View {
         #else
         return false
         #endif
+    }
+
+    /// How many cards are in Needs you, for the sidebar's and tab's badge: the tasks that need
+    /// their person and the sessions' pending asks no task names.
+    @MainActor static func needsYou(_ fleet: Fleet, model: FleetTasks = .shared) -> Int {
+        TaskLookup(fleet: fleet, model: model).cards.filter { $0.column == .needsYou }.count
     }
 
     /// The header's live sentence, for the Mac's pane: of the project the board shows.
@@ -321,7 +331,9 @@ struct TasksView: View {
     @Environment(\.openURL) private var openURL
 
     private func open(_ card: BoardCard) {
-        if compact {
+        if case .ask(let ask) = card.source {
+            fleet.open(ask)
+        } else if compact {
             pages.open(.task(id: card.id))
         } else {
             withAnimation(Motion.standard) { selected = card.id }
@@ -335,7 +347,7 @@ struct TasksView: View {
         // It slides from where it was only when that place is on screen.
         let origin = moves.origins[card.id]
         let slides = origin.map { place in stage.map { place.hasSuffix("/\($0.rawValue)") } ?? true } ?? false
-        return TaskCard(card: card,
+        return TaskCard(fleet: fleet, card: card,
                         place: CardWords.place(project: lookup.projectName(card.projectId), area: lookup.areaName(card.areaId),
                                                lanes: lanes, oneProject: project != nil),
                         activity: lookup.activity(card), pr: lookup.pullRequest(card),
@@ -408,7 +420,7 @@ struct TasksView: View {
         .padding(.bottom, Space.p16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay(alignment: .trailing) {
-            if let id = selected, lookup.card(id) != nil {
+            if let id = selected, let card = lookup.card(id), card.opensPage {
                 TaskPage(fleet: fleet, model: model, id: id, close: {
                     withAnimation(Motion.standard) { selected = nil }
                 })
@@ -803,13 +815,15 @@ private struct SearchBox: View {
     }
 }
 
-/// A card of the board: its title; for one that needs its person, one line with the ask and
+/// A card of the board: its title; for one with a session's pending ask, the ask's line and
+/// its answer in place (`AskAnswers`); for one that needs its person, one line with the ask and
 /// a small glyph (red only for failed checks) and one quiet button; else its project and area
 /// (less what its lane says), what its session does now, and a foot with its checks, its pull
 /// request and its tracker's mark. A tracker item not started says where it is new from and
 /// has Start.
 // screen: task-card
 struct TaskCard: View {
+    let fleet: Fleet
     let card: BoardCard
     let place: String
     let activity: String?
@@ -825,7 +839,11 @@ struct TaskCard: View {
         VStack(alignment: .leading, spacing: Space.p6) {
             Text(card.title).font(Theme.label).foregroundStyle(Theme.text)
                 .lineLimit(3).fixedSize(horizontal: false, vertical: true)
-            if let needs = card.needsYou {
+            if let ask = card.ask {
+                AskLine(ask: ask)
+                if !place.isEmpty { placeLine }
+                AskAnswers(fleet: fleet, ask: ask)
+            } else if let needs = card.needsYou {
                 let line = CardWords.needsYou(needs)
                 HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
                     Image(systemName: line.symbol).foregroundStyle(line.red ? Theme.failure : Theme.secondary)
@@ -945,12 +963,14 @@ struct TasksNeedsYouPage: View {
                         .frame(maxWidth: .infinity, minHeight: 240)
                 }
                 ForEach(cards) { card in
-                    TaskCard(card: card,
+                    TaskCard(fleet: fleet, card: card,
                              place: CardWords.place(project: lookup.projectName(card.projectId),
                                                     area: lookup.areaName(card.areaId), lanes: .none,
                                                     oneProject: projectId != nil),
                              activity: nil, pr: nil, selected: false, projects: [], starting: false,
-                             open: { pages.open(.task(id: card.id)) },
+                             open: {
+                                 if case .ask(let ask) = card.source { fleet.open(ask) } else { pages.open(.task(id: card.id)) }
+                             },
                              act: {
                                  pages.open(.task(id: card.id))
                                  if case .readyToMerge(_, let pr)? = card.needsYou, let url = (pr ?? lookup.pullRequest(card)?.url).flatMap(URL.init(string:)) {

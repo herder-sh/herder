@@ -1073,7 +1073,7 @@ struct ProjectView: View {
         Group {
             if let project {
                 ProjectSessions(fleet: fleet, live: project.live, archived: project.archived, query: query,
-                                drafting: (draft: $draft, shows: { $0.projectId == id }))
+                                projectId: project.projectId, drafting: (draft: $draft, shows: { $0.projectId == id }))
             }
         }
         .alwaysSearchable(text: $query, prompt: "Sessions")
@@ -1198,7 +1198,7 @@ private struct TabBadge: ViewModifier {
         let count = switch tab {
         case .board: fleet.lists.requests.count
         case .hub: HubProblem.found(fleet: fleet, directory: people.directory(fleet.machines)).needingYou.count
-        case .tasks: FleetTasks.shared.needsYou(hubs: fleet.knownTaskHubs.map(\.hostId))
+        case .tasks: TasksView.needsYou(fleet)
         case .chats, .projects: 0
         }
         return content.badge(count)

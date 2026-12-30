@@ -197,7 +197,7 @@ struct DesktopShell: View {
                     drafting({ $0.projectId == id }) {
                         if let project {
                             ProjectSessions(fleet: fleet, live: project.live, archived: project.archived,
-                                            query: query, selection: $session)
+                                            query: query, projectId: project.projectId, selection: $session)
                         }
                     }
                 } actions: {
@@ -559,7 +559,7 @@ struct Sidebar: View {
 
             ForEach(Self.sections(fleet), id: \.title) { section in
                 SidebarRow(title: section.title, symbol: section.symbol, selected: item.selects(section.item),
-                           badge: section.item == .tasks ? FleetTasks.shared.needsYou(hubs: fleet.knownTaskHubs.map(\.hostId)) : 0) {
+                           badge: section.item == .tasks ? TasksView.needsYou(fleet) : 0) {
                     select(section.item)
                 }
             }
@@ -831,7 +831,8 @@ private struct SidebarRow: View {
     }
 }
 
-/// A project's tasks, or the chats, a search finds, as the Board's rows: sectioned as the sort
+/// A project's tasks, or the chats, a search finds, as the Board's rows: first its sessions'
+/// pending asks under Needs you, each answered in its row (`AskRow`); then sectioned as the sort
 /// menu orders them, a section a day by default, a dot on those waiting for you; the archived
 /// ones last, folded away until asked for. A row's line names its branch, after its machine
 /// while the list's sessions run on more than one. Archiving the open task opens the next.
@@ -841,6 +842,8 @@ struct ProjectSessions: View {
     let live: [SessionSummary]
     let archived: [SessionSummary]
     let query: String
+    /// The project whose sessions' pending asks lead the list; `nil` for Chats.
+    var projectId: String?
     /// Where a tapped session opens beside the list; `nil` pushes it.
     var selection: Binding<SessionKey?>?
     /// On iPhone, the draft open and which of the drafts are the list's: their rows (`DraftRows`)
@@ -860,12 +863,19 @@ struct ProjectSessions: View {
         let rows = sections.flatMap(\.trees) + (showsArchived ? archived : [])
         let machines = Self.spansMachines(live + self.archived)
         let undrafted = drafting.map { DraftRows.isEmpty(in: fleet, drafts: drafts, query: query, shows: $0.shows) } ?? true
+        let asks = Self.asks(fleet.pendingAsks, projectId: projectId, query: query)
         List {
             if let drafting {
                 DraftRows(fleet: fleet, draft: drafting.draft, drafts: drafts, query: query, listed: true,
                           shows: drafting.shows)
             }
-            if open.isEmpty && archived.isEmpty && undrafted {
+            if !asks.isEmpty {
+                TaskSectionHeading(title: "Needs you", count: asks.count)
+                ForEach(asks) { ask in
+                    AskRow(fleet: fleet, ask: ask, open: { openAsk(ask) }).taskListRow()
+                }
+            }
+            if open.isEmpty && archived.isEmpty && undrafted && asks.isEmpty {
                 Group {
                     if query.isEmpty {
                         if chats {
@@ -916,6 +926,21 @@ struct ProjectSessions: View {
         // separators and black cell background came back.
         .taskListRow()
         #endif
+    }
+
+    /// The asks of `projectId`'s sessions a search finds, the newest first; none for Chats.
+    nonisolated static func asks(_ asks: [HubAsk], projectId: String?, query: String) -> [HubAsk] {
+        guard let projectId else { return [] }
+        let query = query.trimmingCharacters(in: .whitespaces)
+        return asks.filter { ask in
+            ask.ask.projectId == projectId
+                && (query.isEmpty || ask.title.localizedCaseInsensitiveContains(query) || ask.line.localizedCaseInsensitiveContains(query))
+        }.reversed()
+    }
+
+    /// Opens the session that asks beside the list, or pushes it.
+    private func openAsk(_ ask: HubAsk) {
+        if let selection { selection.wrappedValue = fleet.key(of: ask) } else { fleet.open(ask) }
     }
 
     /// Whether `sessions` run on more than one machine, so their rows name theirs.
