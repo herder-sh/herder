@@ -291,13 +291,62 @@ pub fn inline_size(width: i32, height: i32, room: i32) -> (i32, i32) {
     )
 }
 
+/// The density a PNG's `pHYs` chunk gives, in dots per inch; `None` without one, or for
+/// another kind of file.
+pub fn png_dpi(bytes: &[u8]) -> Option<u32> {
+    let mut at = 8;
+    if bytes.get(..8)? != b"\x89PNG\r\n\x1a\n" {
+        return None;
+    }
+    while let Some(head) = bytes.get(at..at + 8) {
+        let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        let data = bytes.get(at + 8..at + 8 + len)?;
+        match &head[4..8] {
+            b"pHYs" if len == 9 && data[8] == 1 => {
+                let per_metre = u32::from_be_bytes([data[0], data[1], data[2], data[3]]);
+                return Some((f64::from(per_metre) * 0.0254).round() as u32);
+            }
+            b"IDAT" | b"IEND" => return None,
+            _ => at += 12 + len,
+        }
+    }
+    None
+}
+
+/// How many of a picture's pixels make one of the screen's at `dpi`: 2 for a 144 dpi
+/// screenshot, which shows at its points as it did where it was taken.
+pub fn density(dpi: Option<u32>) -> f64 {
+    match dpi {
+        Some(dpi) if dpi > 96 => f64::from(dpi) / 72.0,
+        _ => 1.0,
+    }
+}
+
 mod inline_imp {
     use super::*;
 
-    /// A picture at the width it is given, at its own aspect: see [`super::inline_size`].
+    /// A picture or recording at the width it is given: see [`super::inline_size`].
     #[derive(Default)]
     pub struct Inline {
-        pub texture: RefCell<Option<gdk::Texture>>,
+        pub paintable: RefCell<Option<gdk::Paintable>>,
+        /// Its pixels per screen pixel.
+        pub density: Cell<f64>,
+    }
+
+    impl Inline {
+        /// Its size in screen pixels; nothing until a recording knows its frame.
+        pub fn own_size(&self) -> Option<(i32, i32)> {
+            let paintable = self.paintable.borrow();
+            let paintable = paintable.as_ref()?;
+            let density = self.density.get().max(1.0);
+            let (w, h) = (paintable.intrinsic_width(), paintable.intrinsic_height());
+            (w > 0 && h > 0).then(|| {
+                (
+                    (f64::from(w) / density).round() as i32,
+                    (f64::from(h) / density).round() as i32,
+                )
+            })
+        }
     }
 
     #[glib::object_subclass]
@@ -319,12 +368,7 @@ mod inline_imp {
         }
 
         fn measure(&self, orientation: gtk::Orientation, for_size: i32) -> (i32, i32, i32, i32) {
-            let Some((w, h)) = self
-                .texture
-                .borrow()
-                .as_ref()
-                .map(|t| (t.width(), t.height()))
-            else {
+            let Some((w, h)) = self.own_size() else {
                 return (0, 0, -1, -1);
             };
             let (natural_w, _) = inline_size(w, h, i32::MAX);
@@ -339,21 +383,19 @@ mod inline_imp {
 
         fn snapshot(&self, snapshot: &gtk::Snapshot) {
             let widget = self.obj();
-            let Some(texture) = self.texture.borrow().clone() else {
+            let (Some(paintable), Some((own_w, own_h))) =
+                (self.paintable.borrow().clone(), self.own_size())
+            else {
                 return;
             };
-            let (w, h) = inline_size(texture.width(), texture.height(), widget.width());
+            let (w, h) = inline_size(own_w, own_h, widget.width());
             let (w, h) = (w.min(widget.width()) as f32, h.min(widget.height()) as f32);
             let bounds = graphene::Rect::new(0.0, 0.0, w, h);
             let clip = gsk::RoundedRect::from_rect(bounds, RADIUS);
             // A very tall picture is drawn at its own aspect and cut from its top.
-            let drawn = w * texture.height() as f32 / texture.width().max(1) as f32;
+            let drawn = (w * own_h as f32 / own_w.max(1) as f32).max(h);
             snapshot.push_rounded_clip(&clip);
-            snapshot.append_scaled_texture(
-                &texture,
-                gsk::ScalingFilter::Trilinear,
-                &graphene::Rect::new(0.0, 0.0, w, drawn.max(h)),
-            );
+            paintable.snapshot(snapshot, f64::from(w), f64::from(drawn));
             snapshot.pop();
             let mut line = widget.color();
             line.set_alpha(0.12);
@@ -363,17 +405,34 @@ mod inline_imp {
 }
 
 glib::wrapper! {
-    /// A picture inline in the thread: as wide as the thread, never enlarged, capped in height.
+    /// A picture or recording inline in the thread: its own size, within the thread and 480
+    /// tall.
     pub struct Inline(ObjectSubclass<inline_imp::Inline>)
         @extends gtk::Widget,
         @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
 }
 
 impl Inline {
-    pub fn new(texture: &gdk::Texture) -> Self {
-        let picture: Self = glib::Object::new();
-        picture.imp().texture.replace(Some(texture.clone()));
-        picture
+    /// `paintable`, `density` of its pixels to one of the screen's.
+    pub fn new(paintable: &impl IsA<gdk::Paintable>, density: f64) -> Self {
+        let inline: Self = glib::Object::new();
+        inline.imp().density.set(density);
+        let paintable = paintable.clone().upcast::<gdk::Paintable>();
+        // A recording learns its frame's size, and its frames, as it loads.
+        let shown = inline.downgrade();
+        paintable.connect_invalidate_size(move |_| {
+            if let Some(inline) = shown.upgrade() {
+                inline.queue_resize();
+            }
+        });
+        let shown = inline.downgrade();
+        paintable.connect_invalidate_contents(move |_| {
+            if let Some(inline) = shown.upgrade() {
+                inline.queue_draw();
+            }
+        });
+        inline.imp().paintable.replace(Some(paintable));
+        inline
     }
 }
 

@@ -4207,8 +4207,10 @@ fn an_artifact_is_a_card_whose_viewer_steps_through_them_and_zooms() {
     let texts = view.transcript_texts();
     // One quiet line under each: its title, type and size.
     for wanted in [
-        "Inspector stats after the change · PNG · 96 KB · Public link",
-        "Test run · LOG · 170 B · No public link",
+        "Inspector stats after the change",
+        "· PNG · 96 KB · Public link",
+        "Test run",
+        "· LOG · 170 B · No public link",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
     }
@@ -4286,9 +4288,10 @@ fn an_artifact_published_again_shows_at_its_newest_and_earlier_ones_as_lines() {
     for wanted in [
         format!("{screens} · Version 1, updated below"),
         format!("{screens} · Version 2, updated below"),
-        format!("{screens} · PNG · 83 KB · Public link"),
+        screens.to_owned(),
+        "· PNG · 83 KB · Public link".to_owned(),
         "· Version 3 of 3".to_owned(),
-        "p95 latency · PNG · 83 KB · Public link".to_owned(),
+        "p95 latency".to_owned(),
     ] {
         assert!(has(&texts, &wanted), "{wanted} in {texts:?}");
     }
@@ -4323,13 +4326,17 @@ fn an_artifact_published_again_shows_at_its_newest_and_earlier_ones_as_lines() {
     let viewer = view.viewer().expect("the viewer");
     assert_eq!(viewer.versions_label().as_deref(), Some("Version 1 of 3"));
     assert_eq!(viewer.title().1, "PNG · 83 KB · Version 1 of 3");
-    // It steps through the artifacts once each: the screens, the tall and the small picture.
-    assert_eq!(viewer.buttons(), (false, true, true));
-    viewer.step(1);
-    assert_eq!(viewer.title().0, "Invoices page, full length");
-    assert_eq!(viewer.versions_label(), None);
-    viewer.step(1);
+    // It steps through the artifacts once each, in the order the thread shows them: the
+    // tall and the small picture, the recording, then the screens at their newest.
     assert_eq!(viewer.buttons(), (true, false, true));
+    viewer.step(-1);
+    assert_eq!(viewer.title().0, "Sign-up walkthrough");
+    assert_eq!(viewer.versions_label(), None);
+    viewer.step(-1);
+    assert_eq!(viewer.title().0, "p95 latency");
+    viewer.step(-1);
+    assert_eq!(viewer.title().0, "Invoices page, full length");
+    assert_eq!(viewer.buttons(), (false, true, true));
     viewer.show_version(AttachmentId::new(crate::screenshots::SCREENS_V2));
     assert_eq!(viewer.versions_label().as_deref(), Some("Version 2 of 3"));
 }

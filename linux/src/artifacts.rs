@@ -180,14 +180,13 @@ pub fn version_of(all: &[Artifact], artifact: &Artifact) -> (usize, usize) {
     (at + 1, found.len())
 }
 
-/// The artifacts, each once at its newest version, in the order first published.
+/// The artifacts, each once at its newest version, in the order those were published.
 pub fn latest(all: &[Artifact]) -> Vec<Artifact> {
+    // Each at its newest version, where the thread shows it: in the order of those.
     let mut shown: Vec<Artifact> = Vec::new();
     for artifact in all {
-        match shown.iter_mut().find(|known| known.same(artifact)) {
-            Some(known) => *known = artifact.clone(),
-            None => shown.push(artifact.clone()),
-        }
+        shown.retain(|known| !known.same(artifact));
+        shown.push(artifact.clone());
     }
     shown
 }
@@ -484,9 +483,7 @@ fn fill_card(frame: &gtk::Box, artifact: &Artifact, all: &[Artifact], count: usi
         let media = vbox(0);
         media.add_css_class("artifact-media");
         media.append(&loading());
-        if kind != Kind::Video {
-            opener(media.upcast_ref());
-        }
+        opener(media.upcast_ref());
         frame.append(&media);
         let (shown, artifact) = (media.downgrade(), artifact.clone());
         hooks.store.load(&id, move |data| {
@@ -522,14 +519,9 @@ fn fill_card(frame: &gtk::Box, artifact: &Artifact, all: &[Artifact], count: usi
         icon.set_margin_end(2);
         body.append(&icon);
     }
-    let text = gtk::Label::builder()
-        .use_markup(true)
-        .label(format!(
-            "{}<span alpha=\"{}\"> · {}</span>",
-            glib::markup_escape_text(&artifact.title),
-            if previewed { "72%" } else { "55%" },
-            glib::markup_escape_text(&artifact.details(now)),
-        ))
+    // The title gives way first; what it is and its link stay.
+    let title = gtk::Label::builder()
+        .label(&artifact.title)
         .xalign(0.0)
         .ellipsize(gtk::pango::EllipsizeMode::End)
         .tooltip_text("Open in the viewer")
@@ -539,8 +531,18 @@ fn fill_card(frame: &gtk::Box, artifact: &Artifact, all: &[Artifact], count: usi
             &["caption"][..]
         })
         .build();
-    opener(text.upcast_ref());
-    body.append(&text);
+    opener(title.upcast_ref());
+    body.append(&title);
+    let details = gtk::Label::builder()
+        .label(format!("· {}", artifact.details(now)))
+        .xalign(0.0)
+        .css_classes(["caption", "dim-label", "artifact-details"])
+        .build();
+    if !previewed {
+        details.add_css_class("artifact-details-bare");
+    }
+    opener(details.upcast_ref());
+    body.append(&details);
     if count > 1 {
         let (number, _) = version_of(all, artifact);
         let version = gio::SimpleAction::new("version", Some(glib::VariantTy::STRING));
@@ -641,18 +643,17 @@ fn fill_media(media: &gtk::Box, artifact: &Artifact, data: &Data) {
     }
     let widget: gtk::Widget = match (artifact.kind(), data) {
         (Kind::Image, Ok(bytes)) => match gdk::Texture::from_bytes(bytes) {
-            Ok(texture) => crate::images::Inline::new(&texture).upcast(),
+            Ok(texture) => {
+                let density = crate::images::density(crate::images::png_dpi(bytes));
+                crate::images::Inline::new(&texture, density).upcast()
+            }
             Err(_) => unavailable("This picture cannot be shown."),
         },
         (Kind::Video, Ok(bytes)) => match artifact.file(bytes) {
+            // Its first frame at its own size, as a picture is; the viewer plays it.
             Ok(file) => {
-                let video = gtk::Video::builder()
-                    .file(&gio::File::for_path(file))
-                    .hexpand(true)
-                    .css_classes(["artifact-video"])
-                    .build();
-                video.set_overflow(gtk::Overflow::Hidden);
-                video.upcast()
+                let media = gtk::MediaFile::for_file(&gio::File::for_path(file));
+                crate::images::Inline::new(&media, 1.0).upcast()
             }
             Err(why) => unavailable(&why),
         },
@@ -1345,7 +1346,7 @@ mod tests {
         assert_eq!(version_of(&all, &v3), (3, 3));
         assert_eq!(version_of(&all, &other), (1, 1));
         assert_eq!(versions(&all, &v2), vec![v1, v2, v3.clone()]);
-        assert_eq!(latest(&all), vec![v3, other]);
+        assert_eq!(latest(&all), vec![other, v3]);
         let now = Timestamp::from_second(1_000).unwrap();
         assert_eq!(
             artifact("a.png", None, None).details(now),
@@ -1355,6 +1356,30 @@ mod tests {
             artifact("a.pdf", Some("https://x/a"), Some(500)).details(now),
             "PDF · 24 KB · Link expired"
         );
+    }
+
+    #[test]
+    fn a_dense_png_shows_at_its_points() {
+        use crate::images::{density, png_dpi};
+        let chunk = |kind: &[u8], data: &[u8]| {
+            let mut out = (data.len() as u32).to_be_bytes().to_vec();
+            out.extend_from_slice(kind);
+            out.extend_from_slice(data);
+            out.extend_from_slice(&[0; 4]);
+            out
+        };
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend(chunk(b"IHDR", &[0; 13]));
+        let mut phys = 5669u32.to_be_bytes().to_vec();
+        phys.extend_from_slice(&5669u32.to_be_bytes());
+        phys.push(1);
+        png.extend(chunk(b"pHYs", &phys));
+        png.extend(chunk(b"IDAT", &[0; 4]));
+        assert_eq!(png_dpi(&png), Some(144));
+        assert_eq!(density(png_dpi(&png)), 2.0);
+        assert_eq!(png_dpi(&png[..33]), None);
+        assert_eq!(density(Some(72)), 1.0);
+        assert_eq!(density(None), 1.0);
     }
 
     #[test]

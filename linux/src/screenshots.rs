@@ -33,6 +33,7 @@ pub const SCREENS_V2: &str = "01JSCREENSV2";
 pub const SCREENS_V3: &str = "01JSCREENSV3";
 pub const TALL: &str = "01JTALL";
 pub const SMALL: &str = "01JSMALL";
+pub const VIDEO: &str = "01JVIDEO";
 
 /// The test run the demo session published.
 pub const TEST_LOG: &str = "running 12 tests\ntest api::index ... ok\ntest api::health ... ok\n\
@@ -52,6 +53,7 @@ pub fn artifact_data(id: &AttachmentId) -> Result<herder_protocol::CommandResult
         SCREENS_V1 | SCREENS_V2 | SCREENS_V3 => ("image/png", input("screens.png")?),
         TALL => ("image/png", input("tall.png")?),
         SMALL => ("image/png", input("small.png")?),
+        VIDEO => ("video/mp4", input("walkthrough.mp4")?),
         ARTIFACT_SHOT => (
             "image/png",
             std::fs::read(concat!(
@@ -578,6 +580,11 @@ pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
                 ),
             ));
             bodies.push((35, None, publish(SMALL, "p95.png", "p95 latency", None)));
+            bodies.push((
+                34,
+                None,
+                publish(VIDEO, "walkthrough.mp4", "Sign-up walkthrough", None),
+            ));
             bodies.push((
                 30,
                 None,

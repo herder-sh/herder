@@ -801,13 +801,12 @@ select.field {
 
 .artifact-inline-video {
   display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
+  max-width: 100%;
   max-height: 480px;
+  height: auto;
   border-radius: 8px;
   outline: 1px solid var(--border);
   outline-offset: -1px;
-  background: black;
 }
 
 .artifact-code {
@@ -917,12 +916,15 @@ select.field {
 }
 
 .artifact-versions {
-  color: color-mix(in srgb, var(--muted-foreground) 72%, transparent);
   white-space: nowrap;
+}
+
+.artifact-caption .artifact-versions {
+  color: color-mix(in srgb, var(--muted-foreground) 72%, transparent);
   padding-left: 0;
 }
 
-.artifact-versions::before {
+.artifact-caption .artifact-versions::before {
   content: "· ";
 }
 
@@ -951,7 +953,17 @@ select.field {
 }
 
 .artifact-versions-anchor .menu > button {
+  position: relative;
   white-space: nowrap;
+  padding-right: 32px;
+}
+
+/* The check in a fixed slot at the end, never on a line of its own. */
+.artifact-versions-anchor .menu > button[aria-checked="true"]::after {
+  position: absolute;
+  right: 10px;
+  float: none;
+  margin: 0;
 }
 
 .artifact-chevrons {

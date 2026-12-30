@@ -2,7 +2,7 @@
 //! rail's messages, find's matches, the inspector's activity and figures, the agents a session
 //! started and how each stands, failed turns, its sub-agents, its pull requests and its queue.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use herder_client_core::AgentView;
 use herder_protocol::{
@@ -1052,17 +1052,44 @@ pub fn version_of(all: &[Artifact], artifact: &Artifact) -> (usize, usize) {
 
 /// The session's artifacts, each once at its newest version, in the order first published.
 pub fn latest(all: &[Artifact]) -> Vec<Artifact> {
-    let mut seen = HashSet::new();
-    all.iter()
-        .filter(|a| {
-            let key = a.version.as_ref().map_or_else(
-                || a.attachment.attachment_id.to_string(),
-                |v| v.artifact_id.to_string(),
-            );
-            seen.insert(key)
-        })
-        .filter_map(|first| versions(all, first).pop())
-        .collect()
+    // Each at its newest version, where the transcript shows it: in the order of those.
+    let mut shown: Vec<&Artifact> = Vec::new();
+    for artifact in all {
+        shown.retain(|known| !same(known, artifact));
+        shown.push(artifact);
+    }
+    shown.into_iter().cloned().collect()
+}
+
+/// The density a PNG's `pHYs` chunk gives, in dots per inch; `None` without one, or for
+/// another kind of file.
+pub fn png_dpi(bytes: &[u8]) -> Option<u32> {
+    let mut at = 8;
+    if bytes.get(..8)? != b"\x89PNG\r\n\x1a\n" {
+        return None;
+    }
+    while let Some(head) = bytes.get(at..at + 8) {
+        let len = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        let data = bytes.get(at + 8..at + 8 + len)?;
+        match &head[4..8] {
+            b"pHYs" if len == 9 && data[8] == 1 => {
+                let per_metre = u32::from_be_bytes([data[0], data[1], data[2], data[3]]);
+                return Some((f64::from(per_metre) * 0.0254).round() as u32);
+            }
+            b"IDAT" | b"IEND" => return None,
+            _ => at += 12 + len,
+        }
+    }
+    None
+}
+
+/// `pixels` of a picture at `dpi` in the page's own pixels: a 144 dpi screenshot shows at half
+/// its pixels, as it did on the screen it was taken on.
+pub fn at_dpi(pixels: u32, dpi: Option<u32>) -> u32 {
+    match dpi {
+        Some(dpi) if dpi > 96 => (f64::from(pixels) * 72.0 / f64::from(dpi)).round() as u32,
+        _ => pixels,
+    }
 }
 
 /// The scale a zoomed picture can reach, 1 being actual size.
@@ -1501,6 +1528,31 @@ mod artifact_tests {
     }
 
     #[test]
+    fn a_png_says_its_density_and_a_dense_one_shows_at_its_points() {
+        let chunk = |kind: &[u8], data: &[u8]| {
+            let mut out = (data.len() as u32).to_be_bytes().to_vec();
+            out.extend_from_slice(kind);
+            out.extend_from_slice(data);
+            out.extend_from_slice(&[0; 4]);
+            out
+        };
+        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+        png.extend(chunk(b"IHDR", &[0; 13]));
+        let mut phys = 5669u32.to_be_bytes().to_vec();
+        phys.extend_from_slice(&5669u32.to_be_bytes());
+        phys.push(1);
+        png.extend(chunk(b"pHYs", &phys));
+        png.extend(chunk(b"IDAT", &[0; 4]));
+        assert_eq!(png_dpi(&png), Some(144));
+        assert_eq!(at_dpi(2880, png_dpi(&png)), 1440);
+        // Without the chunk, or at screen density, pixels are the page's.
+        assert_eq!(png_dpi(&png[..33]), None);
+        assert_eq!(png_dpi(b"GIF89a"), None);
+        assert_eq!(at_dpi(800, Some(72)), 800);
+        assert_eq!(at_dpi(800, None), 800);
+    }
+
+    #[test]
     fn an_inline_picture_keeps_its_size_within_480_tall_and_crops_a_very_tall_one() {
         // Small: its own size.
         assert_eq!(inline_size(240, 150), (240.0, 150.0));
@@ -1525,8 +1577,8 @@ mod artifact_tests {
         assert_eq!(version_of(&all, &v3), (3, 3));
         assert_eq!(version_of(&all, &other), (1, 1));
         assert_eq!(versions(&all, &v2), vec![v1, v2, v3.clone()]);
-        // First published first, each at its newest version.
-        assert_eq!(latest(&all), vec![v3, other]);
+        // Each at its newest version, where the transcript shows it.
+        assert_eq!(latest(&all), vec![other, v3]);
         // A publish without history is its own, even with the same title.
         let lone = artifact("c1", None);
         assert_eq!(version_of(&all, &lone), (1, 1));

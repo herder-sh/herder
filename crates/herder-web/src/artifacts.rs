@@ -102,9 +102,10 @@ fn Preview(here: Here, artifact: Artifact) -> impl IntoView {
             };
             Some(
                 view! {
-                    <button class="artifact-media" class:wide=kind != ArtifactKind::Image title=format!("Open {name}") on:click=move |_| open()>
+                    <button class="artifact-media" class:wide=kind == ArtifactKind::Text title=format!("Open {name}") on:click=move |_| open()>
                         {move || match (file.get(), kind) {
-                            (Fetched::Ready { url, .. }, ArtifactKind::Image) => view! {
+                            // At its own size, in the page's pixels: a dense screenshot at its points.
+                            (Fetched::Ready { url, dpi, .. }, ArtifactKind::Image) => view! {
                                 <img
                                     src=url
                                     alt=alt.clone()
@@ -112,14 +113,29 @@ fn Preview(here: Here, artifact: Artifact) -> impl IntoView {
                                     on:load=move |ev| {
                                         use wasm_bindgen::JsCast;
                                         if let Some(img) = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlImageElement>().ok()) {
-                                            size.set(Some(transcript::inline_size(img.natural_width(), img.natural_height())));
+                                            let (w, h) = (transcript::at_dpi(img.natural_width(), dpi), transcript::at_dpi(img.natural_height(), dpi));
+                                            size.set(Some(transcript::inline_size(w, h)));
                                         }
                                     }
                                 />
                             }
                             .into_any(),
+                            // At its own frame's size, as a picture is: never letterboxed.
                             (Fetched::Ready { url, .. }, ArtifactKind::Video) => view! {
-                                <video class="artifact-inline-video" src=url controls=true preload="metadata" on:click=|ev| ev.stop_propagation()></video>
+                                <video
+                                    class="artifact-inline-video"
+                                    src=url
+                                    controls=true
+                                    preload="metadata"
+                                    style=style
+                                    on:click=|ev| ev.stop_propagation()
+                                    on:loadedmetadata=move |ev| {
+                                        use wasm_bindgen::JsCast;
+                                        if let Some(video) = ev.target().and_then(|t| t.dyn_into::<web_sys::HtmlVideoElement>().ok()) {
+                                            size.set(Some(transcript::inline_size(video.video_width(), video.video_height())));
+                                        }
+                                    }
+                                ></video>
                             }
                             .into_any(),
                             (Fetched::Ready { text: Some(text), .. }, _) => view! {

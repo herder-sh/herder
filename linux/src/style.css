@@ -1239,9 +1239,12 @@ button.pill-small {
   font-size: 0.85em;
 }
 
-.artifact-video {
-  border-radius: 8px;
-  border: 1px solid alpha(currentColor, 0.12);
+.artifact-caption label.artifact-details {
+  opacity: 0.42;
+}
+
+.artifact-caption label.artifact-details-bare {
+  opacity: 0.55;
 }
 
 .artifact-caption button.artifact-open {
