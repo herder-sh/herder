@@ -2138,13 +2138,12 @@ mod tests {
         let artifact_id = link.path().strip_prefix("/a/").unwrap();
         assert_eq!(result.artifact.as_deref(), Some(artifact_id));
         // A revision lands on the same link, as the artifact's next version.
-        let revised = r#"<p>Revised</p>"#;
         let next = sessions
             .publish(
                 session_id.clone(),
                 herder_tasktools::PublishInput {
                     title: "Test artifact".into(),
-                    html: Some(revised.into()),
+                    html: Some("<p>Draft</p>".into()),
                     path: None,
                     artifact: result.artifact.clone(),
                 },
@@ -2153,6 +2152,22 @@ mod tests {
             .unwrap();
         assert_eq!(next.url.as_deref(), Some(first_url.as_str()));
         assert_eq!(next.artifact, result.artifact);
+        // So does one that names the artifact by its link, which outlasts the id in a reply.
+        let revised = r#"<p>Revised</p>"#;
+        let by_link = sessions
+            .publish(
+                session_id.clone(),
+                herder_tasktools::PublishInput {
+                    title: "Test artifact".into(),
+                    html: Some(revised.into()),
+                    path: None,
+                    artifact: Some(first_url.clone()),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(by_link.url.as_deref(), Some(first_url.as_str()));
+        assert_eq!(by_link.artifact, result.artifact);
         // Only an artifact this session published can be revised.
         let unknown = sessions
             .publish(
@@ -2187,13 +2202,13 @@ mod tests {
         let (content, versions) = artifacts.get(artifact_id, None).await.unwrap().unwrap();
         assert_eq!(content.file.session_id, session_id);
         assert_eq!(content.file.data.0, revised.as_bytes());
-        assert_eq!(versions.len(), 2);
+        assert_eq!(versions.len(), 3);
         assert_eq!(
             versions[0].version.base_version_id.as_ref(),
             Some(&versions[1].version.version_id)
         );
         // The first version's exact link still serves the original.
-        let exact = &versions[1].version.version_id;
+        let exact = &versions[2].version.version_id;
         let mut browser = tokio::net::TcpStream::connect(web_address).await.unwrap();
         browser.write_all(
             format!("GET /a/{artifact_id}/v/{exact}?view=preview HTTP/1.1\r\nHost: web.example.com\r\n\r\n").as_bytes(),

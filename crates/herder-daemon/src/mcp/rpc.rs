@@ -29,10 +29,11 @@ const DEFAULT_VERSION: &str = "2025-06-18";
 
 /// The `initialize` result's `instructions`, which clients such as Claude Code show the model
 /// up front, so it delegates through `spawn` before trying a built-in subagent that the Claude
-/// adapter's PreToolUse hook would deny, proves its work with `publish` unasked, and knows
-/// `publish` delivers the file itself into a chat that drives the session, and reads how to
-/// style a page before writing it, since a client may load `publish`'s description only later. A chat bot's session
-/// is told what the bot knows after them, a personal agent its rules ([`super::ToolHandler::brief`]).
+/// adapter's PreToolUse hook would deny, proves its work with `publish` unasked, keeps one
+/// artifact per subject, knows `publish` delivers the file itself into a chat that drives the
+/// session, and reads how to style a page before writing it, since a client may load
+/// `publish`'s description only later. A chat bot's session is told what the bot knows after
+/// them, a personal agent its rules ([`super::ToolHandler::brief`]).
 const INSTRUCTIONS: &str = "herder runs this session. To delegate work that edits files, \
 builds, or opens pull requests, call `spawn`: one child per independent piece of work, each \
 with a complete prompt, then collect results with `wait_for`. Use `send_session` for \
@@ -46,7 +47,10 @@ localhost URL is useless to them. Whenever your work has an observable result, p
 without being asked: publish a screenshot or screen recording of a UI change, the captured \
 output of a CLI or API change, or the test run of a refactor with `publish`, before your \
 final reply. It shows the artifact in this thread and returns a public link; put that link \
-in your reply as a Markdown link, never a local path.
+in your reply as a Markdown link, never a local path. Keep one artifact per subject: to \
+publish again about a subject you already published, pass its `artifact` or link, so the link \
+stays and the earlier versions are kept, and put related pieces such as a strategy and its \
+mockup in that one artifact.
 
 Before you write a page to publish, an HTML document or a `.jsx`/`.tsx` React component, \
 read the `publish` tool's description and follow it over other styling or charting guidance: \

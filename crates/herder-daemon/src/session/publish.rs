@@ -166,6 +166,7 @@ impl SessionManager {
                 let artifact = input
                     .artifact
                     .as_deref()
+                    .map(artifact_id)
                     .or(editing.as_ref().map(|edit| edit.artifact_id.as_str()));
                 let (artifact_id, base_version_id) = match artifact {
                     Some(artifact) => {
@@ -280,10 +281,24 @@ impl SessionManager {
             })
             .ok_or_else(|| {
                 invalid(format!(
-                    "this session published no artifact `{artifact}`; pass the `artifact` an \
-                     earlier `publish` here returned, or omit it to publish a new artifact"
+                    "this session published no artifact `{artifact}`, and a session can only \
+                     add versions to its own artifacts; pass the `artifact` or `url` an earlier \
+                     `publish` here returned, or omit `artifact` to publish a new artifact"
                 ))
             })
+    }
+}
+
+/// The artifact id `artifact` names: the id itself, or the id in its public link,
+/// `https://…/a/<id>` or a version's `https://…/a/<id>/v/<version>`, with or without its
+/// scheme, which an agent keeps in its replies longer than the id.
+fn artifact_id(artifact: &str) -> &str {
+    let artifact = artifact.trim();
+    // `split` yields at least one piece, so `unwrap_or` never falls back.
+    let path = artifact.split(['?', '#']).next().unwrap_or(artifact);
+    match path.rsplit_once("/a/") {
+        Some((_, rest)) => rest.split('/').next().unwrap_or(rest),
+        None => artifact,
     }
 }
 
@@ -356,6 +371,26 @@ mod tests {
         assert_eq!(media_type("report.html"), "text/html");
         assert_eq!(media_type("test.log"), "text/plain");
         assert_eq!(media_type("Makefile"), "application/octet-stream");
+    }
+
+    #[test]
+    fn an_artifact_is_named_by_its_id_or_its_link() {
+        assert_eq!(artifact_id("01JABC"), "01JABC");
+        assert_eq!(artifact_id(" 01JABC\n"), "01JABC");
+        assert_eq!(artifact_id("https://krowk.com/a/01JABC"), "01JABC");
+        assert_eq!(artifact_id("https://krowk.com/a/01JABC/"), "01JABC");
+        assert_eq!(artifact_id("https://krowk.com/a/01JABC/v/01JV2"), "01JABC");
+        assert_eq!(
+            artifact_id("https://krowk.com/a/01JABC?view=code"),
+            "01JABC"
+        );
+        assert_eq!(artifact_id("https://krowk.com/a/01JABC#top"), "01JABC");
+        assert_eq!(
+            artifact_id("https://krowk.com/a/01JABC?from=/a/X"),
+            "01JABC"
+        );
+        assert_eq!(artifact_id("krowk.com/a/01JABC"), "01JABC");
+        assert_eq!(artifact_id("krowk.com/a/01JABC/v/01JV2"), "01JABC");
     }
 
     #[test]
