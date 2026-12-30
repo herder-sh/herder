@@ -175,6 +175,110 @@ func sampleFleetMachines(now: Date = .now) -> [Machine] {
         #expect(!HostLookup.needsLookup("203.0.113.7") && HostLookup.needsLookup("hub.example.com"))
     }
 
+    /// The hub's row over the Remote access page's facts: the hub at 172.20.40.200 changed by
+    /// `change`, with this device's `tunnels`, `interfaces` and what it saw work before.
+    private func hubRow(_ change: (inout Machine) -> Void = { _ in }, tunnels: [RemoteOptions.Tunnel] = [],
+                        interfaces: [NetworkInterface] = [], seen: [String] = [], relay: RouteState? = nil,
+                        resolved: [String: [String]] = [:]) -> SetupStructure.Hub {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var machines = sampleFleetMachines(now: now)
+        // Only the hub is reached here, so what is seen working is its own.
+        for index in 0..<3 { machines[index].connection = .disconnected(error: "away") }
+        machines[3].addresses = ["172.20.40.200:7447"]
+        machines[3].address = "172.20.40.200:7447"
+        change(&machines[3])
+        var options = RemoteOptions(hub: "h-hub", tunnels: tunnels)
+        options.read(Herder.RemoteAccess(
+            settings: nil, wireguard: WireGuardOffer(endpoint: "home.example.net:51900", enrolled: true),
+            relay: relay.map { RouteStatus(url: "https://herder-relay.acme.workers.dev", state: $0, error: nil) }, tunnel: nil))
+        let access = FleetReach(machines: machines, hub: "h-hub", resolved: resolved, interfaces: interfaces,
+                                seen: Dictionary(uniqueKeysWithValues: seen.map { ($0, now.addingTimeInterval(-86400)) }),
+                                options: options, now: now)
+        var hub = SetupStructure(machines: machines, summaries: [], localNames: [], resolved: resolved).hubs[0]
+        hub.covered = access.covers(machines[3])
+        return hub
+    }
+
+    /// A hub at a home address that an imported config covers is reachable through the router's
+    /// VPN, as the Remote access page says; one no route covers stays on its network only.
+    @Test func aHubAnImportedConfigCoversIsReachableThroughTheRoutersVpn() {
+        let route = "wg://home-udm/172.20.40.200:7447"
+        let through = { (hub: inout Machine) in hub.addresses.append(route) }
+        let working = "Reachable from anywhere through your router’s VPN"
+        let set = "Set to be reachable from anywhere through your router’s VPN"
+        let only = "Reachable on its network only"
+        #expect(hubRow(through, tunnels: [homeTunnel(up: true)]).reachability == working)
+        #expect(hubRow(through, tunnels: [homeTunnel()]).reachability == set)
+        // Nothing set up, and a config whose allowed IPs leave the hub out, so it has no
+        // address through it.
+        #expect(hubRow().reachability == only)
+        #expect(hubRow(tunnels: [homeTunnel(up: true)]).reachability == only)
+        // Another config being up says nothing of the one that covers it.
+        let other = RemoteOptions.Tunnel(id: "work", name: "Work", endpoint: "work.example.net:51820",
+                                         allowedIps: ["10.9.0.0/24"], up: true)
+        #expect(hubRow(through, tunnels: [homeTunnel(), other]).reachability == set)
+        // The route set to Don't Use, or another one pinned, carries nothing.
+        #expect(hubRow({ through(&$0); $0.disabledAddresses = [route] }, tunnels: [homeTunnel(up: true)]).reachability == only)
+        #expect(hubRow({ through(&$0); $0.pinnedAddress = "172.20.40.200:7447" }, tunnels: [homeTunnel(up: true)])
+            .reachability == only)
+        #expect(hubRow({ through(&$0); $0.pinnedAddress = route }, tunnels: [homeTunnel(up: true)]).reachability == working)
+    }
+
+    /// The other routes that cover a hub are named as the Remote access page names them, in its
+    /// order.
+    @Test func aHubOtherRoutesCoverNamesThemAsThePageDoes() {
+        func hubTunnel(up: Bool) -> RemoteOptions.Tunnel {
+            RemoteOptions.Tunnel(id: "hub", name: "herder-hub-0", endpoint: "home.example.net:51900",
+                                 allowedIps: ["10.247.0.0/24"], up: up, hub: "h-hub")
+        }
+        let vpn = { (hub: inout Machine) in hub.addresses.append("wg://hub/10.247.0.1:7447") }
+        #expect(hubRow(vpn, tunnels: [hubTunnel(up: true)]).reachability == "Reachable from anywhere through herder’s VPN")
+        #expect(hubRow(vpn, tunnels: [hubTunnel(up: false)]).reachability
+            == "Set to be reachable from anywhere through herder’s VPN")
+        // Tailscale once the hub itself answered on it.
+        let tailscale = { (hub: inout Machine) in hub.addresses.append("100.101.4.2:7447") }
+        #expect(hubRow(tailscale).reachability == "Reachable over your VPN, at 100.101.4.2")
+        #expect(hubRow(tailscale, seen: ["tailscale:h-hub"]).reachability == "Reachable from anywhere through Tailscale")
+        #expect(hubRow(tailscale, seen: ["tailscale:h-mbp"]).reachability == "Reachable over your VPN, at 100.101.4.2")
+        #expect(hubRow { tailscale(&$0); $0.address = "100.101.4.2:7447" }.reachability
+            == "Reachable from anywhere through Tailscale")
+        // A VPN app, by the subnets that answered through it.
+        let app = "Reachable from anywhere through a VPN app on this device"
+        #expect(hubRow(interfaces: [interface("utun4", "10.8.0.2", "255.255.255.255")]).reachability == app)
+        #expect(hubRow(seen: ["vpn:172.20.40.0/24"]).reachability == app)
+        #expect(hubRow(seen: ["vpn:192.168.1.0/24"]).reachability == "Reachable on its network only")
+        // The Cloudflare relay, while it is up.
+        let relay = { (hub: inout Machine) in hub.addresses.append("relay+wss://herder-relay.acme.workers.dev") }
+        #expect(hubRow(relay, relay: .up).reachability == "Reachable from anywhere through the Cloudflare relay")
+        // Several, in the page's order.
+        let both = { (hub: inout Machine) in
+            tailscale(&hub)
+            hub.addresses.append("wg://home-udm/172.20.40.200:7447")
+        }
+        #expect(hubRow(both, tunnels: [homeTunnel(up: true)], seen: ["tailscale:h-hub"]).reachability
+            == "Reachable from anywhere through your router’s VPN and Tailscale")
+    }
+
+    /// What is known of the hub's public address goes first: connected through it, or seen not to
+    /// work. Not checked yet, it gives way to a route that works, not to one only set up.
+    @Test func aPublicAddressSeenToWorkOrNotGoesBeforeTheRoutes() {
+        let change = { (hub: inout Machine) in
+            hub.addresses += ["wg://home-udm/172.20.40.200:7447", "home.example.net:7447"]
+        }
+        let up = [homeTunnel(up: true)]
+        let lan = hubRow(change, tunnels: up, resolved: ["home.example.net": ["192.168.1.10"]])
+        #expect(lan.covered != nil && lan.warns)
+        #expect(lan.reachability == "home.example.net resolves only to your local network (192.168.1.10), so devices away from it cannot reach the hub there")
+        let nothing = hubRow(change, tunnels: up, resolved: ["home.example.net": []])
+        #expect(nothing.warns)
+        #expect(nothing.reachability == "home.example.net does not resolve, so no device reaches the hub there")
+        #expect(hubRow({ change(&$0); $0.address = "home.example.net:7447" }, tunnels: up).reachability
+            == "Reachable from anywhere, at home.example.net: connected through it now")
+        #expect(hubRow(change, tunnels: up).reachability == "Reachable from anywhere through your router’s VPN")
+        #expect(hubRow(change, tunnels: [homeTunnel()]).reachability
+            == "Public address home.example.net, not yet seen working from outside its network")
+    }
+
     /// The lookup is this device's resolver: a literal comes back as itself.
     @Test func aLookupReturnsWhatTheNameResolvesTo() async {
         #expect(await HostLookup.addresses(of: "127.0.0.1") == ["127.0.0.1"])
@@ -399,6 +503,44 @@ import AppKit
         let view = MachinesView(fleet: fleet, sheet: .constant(nil)).padding(20)
             .frame(width: 1100, height: 420, alignment: .top)
         try await shoot(view, named: "machines.png", height: 420)
+    }
+
+    /// Hubs whose rows go by this device's routes: herder-hub-0 connected over Tailscale,
+    /// home-hub an imported config covers, and draugelis-hub on its network only; at the Mac's
+    /// and an iPhone's width.
+    @Test func drawsHubsThatRoutesCover() async throws {
+        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
+            throw CancellationError()
+        }
+        try fleet.importWireGuard(name: "Home router", config: """
+            [Interface]
+            PrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=
+            Address = 192.168.3.2/32
+            [Peer]
+            PublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=
+            AllowedIPs = 172.20.40.0/24
+            Endpoint = home.example.net:51820
+            """)
+        let tunnel = try #require(fleet.wireGuardTunnels().first)
+        var machines = twoHubFleet()
+        machines[3].addresses = ["172.20.10.200:7448", "100.101.4.2:7447"]
+        machines[3].address = "100.101.4.2:7447"
+        machines[3].fingerprint = "aa"
+        machines[4].fingerprint = "bb"
+        var home = machines[4]
+        home.hostId = "h-home-hub"
+        home.name = "home-hub"
+        home.fingerprint = "cc"
+        home.addresses = ["172.20.40.200:7447", "wg://\(tunnel.id)/172.20.40.200:7447"]
+        home.address = "172.20.40.200:7447"
+        home.hosts = []
+        machines.insert(home, at: 4)
+        fleet.setMachinesForTesting(machines)
+        let view = MachinesView(fleet: fleet, sheet: .constant(nil))
+        try await shoot(view.padding(20).frame(width: 1100, height: 480, alignment: .top),
+                        named: "machines-hub-routes.png", height: 480)
+        try await shoot(view.padding(16).environment(\.touchLayout, true).frame(width: 393, height: 640, alignment: .top),
+                        named: "machines-hub-routes-narrow.png", height: 640, width: 393)
     }
 
     /// The list at an iPhone's width, and with no machine yet.

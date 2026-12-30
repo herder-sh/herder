@@ -302,14 +302,19 @@ struct SetupStructure: Equatable {
         var address: String?
         /// Whether that address, a public one, was seen to reach the hub from outside.
         var check = PublicCheck.unchecked
+        /// What this device's routes add, where one covers it (`FleetReach.covers`).
+        var covered: String?
         let machines: [MachineRow]
 
         /// "Reachable from anywhere, at hub.example.com": how far it reaches and through which
         /// address, however that address is exposed.
         /// A public address says so only as far as it was checked: through it now, a name
         /// that resolves to the LAN alone or to nothing, or not checked from outside yet.
+        /// A route of this device's that covers it says so instead, unless its public address was
+        /// seen not to work.
         var reachability: String {
-            switch (scope, address, check) {
+            if let covered, !warns { return covered }
+            return switch (scope, address, check) {
             case (.anywhere, let address?, .connected):
                 "Reachable from anywhere, at \(address): connected through it now"
             case (.anywhere, let address?, .localOnly(let found)):
@@ -441,8 +446,7 @@ struct MachinesView: View {
             }
             ForEach(structure.hubs) { hub in
                 SettingsGroup {
-                    HubLine(hub: hub, open: { if let hostId = hub.hostId { pages.open(.hub(hostId)) } },
-                            signIn: { sheet = .addMachine(hub: hub.unpaired) })
+                    hubLine(hub)
                     ForEach(hubsOnly ? [] : hub.machines) { row in
                         RowDivider()
                         MachineLine(row: row, history: fleet.workloadHistory[row.hostId] ?? WorkloadHistory()) {
@@ -497,6 +501,24 @@ struct MachinesView: View {
                 resolved[name] = await HostLookup.addresses(of: name)
             }
         }
+    }
+
+    /// A hub's row; one this device is signed in to says which of its routes cover the hub, from
+    /// the facts its Remote access page reads.
+    @ViewBuilder private func hubLine(_ hub: SetupStructure.Hub) -> some View {
+        if let hostId = hub.hostId {
+            RemoteAccessReader(fleet: fleet, hub: hostId) { access, _ in
+                HubLine(hub: covered(hub, by: access), open: { pages.open(.hub(hostId)) }, signIn: {})
+            }
+        } else {
+            HubLine(hub: hub, open: {}, signIn: { sheet = .addMachine(hub: hub.unpaired) })
+        }
+    }
+
+    private func covered(_ hub: SetupStructure.Hub, by access: FleetReach) -> SetupStructure.Hub {
+        var hub = hub
+        hub.covered = fleet.machines.first { $0.hostId == hub.hostId }.flatMap(access.covers)
+        return hub
     }
 
     /// A machine of yours this device is not on, with why the last try failed and Sign In.
