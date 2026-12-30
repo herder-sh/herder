@@ -39,6 +39,57 @@
   flex: 1;
 }
 
+/* A machine's row: generous, its figures in fixed columns at the trailing edge so they line up
+   from row to row; the name gives way first. */
+.machine-line .task-row {
+  min-height: 58px;
+  gap: 12px;
+}
+
+.machine-figures {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.figure {
+  width: 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: var(--muted-foreground);
+}
+
+.figure.warn {
+  color: var(--warning-text);
+}
+
+.figure.agents {
+  width: 40px;
+  align-items: flex-end;
+}
+
+.sparkline-space {
+  display: block;
+  width: 44px;
+  height: 20px;
+}
+
+.figure-value {
+  font-size: 11px;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.agents-count {
+  font-size: 14px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+
 .session > .task-text {
   flex: 1;
 }

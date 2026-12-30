@@ -364,39 +364,98 @@ select {
   }
 }
 
-/* A machine's workload: plain figures, small native gauges, its warnings in the warning
-   colour (docs/specs/machine-workload.md). */
+/* A machine's workload (docs/specs/machine-workload.md), drawn as Activity Monitor draws it:
+   plain words and numbers, CPU and memory as bare lines in the secondary text colour, only a
+   figure the host warns of in the warning colour. No gauges, fills, tints or frames. */
+
+:root {
+  /* The warning colour, deepened toward the text so that it reads as text in light and dark. */
+  --warning-text: color-mix(in oklch, var(--warning) 78%, var(--foreground));
+}
 
 .workload-warning {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  color: var(--warning);
-  font-weight: 600;
+  color: var(--warning-text);
 }
 
-.task-line.workload-warning {
+p.workload-warning {
+  margin: 0 2px 4px;
+  font-weight: 550;
+}
+
+/* A share's line: a polyline, nothing else. */
+.sparkline {
+  display: block;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sparkline polyline {
+  vector-effect: non-scaling-stroke;
+}
+
+.figures-heading {
+  margin: 6px 2px 0;
   font-size: 12px;
+  font-weight: 500;
 }
 
-.task-line.workload-warning .glyph.warning {
-  width: 11px;
-  height: 10px;
-  flex: none;
+.trends,
+.figures {
+  list-style: none;
+  margin: 0;
+  padding: 0;
 }
 
-.workload-seen {
+.trend {
   display: flex;
   flex-direction: column;
-  margin: 0;
+  gap: 10px;
+  padding: 12px 14px 14px;
+  color: var(--muted-foreground);
 }
 
-.workload .kv-row.usage meter {
-  flex: 0 1 120px;
+.trend.warn {
+  color: var(--warning-text);
 }
 
-.workload .gauge-value {
-  flex: 1;
+.trend .sparkline {
+  width: 100%;
+}
+
+.trend-head,
+.figure-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.figure-row {
+  min-height: 44px;
+  align-items: center;
+  padding: 10px 14px;
+}
+
+.trend + .trend,
+.figure-row + .figure-row {
+  border-top: 1px solid var(--border);
+}
+
+.figure-label {
   min-width: 0;
+  color: var(--foreground);
+}
+
+.figure-number {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.trends + .figures {
+  margin-top: 6px;
 }
