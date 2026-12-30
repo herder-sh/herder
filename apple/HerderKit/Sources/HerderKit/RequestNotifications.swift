@@ -9,21 +9,60 @@ import UIKit
 /// starts waiting, any session's, an agent another session spawned included, and none left
 /// for a request answered. A request already waiting long before the app saw it is not news:
 /// the Board's Needs you shows it.
+///
+/// The hubs' pending asks (`docs/specs/asks.md`) notify too: one for each ask that joins the
+/// list, unless the session's own request of it notified already. An ask joins the list only
+/// once it is the person's: one held for their agent, and answered by it, never does.
 struct RequestAlerts {
     /// How recent a request must be to notify of it.
     static let fresh: TimeInterval = 10 * 60
+    /// How recent an ask must be: it joins the list once the agent didn't settle it in its
+    /// 10 minutes, so older than a request.
+    static let freshAsk: TimeInterval = 60 * 60
 
-    /// The requests seen waiting, by id.
-    private var known: Set<String> = []
+    /// The requests and asks seen waiting, by session and request, with their notification's id.
+    private var known: [String: String] = [:]
 
-    /// What changed with `requests` now waiting: the requests to notify of, and the ids of the
-    /// notifications to withdraw, their requests answered.
-    mutating func update(_ requests: [PendingRequest], now: Date) -> (post: [PendingRequest], withdraw: [String]) {
-        let ids = Set(requests.map(\.id))
-        let post = requests.filter { !known.contains($0.id) && now.timeIntervalSince($0.since) < Self.fresh }
-        let withdraw = known.subtracting(ids).sorted()
-        known = ids
-        return (post, withdraw)
+    /// What a request and an ask of it have in common: its session and its id.
+    static func key(_ request: PendingRequest) -> String { "\(request.session.key.sessionId)/\(request.requestId)" }
+    /// An ask's notification's id.
+    static func identifier(_ ask: HubAsk) -> String { "ask/\(ask.id)" }
+
+    /// What changed with `requests` and `asks` now waiting: the requests and the asks to notify
+    /// of, and the ids of the notifications to withdraw, their requests answered. `away` is
+    /// whether the hubs' lists are away, their hubs not connected: then nothing is news and
+    /// nothing is withdrawn, so neither a request held for the agent nor an ask the person was
+    /// told of notifies when the hub drops and comes back.
+    mutating func update(_ requests: [PendingRequest], asks: [HubAsk] = [], away: Bool = false, now: Date)
+        -> (post: [PendingRequest], asks: [HubAsk], withdraw: [String]) {
+        if away {
+            for request in requests where known[Self.key(request)] == nil { known[Self.key(request)] = request.id }
+            return ([], [], [])
+        }
+        var next: [String: String] = [:]
+        for request in requests { next[Self.key(request)] = known[Self.key(request)] ?? request.id }
+        for ask in asks where next[ask.id] == nil { next[ask.id] = known[ask.id] ?? Self.identifier(ask) }
+        let post = requests.filter { known[Self.key($0)] == nil && now.timeIntervalSince($0.since) < Self.fresh }
+        let posted = Set(post.map(Self.key))
+        let postAsks = asks.filter { ask in
+            known[ask.id] == nil && !posted.contains(ask.id) && now.timeIntervalSince(ask.askedAt) < Self.freshAsk
+        }
+        let withdraw = known.filter { next[$0.key] == nil }.map(\.value).sorted()
+        known = next
+        return (post, postAsks, withdraw)
+    }
+
+    /// How many requests and asks wait, each once: the app's badge.
+    var count: Int { known.count }
+
+    /// What an ask's notification says: the session asking, then what it asks; `place` is its
+    /// project.
+    static func content(of ask: HubAsk, place: String) -> (title: String, subtitle: String, body: String) {
+        let body = switch ask.ask.request {
+        case .approval(_, let summary, _, _): summary
+        case .question(_, let text, _, _): text
+        }
+        return ("\(ask.title) \(ask.isQuestion ? "asks you" : "needs your approval")", place, body)
     }
 
     /// What a request's notification says: the session asking, then what it asks.
@@ -100,13 +139,18 @@ struct RequestAlerts {
         }
     }
 
-    /// Notifies of `requests` that start waiting; `hubs` is whether the fleet has a hub, which
-    /// pushes top-level sessions' requests to this device once it registered.
-    func show(_ requests: [PendingRequest], hubs: Bool = false) {
+    /// Notifies of `requests` and `asks` that start waiting; `hubs` is whether the fleet has a
+    /// hub, which pushes top-level sessions' requests to this device once it registered, and
+    /// every ask on its list; `asks` is `nil` while no hub is connected. `place` names an ask's
+    /// project, `key` the copy of its session the lists show, which a tap opens.
+    func show(_ requests: [PendingRequest], asks: [HubAsk]? = nil, hubs: Bool = false,
+              place: (HubAsk) -> String = { _ in "" }, key: (HubAsk) -> SessionKey = \.origin) {
         guard enabled else { return }
-        let (news, withdraw) = alerts.update(requests, now: .now)
-        let post = pushing && hubs ? news.filter { $0.session.depth > 0 } : news
-        let count = requests.count
+        let (news, newAsks, withdraw) = alerts.update(requests, asks: asks ?? [], away: hubs && asks == nil, now: .now)
+        // Pushed, a hub notifies of what is on its list, and of a top-level session's request.
+        let post = pushing && hubs ? news.filter { $0.session.depth > 0 && asks == nil } : news
+        let postAsks = pushing && hubs ? [] : newAsks.map { ($0, RequestAlerts.content(of: $0, place: place($0)), key($0)) }
+        let count = alerts.count
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         if !withdraw.isEmpty {
@@ -128,6 +172,15 @@ struct RequestAlerts {
                 content.sound = .default
                 content.threadIdentifier = "\(request.session.key.hostId)/\(request.session.key.sessionId)"
                 try? await center.add(UNNotificationRequest(identifier: request.id, content: content, trigger: nil))
+            }
+            for (ask, said, key) in postAsks {
+                let content = UNMutableNotificationContent()
+                content.title = said.title
+                content.subtitle = said.subtitle
+                content.body = said.body
+                content.sound = .default
+                content.threadIdentifier = "\(key.hostId)/\(key.sessionId)"
+                try? await center.add(UNNotificationRequest(identifier: RequestAlerts.identifier(ask), content: content, trigger: nil))
             }
         }
     }

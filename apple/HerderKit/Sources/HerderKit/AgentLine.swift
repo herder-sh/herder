@@ -25,6 +25,9 @@ struct AgentLine: Equatable {
         case answer
         /// Opens the chat, whose card has the approval with what it allows. Never the approval itself.
         case review
+        /// A pending ask of another session's from the hub's list, answered as its row answers it
+        /// (`AskAnswers`): Allow and Deny, two short choices, or Open.
+        case ask
     }
 
     let text: String
@@ -33,6 +36,8 @@ struct AgentLine: Equatable {
     var badge: SessionState?
     var act: Act?
     var request: PendingRequest?
+    /// The hub's pending ask it names, while the agent has no request of its own.
+    var ask: HubAsk?
 
     /// The longest choice that fits the line as a button.
     static let longestChoice = 20
@@ -48,6 +53,7 @@ struct AgentLine: Equatable {
         guard shows(fleet) else { return nil }
         guard let agent = fleet.lists.agent else { return absent(waiting: fleet.personalAgent?.waiting) }
         if let request = request(of: agent.key, in: fleet) { return asking(request) }
+        if let ask = fleet.pendingAsks.first { return asking(ask) }
         let session = fleet.session(agent.key)
         if agent.state == .needsYou || agent.state == .error {
             return AgentLine(text: session?.stateLabel ?? agent.state.label,
@@ -75,6 +81,12 @@ struct AgentLine: Equatable {
             return AgentLine(text: plain(question), tone: .attention, badge: .needsYou,
                              act: simple ? .choices(choices) : .answer, request: request)
         }
+    }
+
+    /// The line while `ask`, the oldest on the hub's list, waits for the person and the agent has
+    /// no request of its own: which session asks, and what.
+    static func asking(_ ask: HubAsk) -> AgentLine {
+        AgentLine(text: "\(ask.title): \(ask.line)", tone: .news, act: .ask, ask: ask)
     }
 
     /// The first line of `text` without its Markdown marks.
@@ -377,6 +389,12 @@ private struct AgentLineAnswers: View {
                 }
             case .answer: Button("Answer", action: open).buttonStyle(.primary)
             case .review: Button("Review", action: open).buttonStyle(.primary)
+            case .ask:
+                if let ask = line.ask {
+                    // The agent's own ask is answered in its chat.
+                    AskAnswers(fleet: fleet, ask: ask,
+                               open: fleet.isPersonalAgent(fleet.key(of: ask)) ? open : nil, compact: true)
+                }
             case nil: EmptyView()
             }
         }
@@ -433,6 +451,15 @@ struct AgentPanel: View {
                 header(agent)
             }
             Rectangle().fill(Theme.accent.opacity(0.4)).frame(height: 1)
+            // The oldest ask on the hub's list, while the agent has none of its own.
+            if let ask = AgentLine.now(fleet)?.ask, !fleet.isPersonalAgent(fleet.key(of: ask)) {
+                AskRow(fleet: fleet, ask: ask) {
+                    access.open = false
+                    fleet.open(ask)
+                }
+                .padding(.horizontal, Space.p12)
+                Rectangle().fill(Theme.stroke).frame(height: 1)
+            }
             if let agent {
                 SessionView(fleet: fleet, key: agent.key, drafts: drafts, open: show)
                     .environment(\.inAgentPanel, true)

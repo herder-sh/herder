@@ -139,6 +139,8 @@ struct TaskPage: View {
             let from = entry.entry.spec.from.count
             KeyValueText(text: from == 0 ? "Your agent" : from == 1 ? "Your message to your agent"
                 : "\(from) of your messages to your agent")
+        case .ask(let ask):
+            KeyValueText(text: ask.title)
         }
     }
 
