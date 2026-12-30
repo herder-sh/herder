@@ -102,7 +102,7 @@ import Testing
         #expect(AddBrowser.reach(hub: "home-hub", machines: [], thisMac: true)
             == "Browsers on this Mac reach home-hub: it runs herder. On any other computer, install herder first.")
         #expect(AddBrowser.reach(hub: nil, machines: [], thisMac: false)
-            == "A browser reaches your machines through herder on its own computer. Install herder there first.")
+            == "A browser reaches your hub only on a computer that runs herder. Install herder there first.")
     }
 
     /// A sign-in link only while the hub has a `wss://` address a browser reaches: the

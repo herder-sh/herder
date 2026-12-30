@@ -674,13 +674,13 @@ enum AddBrowser {
     static let onlyYours = "Approve only a sign-in you just started yourself."
 
     /// Which computers' browsers reach the hub today: those that run herder linked to it, this
-    /// Mac first when it is one. "Browsers on this Mac, build-box and studio-mac reach home-hub:
+    /// Mac first when it is one, as the Linux app says it. "Browsers on this Mac, build-box and studio-mac reach home-hub:
     /// they run herder. On any other computer, install herder first."
     static func reach(hub: String?, machines: [String], thisMac: Bool) -> String {
         let names = (thisMac ? ["this Mac"] : []) + machines
-        let hub = hub ?? "your machines"
+        let hub = hub ?? "your hub"
         guard !names.isEmpty else {
-            return "A browser reaches \(hub) through herder on its own computer. Install herder there first."
+            return "A browser reaches \(hub) only on a computer that runs herder. Install herder there first."
         }
         let they = names.count == 1 ? "it runs" : "they run"
         return "Browsers on \(FleetJoin.list(names)) reach \(hub): \(they) herder. On any other computer, install herder first."
@@ -777,9 +777,12 @@ struct AddBrowserStep: View {
         #else
         let here: HostId? = nil
         #endif
-        let others = machines.filter { !$0.isHub && $0.role == .owner && $0.hostId != here }.map(\.name)
+        // A browser reaches the hub through herder on its own computer, linked to that hub.
+        let syncs = { (hostId: HostId) in hub.map { $0.hosts.contains { $0.hostId == hostId } } ?? true }
+        let others = machines.filter { !$0.isHub && $0.hostId != here && syncs($0.hostId) }.map(\.name)
         var view = AddBrowserView(signIn: signIn, hub: hub?.name,
-                                  reach: AddBrowser.reach(hub: hub?.name, machines: others, thisMac: here != nil),
+                                  reach: AddBrowser.reach(hub: hub?.name, machines: others,
+                                                          thisMac: here.map(syncs) ?? false),
                                   signInLink: link.flatMap(AddBrowser.signInLink),
                                   expiresAt: link.flatMap(AddPhone.expiresAt),
                                   noHerder: $noHerder, back: back, addAnother: back)
