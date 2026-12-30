@@ -229,7 +229,7 @@ enum Radius {
     static let xl: CGFloat = 14
 }
 
-/// Motion: short and functional. Under Reduce Motion, `Motion.animation(_:)` gives none.
+/// Motion: short and functional.
 enum Motion {
     /// Hover and press: a fill fading in.
     static let quick = Animation.easeOut(duration: 0.12)
@@ -237,6 +237,15 @@ enum Motion {
     static let standard = Animation.easeInOut(duration: 0.2)
     /// Something arriving that should be noticed: a callout, a sheet's step.
     static let emphasis = Animation.spring(duration: 0.35, bounce: 0.12)
+    /// A card sliding to its new place on a board, and the cards around it closing and opening
+    /// the gap: a spring that settles without overshooting.
+    static let move = Animation.spring(response: 0.35, dampingFraction: 0.9)
+    /// What a move becomes under Reduce Motion: the card fades out of its old place and into
+    /// its new one.
+    static let crossfade = Animation.easeInOut(duration: 0.25)
+
+    /// `move`, or `crossfade` under Reduce Motion.
+    static func move(reduceMotion: Bool) -> Animation { reduceMotion ? crossfade : move }
 }
 
 /// The heights of buttons and fields, by `controlSize`: `.small` (sm) inside rows, cards and

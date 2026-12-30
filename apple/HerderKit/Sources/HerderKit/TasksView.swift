@@ -115,6 +115,10 @@ struct TasksView: View {
     @State private var newArea: AreaKey?
     @State private var refusal: String?
     @FocusState private var boardFocused: Bool
+    /// Cards move within it: a card that changes column or lane slides there.
+    @Namespace private var cardSpace
+    @State private var moves = BoardMoves()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.pages) private var pages
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -325,15 +329,31 @@ struct TasksView: View {
         }
     }
 
-    private func cardView(_ card: BoardCard, _ lookup: TaskLookup, lanes: BoardLanes) -> some View {
-        TaskCard(card: card,
-                 place: CardWords.place(project: lookup.projectName(card.projectId), area: lookup.areaName(card.areaId),
-                                        lanes: lanes, oneProject: project != nil),
-                 activity: lookup.activity(card), pr: lookup.pullRequest(card),
-                 selected: selected == card.id, projects: JobSheet.projects(fleet),
-                 starting: card.item.map { model.starting.contains($0.id) } ?? false,
-                 open: { open(card) }, act: { act(card, lookup) },
-                 start: { projectId in if let item = card.item { start(item, projectId: projectId) } })
+    /// `stage` is the one column shown, on iPhone; nil for every column.
+    private func cardView(_ card: BoardCard, _ lookup: TaskLookup, lanes: BoardLanes,
+                          stage: BoardColumn? = nil) -> some View {
+        // It slides from where it was only when that place is on screen.
+        let origin = moves.origins[card.id]
+        let slides = origin.map { place in stage.map { place.hasSuffix("/\($0.rawValue)") } ?? true } ?? false
+        return TaskCard(card: card,
+                        place: CardWords.place(project: lookup.projectName(card.projectId), area: lookup.areaName(card.areaId),
+                                               lanes: lanes, oneProject: project != nil),
+                        activity: lookup.activity(card), pr: lookup.pullRequest(card),
+                        selected: selected == card.id, projects: JobSheet.projects(fleet),
+                        starting: card.item.map { model.starting.contains($0.id) } ?? false,
+                        open: { open(card) }, act: { act(card, lookup) },
+                        start: { projectId in if let item = card.item { start(item, projectId: projectId) } })
+            .modifier(BoardCardMotion(id: card.id, space: cardSpace, moving: slides, reduceMotion: reduceMotion))
+            .zIndex(origin != nil ? 1 : 0)
+    }
+
+    /// Notes where `lanes` puts each card, and returns the count of moves that animates the
+    /// board: it goes up only when a card moved, not when what the board shows changed. Called
+    /// from `body` on purpose: `BoardMoves` isn't observed, so noting doesn't draw again, and
+    /// noting the same board twice counts no move.
+    private func moveCount(_ lanes: [BoardLane], kind: BoardLanes) -> Int {
+        moves.see(BoardPlaces(lanes), scope: BoardScope(project: project, area: area, query: query,
+                                                        allDone: showsAllDone, lanes: kind))
     }
 
     // MARK: Mac
@@ -342,6 +362,7 @@ struct TasksView: View {
         let lanes = laneKind(lookup)
         let shownLanes = board.lanes(lanes, areas: lookup.areas(project), projectName: fleet.projectName)
         let counts = board.counts()
+        let moved = moveCount(shownLanes, kind: lanes)
         return VStack(alignment: .leading, spacing: Space.p12) {
             HStack(spacing: Space.p8) {
                 projectRow(lookup)
@@ -367,10 +388,13 @@ struct TasksView: View {
                            message: "Ask your agent for something and its tasks show here, from To do to Done. Basecamp to-dos and Jira issues show in To do.")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                MacBoard(lanes: shownLanes, lanesShown: lanes != .none, counts: counts,
+                MacBoard(lanes: shownLanes, lanesShown: lanes != .none, counts: counts, arrivals: moves.arrivals,
                          olderDone: board.olderDone.count, showsAllDone: $showsAllDone) { card in
                     cardView(card, lookup, lanes: lanes)
                 }
+                // Only the board animates, and only when a card moved: not the open task page,
+                // and not a refresh that moves nothing.
+                .animation(Motion.move(reduceMotion: reduceMotion), value: moved)
                 .focusable()
                 .focused($boardFocused)
                 .focusEffectDisabled()
@@ -442,6 +466,7 @@ struct TasksView: View {
         let shown = board.lanes(lanes, areas: lookup.areas(project), projectName: fleet.projectName)
         let counts = board.counts()
         let needsYou = counts[.needsYou] ?? 0
+        let moved = moveCount(shown, kind: lanes)
         return ScrollView {
             VStack(alignment: .leading, spacing: Space.p16) {
                 projectRow(lookup)
@@ -478,7 +503,12 @@ struct TasksView: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    stageList(shown, lookup: lookup, lanes: lanes, board: board)
+                    // A card that leaves the stage shown fades out and the cards under it
+                    // close the gap.
+                    VStack(alignment: .leading, spacing: Space.p16) {
+                        stageList(shown, lookup: lookup, lanes: lanes, board: board)
+                    }
+                    .animation(Motion.move(reduceMotion: reduceMotion), value: moved)
                 }
             }
             .padding(.horizontal, Theme.margin)
@@ -504,8 +534,10 @@ struct TasksView: View {
         ForEach(shown) { lane in
             VStack(alignment: .leading, spacing: Space.p8) {
                 if !lane.title.isEmpty { SectionHeader(lane.title, count: lane.cards[stage]?.count) }
-                ForEach(lane.cards[stage] ?? []) { card in cardView(card, lookup, lanes: kind) }
+                ForEach(lane.cards[stage] ?? []) { card in cardView(card, lookup, lanes: kind, stage: stage) }
             }
+            // A card moving to another lane passes over the lanes between.
+            .zIndex(moves.arrivals.contains(BoardPlaces.place(lane: lane.id, column: stage)) ? 1 : 0)
         }
         if stage == .done {
             DoneLink(olderDone: board.olderDone.count, showsAllDone: $showsAllDone)
@@ -520,6 +552,42 @@ extension Fleet {
     }
 }
 
+/// What the board shows, apart from the cards: a change of it draws the new board without
+/// animating.
+private struct BoardScope: Hashable {
+    let project: ProjectId?
+    let area: AreaId?
+    let query: String
+    let allDone: Bool
+    let lanes: BoardLanes
+}
+
+/// A card's part in a move: it slides from its old place to its new one in `space`, or, under
+/// Reduce Motion, fades out of one and into the other.
+struct BoardCardMotion: ViewModifier {
+    let id: String
+    let space: Namespace.ID
+    /// Whether this card is the one moving now.
+    let moving: Bool
+    let reduceMotion: Bool
+
+    func body(content: Content) -> some View {
+        if reduceMotion {
+            content.transition(.opacity)
+        } else {
+            content.matchedGeometryEffect(id: id, in: space).transition(Self.transition(moving: moving))
+        }
+    }
+
+    /// How a card comes and goes while sliding. The card moving arrives whole at its old place,
+    /// over the copy leaving it, so nothing shows through on the way; every other card (one
+    /// leaving for a stage the iPhone doesn't show or a folded lane, a lane unfolding, another
+    /// stage swiped to) fades in and out.
+    static func transition(moving: Bool) -> AnyTransition {
+        moving ? .asymmetric(insertion: .identity, removal: .opacity) : .opacity
+    }
+}
+
 /// The Mac's board: the columns' titles, then each lane's cards under them, or, without lanes,
 /// each column's cards scrolling on their own. Done holds today's; "Show N more · All done"
 /// under it adds the earlier ones.
@@ -527,6 +595,9 @@ private struct MacBoard<Card: View>: View {
     let lanes: [BoardLane]
     let lanesShown: Bool
     let counts: [BoardColumn: Int]
+    /// Where the last move's cards went (`BoardPlaces.place`): drawn above their neighbours,
+    /// so a card slides over the cards it passes rather than under them.
+    let arrivals: Set<String>
     let olderDone: Int
     @Binding var showsAllDone: Bool
     @ViewBuilder let card: (BoardCard) -> Card
@@ -565,15 +636,24 @@ private struct MacBoard<Card: View>: View {
                                 ScrollView(.vertical) {
                                     cell(lane, column).padding(.bottom, Space.p16)
                                 }
+                                // A card sliding in from another column shows on its way; the
+                                // columns together still clip.
+                                .scrollClipDisabled()
                                 .frame(width: width)
+                                .zIndex(raised(lane, column) ? 1 : 0)
                             }
                         }
+                        .clipped()
                     }
                 }
                 .frame(minWidth: geometry.size.width, alignment: .leading)
             }
             .scrollIndicators(.automatic)
         }
+    }
+
+    private func raised(_ lane: BoardLane, _ column: BoardColumn) -> Bool {
+        arrivals.contains(BoardPlaces.place(lane: lane.id, column: column))
     }
 
     private func laneView(_ lane: BoardLane, width: CGFloat, gap: CGFloat) -> some View {
@@ -600,11 +680,13 @@ private struct MacBoard<Card: View>: View {
                 HStack(alignment: .top, spacing: gap) {
                     ForEach(BoardColumn.allCases) { column in
                         cell(lane, column).frame(width: width, alignment: .top)
+                            .zIndex(raised(lane, column) ? 1 : 0)
                     }
                 }
             }
             Rectangle().fill(Theme.stroke).frame(height: 1)
         }
+        .zIndex(BoardColumn.allCases.contains { raised(lane, $0) } ? 1 : 0)
     }
 
     @ViewBuilder private func cell(_ lane: BoardLane, _ column: BoardColumn) -> some View {
