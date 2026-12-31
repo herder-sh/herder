@@ -2815,6 +2815,32 @@ async fn a_hub_a_browser_cant_reach_is_signed_in_to_through_herder_on_this_compu
     root.remove();
 }
 
+async fn wait_for_daemon(fingerprint: &str, mut fingerprints: impl FnMut() -> Vec<String>) {
+    let started = js_sys::Date::now();
+    loop {
+        let seen = fingerprints();
+        if seen.iter().any(|fp| fp == fingerprint) {
+            return;
+        }
+        assert!(
+            js_sys::Date::now() - started < TIMEOUT.as_millis() as f64,
+            "daemon {fingerprint} missing after {TIMEOUT:?}; signed in to {seen:?}"
+        );
+        gloo_timers::future::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+#[wasm_bindgen_test]
+async fn the_daemon_can_sign_in_after_the_hub() {
+    let mut snapshots = [
+        vec!["hub".to_owned()],
+        vec!["hub".to_owned(), "daemon".to_owned()],
+    ]
+    .into_iter();
+    wait_for_daemon("daemon", || snapshots.next().unwrap()).await;
+    assert_eq!(snapshots.len(), 0);
+}
+
 #[wasm_bindgen_test]
 async fn a_link_whose_hub_gives_no_pass_signs_in_through_herder_on_this_computer() {
     let (Some(daemon), Some(hub)) = (daemon(), option_env!("HERDER_BROWSER_HUB_ADDRESS")) else {
@@ -2847,12 +2873,15 @@ async fn a_link_whose_hub_gives_no_pass_signs_in_through_herder_on_this_computer
         .expect("the hub, signed in to through the bridge");
     let bridge = herder_web::bridge::url(daemon.hub_fingerprint).unwrap();
     assert_eq!(hub.address.as_deref(), Some(bridge.as_str()));
-    assert!(
-        machines
-            .iter()
-            .any(|machine| machine.fingerprint == daemon.fingerprint),
-        "the daemon behind it, signed in to with the hub"
-    );
+    // The hub is visible before client-core finishes signing in to the hosts behind it.
+    wait_for_daemon(daemon.fingerprint, || {
+        client
+            .machines()
+            .into_iter()
+            .map(|machine| machine.fingerprint)
+            .collect()
+    })
+    .await;
     drop(handle);
     root.remove();
 }
