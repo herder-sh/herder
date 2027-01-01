@@ -1343,26 +1343,15 @@ fn SessionComposer(
             let attached = images.get_untracked();
             // The page goes with one message; a command carries none, and leaves it.
             let page = about.get_untracked().filter(|_| !prompt.starts_with('/'));
-            let command = match question() {
-                Some(question) if attached.is_empty() => CommandBody::AnswerQuestion {
-                    session_id: session_id.clone(),
-                    question_id: question.id,
-                    answer: Answer::Text {
-                        text: prompt.clone(),
-                    },
-                    images: Vec::new(),
-                    files: Vec::new(),
+            let command = crate::session::composed(
+                session_id.clone(),
+                question().map(|question| question.id),
+                match &page {
+                    Some(page) => herder_agent_line::with_page(&prompt, page),
+                    None => prompt.clone(),
                 },
-                _ => CommandBody::SendPrompt {
-                    session_id: session_id.clone(),
-                    text: match &page {
-                        Some(page) => herder_agent_line::with_page(&prompt, page),
-                        None => prompt.clone(),
-                    },
-                    images: attached.iter().map(|a| a.image.clone()).collect(),
-                    files: Vec::new(),
-                },
-            };
+                attached.iter().map(|a| a.image.clone()).collect(),
+            );
             text.set(String::new());
             images.set(Vec::new());
             if let Some(chat) = chat.filter(|_| page.is_some()) {
