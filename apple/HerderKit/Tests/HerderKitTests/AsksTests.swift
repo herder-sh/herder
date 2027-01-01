@@ -1,6 +1,10 @@
+#if os(macOS)
+import AppKit
+#endif
 import Foundation
 import Herder
 @testable import HerderKit
+import SwiftUI
 import Testing
 
 /// Made-up pending asks (docs/specs/asks.md), as a hub lists them.
@@ -237,3 +241,91 @@ struct AsksTests {
         #expect(line.tone == .news)
     }
 }
+
+#if os(macOS)
+/// What is typed to an ask and not sent, in the field the surfaces show.
+@MainActor struct AskReplyTests {
+    /// A client whose hub takes every answer, or refuses it.
+    private final class AnsweringClient: Client, @unchecked Sendable {
+        var takes = false
+        override func answerAsk(hub: HostId, hostId: HostId, sessionId: SessionId, answer: SessionAnswerBody) async throws {
+            if !takes { throw CancellationError() }
+        }
+    }
+
+    /// The oldest ask's answer, in one view reused as that ask changes.
+    private struct Oldest: View {
+        let fleet: Fleet
+        var body: some View {
+            if let ask = fleet.pendingAsks.first { AskAnswers(fleet: fleet, ask: ask) }
+        }
+    }
+
+    @Test func aTypedReplyOutlastsItsHubsAbsenceUntilItIsTaken() async throws {
+        let profile = temporaryProfile()
+        defer { try? FileManager.default.removeItem(at: profile) }
+        let opened = try Client.open(configDir: profile.path, client: "test")
+        let client = AnsweringClient(unsafeFromHandle: opened.uniffiCloneHandle())
+        let fleet = Fleet(client: client)
+        let host = NSHostingView(rootView: Oldest(fleet: fleet))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 120),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+        func field(in view: NSView? = nil) -> NSTextField? {
+            let view = view ?? host
+            if let field = view as? NSTextField, field.isEditable { return field }
+            return view.subviews.lazy.compactMap { field(in: $0) }.first
+        }
+        func shows(_ text: String) async -> Bool { await eventually(within: 5) { field()?.stringValue == text } }
+        func type(_ text: String) throws {
+            let field = try #require(field())
+            window.makeFirstResponder(field)
+            try #require(field.currentEditor() as? NSTextView).insertText(text, replacementRange: NSRange(location: 0, length: 0))
+        }
+        func list(_ asks: PendingAsk...) { fleet.setMachinesForTesting([AskFixtures.hub(asks)]) }
+        /// The hub goes away, and its asks with it.
+        func drop() async {
+            fleet.setMachinesForTesting([AskFixtures.hub([], connection: .disconnected(error: "gone"))])
+            #expect(await eventually(within: 5) { field() == nil })
+        }
+        let one = AskFixtures.question("q1", choices: [])
+        let two = AskFixtures.question("q2", choices: [])
+
+        list(one)
+        #expect(await shows(""))
+        try type("Ship it")
+        await drop()
+        list(one)
+        #expect(await shows("Ship it"))
+
+        // The view reused for another ask shows that ask's own.
+        list(two)
+        #expect(await shows(""))
+        try type("Wait")
+        list(one)
+        #expect(await shows("Ship it"))
+        list(two)
+        #expect(await shows("Wait"))
+
+        // Refused: kept.
+        let asked = HubAsk(hub: "h-hub", ask: one)
+        await #expect(throws: CancellationError.self) { try await fleet.answerAsk(asked, asked.body(.text(text: "Ship it"))) }
+        await drop()
+        list(one)
+        #expect(await shows("Ship it"))
+
+        // Sent from the field and taken: gone, and the other ask's stays.
+        client.takes = true
+        window.makeFirstResponder(field())
+        try #require(field()?.currentEditor() as? NSTextView).insertNewline(nil)
+        #expect(await eventually(within: 5) { field()?.isEnabled != true })
+        await drop()
+        list(one)
+        #expect(await shows(""))
+        list(two)
+        #expect(await shows("Wait"))
+    }
+}
+#endif
