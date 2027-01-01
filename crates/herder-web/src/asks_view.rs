@@ -96,11 +96,12 @@ impl Asks {
             ask.ask.host_id.clone(),
             ask.ask.session_id.clone(),
         );
+        let ask = ask.clone();
         spawn_local(async move {
             let refused = client.answer_ask(hub, host, session, body).await.err();
             // The window may be gone by the answer.
             let _ = kept.try_update(|kept| match refused {
-                None => kept.taken(&id),
+                None => kept.taken(&ask),
                 Some(err) => kept.refused(id, format!("Couldn’t answer: {err}")),
             });
         });
@@ -278,8 +279,8 @@ pub fn AskAnswers(
 /// A question's reply field, with Send.
 #[component]
 fn ReplyField(asks: Asks, ask: HubAsk, class: &'static str, busy: Signal<bool>) -> impl IntoView {
-    let id = ask.id();
-    let text = RwSignal::new(asks.kept.with_untracked(|kept| kept.draft(&id)));
+    let asked = ask.clone();
+    let text = RwSignal::new(asks.kept.with_untracked(|kept| kept.draft(&ask)));
     let send = {
         let ask = ask.clone();
         move || {
@@ -302,7 +303,7 @@ fn ReplyField(asks: Asks, ask: HubAsk, class: &'static str, busy: Signal<bool>) 
                 on:input=move |ev| {
                     let value = event_target_value(&ev);
                     // Nothing that shows reads it.
-                    asks.kept.update_untracked(|kept| kept.write(id.clone(), value.clone()));
+                    asks.kept.update_untracked(|kept| kept.write(&asked, value.clone()));
                     text.set(value);
                 }
                 on:keydown=move |ev| {

@@ -261,7 +261,9 @@ pub struct Kept {
     /// the list, or why the last one did not go, briefly.
     answers: BTreeMap<AskId, Option<String>>,
     /// What is typed, kept as the surfaces draw the field again until an answer was taken.
-    drafts: BTreeMap<AskId, String>,
+    /// By when it was asked too: a request's id alone may come again, as Claude's start over
+    /// with each of a session's CLI processes.
+    drafts: BTreeMap<(AskId, Timestamp), String>,
 }
 
 impl Kept {
@@ -279,9 +281,9 @@ impl Kept {
         self.answers.insert(id, None);
     }
 
-    /// The hub took the answer to `id`.
-    pub fn taken(&mut self, id: &AskId) {
-        self.drafts.remove(id);
+    /// The hub took the answer to `ask`.
+    pub fn taken(&mut self, ask: &HubAsk) {
+        self.drafts.remove(&(ask.id(), ask.ask.asked_at));
     }
 
     /// The answer to `id` did not go, for `why`.
@@ -299,14 +301,15 @@ impl Kept {
         self.answers.get(id).cloned().flatten()
     }
 
-    /// What is typed in `id`'s reply field.
-    pub fn draft(&self, id: &AskId) -> String {
-        self.drafts.get(id).cloned().unwrap_or_default()
+    /// What is typed in `ask`'s reply field.
+    pub fn draft(&self, ask: &HubAsk) -> String {
+        let key = (ask.id(), ask.ask.asked_at);
+        self.drafts.get(&key).cloned().unwrap_or_default()
     }
 
-    /// `text` is typed in `id`'s reply field.
-    pub fn write(&mut self, id: AskId, text: String) {
-        self.drafts.insert(id, text);
+    /// `text` is typed in `ask`'s reply field.
+    pub fn write(&mut self, ask: &HubAsk, text: String) {
+        self.drafts.insert((ask.id(), ask.ask.asked_at), text);
     }
 }
 
@@ -485,25 +488,30 @@ pub(crate) mod tests {
 
     #[test]
     fn a_typed_reply_outlasts_its_hubs_absence_until_it_is_taken() {
-        let id = AskId {
-            host_id: HostId::new("devbox"),
-            session_id: SessionId::new("s1"),
-            request: "question:q1".into(),
+        let ask = HubAsk {
+            hub: HostId::new("hub"),
+            ask: approval("s1", "Ship it?", "2027-01-01T00:00:00Z"),
         };
+        let id = ask.id();
         let mut kept = Kept::default();
-        kept.write(id.clone(), "Ship it".into());
+        kept.write(&ask, "Ship it".into());
         kept.refused(id.clone(), "offline".into());
 
         // The hub is away, and lists nothing.
         assert!(kept.listed(&BTreeSet::new()));
         assert_eq!(kept.error(&id), None);
-        assert_eq!(kept.draft(&id), "Ship it");
+        assert_eq!(kept.draft(&ask), "Ship it");
+
+        // Another request with the same id, as after the session's CLI started again.
+        let mut later = ask.clone();
+        later.ask.asked_at = "2027-01-01T01:00:00Z".parse().unwrap();
+        assert_eq!(kept.draft(&later), "");
 
         kept.sent(id.clone());
         assert!(kept.sending(&id));
-        assert_eq!(kept.draft(&id), "Ship it", "it may be refused");
-        kept.taken(&id);
+        assert_eq!(kept.draft(&ask), "Ship it", "it may be refused");
+        kept.taken(&ask);
         assert!(kept.sending(&id), "until the ask leaves the list");
-        assert_eq!(kept.draft(&id), "");
+        assert_eq!(kept.draft(&ask), "");
     }
 }

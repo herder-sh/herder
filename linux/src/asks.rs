@@ -50,6 +50,12 @@ impl HubAsk {
         }
     }
 
+    /// Which ask, for what is typed to it. A request's id alone may come again: Claude's start
+    /// over with each of a session's CLI processes.
+    fn draft_key(&self) -> (AskId, Timestamp) {
+        (self.id(), self.ask.asked_at)
+    }
+
     /// The session's title, else "Session".
     pub fn title(&self) -> String {
         self.ask
@@ -200,7 +206,7 @@ struct Inner {
     standing: HashMap<AskId, Standing>,
     /// What is typed in each reply field, kept as the surfaces draw it again until an answer
     /// to its ask was taken.
-    drafts: HashMap<AskId, String>,
+    drafts: HashMap<(AskId, Timestamp), String>,
     changed: Vec<Rc<dyn Fn()>>,
 }
 
@@ -244,16 +250,21 @@ impl Answers {
         inner.standing.retain(|id, _| ids.contains(id));
     }
 
-    fn draft(&self, id: &AskId) -> String {
-        self.0.borrow().drafts.get(id).cloned().unwrap_or_default()
+    fn draft(&self, ask: &HubAsk) -> String {
+        let inner = self.0.borrow();
+        inner
+            .drafts
+            .get(&ask.draft_key())
+            .cloned()
+            .unwrap_or_default()
     }
 
-    fn set_draft(&self, id: &AskId, text: String) {
+    fn set_draft(&self, ask: &HubAsk, text: String) {
         let mut inner = self.0.borrow_mut();
         if text.is_empty() {
-            inner.drafts.remove(id);
+            inner.drafts.remove(&ask.draft_key());
         } else {
-            inner.drafts.insert(id.clone(), text);
+            inner.drafts.insert(ask.draft_key(), text);
         }
     }
 
@@ -288,7 +299,7 @@ impl Answers {
                 answer,
             },
         );
-        let answers = self.clone();
+        let (answers, ask) = (self.clone(), ask.clone());
         glib::spawn_future_local(async move {
             match sent.await {
                 Err(why) => answers.set_if_sending(
@@ -301,7 +312,7 @@ impl Answers {
                 // Taken: the ask leaves the list once its host has the answer. Should it stay,
                 // its buttons come back.
                 Ok(_) => {
-                    answers.set_draft(&id, String::new());
+                    answers.set_draft(&ask, String::new());
                     let answers = answers.clone();
                     glib::timeout_add_local_once(SENT_HOLD, move || {
                         answers.set_if_sending(&id, Standing::default());
@@ -411,14 +422,14 @@ pub fn answer_widget(ask: &HubAsk, answers: &Answers) -> gtk::Box {
             entry.add_css_class("ask-reply");
             entry.set_widget_name(&notification_id(&ask.id()));
             entry.update_property(&[gtk::accessible::Property::Label("Your answer")]);
-            entry.set_text(&answers.draft(&ask.id()));
+            entry.set_text(&answers.draft(ask));
             let send = small("Send");
             send.set_sensitive(!entry.text().trim().is_empty());
             let enabling = send.clone();
-            let (kept, id) = (answers.clone(), ask.id());
+            let (kept, asked) = (answers.clone(), ask.clone());
             entry.connect_changed(move |entry| {
                 enabling.set_sensitive(!entry.text().trim().is_empty());
-                kept.set_draft(&id, entry.text().to_string());
+                kept.set_draft(&asked, entry.text().to_string());
             });
             let sending = {
                 let (answers, ask, entry) = (answers.clone(), ask.clone(), entry.clone());
@@ -940,12 +951,15 @@ mod tests {
             hub: HostId::new("hub-1"),
             ask: question("box", "s1", "q1", "Which one?", &[], "p", at(0)),
         };
-        let id = ask.id();
         let answers = Answers::default();
-        answers.set_draft(&id, "Ship it".to_owned());
+        answers.set_draft(&ask, "Ship it".to_owned());
         // The hub is away, and lists nothing.
         answers.keep_only(&[]);
-        assert_eq!(answers.draft(&id), "Ship it");
+        assert_eq!(answers.draft(&ask), "Ship it");
+        // Another question with the same id, as after the session's CLI started again.
+        let mut later = ask.clone();
+        later.ask.asked_at = at(60);
+        assert_eq!(answers.draft(&later), "");
 
         let context = glib::MainContext::new();
         let sent = |result: Result<herder_protocol::CommandResult, String>| {
@@ -960,7 +974,7 @@ mod tests {
             context
                 .with_thread_default(answering)
                 .expect("the context is this thread's");
-            answers.draft(&id)
+            answers.draft(&ask)
         };
         assert_eq!(sent(Err("offline".to_owned())), "Ship it", "refused");
         assert_eq!(sent(Ok(herder_protocol::CommandResult::Applied)), "");
