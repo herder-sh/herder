@@ -8,10 +8,36 @@ use herder_agent_line::Turns;
 use herder_client_core::{AgentTurn, AgentView, SessionUpdate, agent_turn_after};
 use herder_protocol::{
     AccountId, Answer, Answerer, ApprovalId, ApprovalOutcome, ArtifactVersion, Attachment,
-    ErrorClass, EscalationReason, Event, EventBody, Item, ItemBody, ItemId, PermissionMode,
-    Provider, PullRequest, QuestionId, Route, SecretRequest, SecretStoreRequest, SessionId,
-    SessionStatus, Timestamp, TurnId, UserId,
+    CommandBody, ErrorClass, EscalationReason, Event, EventBody, Image, Item, ItemBody, ItemId,
+    PermissionMode, Provider, PullRequest, QuestionId, Route, SecretRequest, SecretStoreRequest,
+    SessionId, SessionStatus, Timestamp, TurnId, UserId,
 };
+
+/// What the composer sends: the answer to `question`, the one waiting on the person, else a
+/// prompt. The images go with either: a prompt would wait for the turn, which waits for the
+/// answer.
+pub fn composed(
+    session_id: SessionId,
+    question: Option<QuestionId>,
+    text: String,
+    images: Vec<Image>,
+) -> CommandBody {
+    match question {
+        Some(question_id) => CommandBody::AnswerQuestion {
+            session_id,
+            question_id,
+            answer: Answer::Text { text },
+            images,
+            files: Vec::new(),
+        },
+        None => CommandBody::SendPrompt {
+            session_id,
+            text,
+            images,
+            files: Vec::new(),
+        },
+    }
+}
 
 /// One session as built from its events.
 #[derive(Clone, Debug, PartialEq)]
@@ -1156,5 +1182,37 @@ pub mod tests {
         assert_eq!(duration(4), "4s");
         assert_eq!(duration(62), "1m 02s");
         assert_eq!(duration(7500), "2h 05m");
+    }
+
+    #[test]
+    fn images_go_with_the_answer_to_an_open_question() {
+        let images = vec![Image {
+            media_type: "image/png".into(),
+            data: herder_protocol::Bytes(vec![1]),
+        }];
+        let send = |question| {
+            composed(
+                SessionId::new("s1"),
+                question,
+                "This one".into(),
+                images.clone(),
+            )
+        };
+        assert_eq!(
+            send(Some(QuestionId::new("q1"))),
+            CommandBody::AnswerQuestion {
+                session_id: SessionId::new("s1"),
+                question_id: QuestionId::new("q1"),
+                answer: Answer::Text {
+                    text: "This one".into()
+                },
+                images: images.clone(),
+                files: Vec::new(),
+            }
+        );
+        assert!(matches!(
+            send(None),
+            CommandBody::SendPrompt { images: sent, .. } if sent == images
+        ));
     }
 }
