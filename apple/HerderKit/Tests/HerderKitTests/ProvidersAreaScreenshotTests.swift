@@ -80,6 +80,7 @@ import Testing
             throw CancellationError()
         }
         fleet.setMachinesForTesting(ProvidersFixture.tidyMachines())
+        fleet.providerLogins = ProvidersFixture.tidyLogins
         return fleet
     }
 
