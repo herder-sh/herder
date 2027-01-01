@@ -217,6 +217,9 @@ struct SavedRun {
     session: SessionId,
     /// Whether the hub is still to be told its session.
     untold: bool,
+    /// How it ended, when the hub is still to be told.
+    #[serde(default)]
+    ended: Option<RunUpdate>,
 }
 
 /// How a run's session ended.
@@ -651,6 +654,9 @@ impl HubWork {
             return false;
         };
         held.ended = matches!(update, RunUpdate::Done | RunUpdate::Failed { .. });
+        if held.ended {
+            self.unsaved.notify_one();
+        }
         if let RunUpdate::Started { session_id } = &update {
             held.session = Some(session_id.clone());
         }
@@ -723,6 +729,13 @@ impl HubWork {
                         };
                         matches!(update, RunUpdate::Started { .. })
                     }),
+                    ended: held.unsent.iter().find_map(|message| match message {
+                        HostMessage::RunUpdate {
+                            update: end @ (RunUpdate::Done | RunUpdate::Failed { .. }),
+                            ..
+                        } => Some(end.clone()),
+                        _ => None,
+                    }),
                 })
             })
             .collect();
@@ -751,27 +764,33 @@ impl HubWork {
     }
 
     /// Holds `run`, which the daemon had when it last stopped, again, unless its lease ran out
-    /// meanwhile: another host may have it. Which take of it this is.
+    /// meanwhile: another host may have it. Which take of it this is. One that ended is held
+    /// whatever its lease, only to tell the hub its end: a hub that handed it on ignores that.
     fn hold_again(&self, run: &SavedRun) -> Option<u64> {
-        if run.fence.is_none_or(|fence| fence <= self.now()) {
+        if run.ended.is_none() && run.fence.is_none_or(|fence| fence <= self.now()) {
             return None;
         }
         let take = self.next_take();
         let run_id = &run.offer.run_id;
-        let started = run.untold.then(|| HostMessage::RunUpdate {
-            run_id: run_id.clone(),
-            update: RunUpdate::Started {
-                session_id: run.session.clone(),
-            },
+        let started = run.untold.then(|| RunUpdate::Started {
+            session_id: run.session.clone(),
         });
+        let unsent = started
+            .into_iter()
+            .chain(run.ended.clone())
+            .map(|update| HostMessage::RunUpdate {
+                run_id: run_id.clone(),
+                update,
+            })
+            .collect();
         let held = Held {
             offer: run.offer.clone(),
             take,
             leased: true,
             fence: run.fence,
             session: Some(run.session.clone()),
-            unsent: started.into_iter().collect(),
-            ended: false,
+            unsent,
+            ended: run.ended.is_some(),
             lasts: true,
             pushed: Pushed::default(),
         };
@@ -848,6 +867,9 @@ impl SessionManager {
         for run in saved.clone() {
             // Before anything else here works on the runs, such as their checkpoints.
             let held = work.hold_again(&run);
+            if run.ended.is_some() {
+                continue;
+            }
             let (sessions, work) = (self.clone(), Arc::clone(&work));
             tokio::spawn(async move {
                 match held {
@@ -1071,6 +1093,10 @@ impl SessionManager {
                 return;
             }
         };
+        if self.inner.shutdown.is_cancelled() {
+            // The stop may be what ended it: the next start reads its end from the journal.
+            return;
+        }
         info!(%run_id, ?update, "a run from the hub ended");
         work.report(&run_id, take, update);
     }

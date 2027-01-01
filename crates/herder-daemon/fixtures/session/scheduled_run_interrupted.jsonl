@@ -1,0 +1,5 @@
+# A run of a scheduled job whose first turn works until it is interrupted.
+{"expect": {"type": "send_prompt", "turn_id": "turn", "text": "Run the nightly job."}}
+{"emit": {"type": "turn_started", "turn_id": "turn"}}
+{"expect": {"type": "interrupt"}}
+{"emit": {"type": "turn_interrupted", "turn_id": "turn"}}
