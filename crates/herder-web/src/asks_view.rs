@@ -2,7 +2,7 @@
 //! answers one in place, the row the project's view and the Hub list them in, and the browser
 //! notification for each that joins the list while the page is hidden.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use herder_protocol::{ApprovalDecision, Timestamp};
 use leptos::prelude::*;
@@ -12,17 +12,8 @@ use wasm_bindgen::closure::Closure;
 use web_sys::{Notification, NotificationOptions, NotificationPermission};
 
 use crate::app::Ctx;
-use crate::asks::{self, AskId, HubAsk, Reply, Way};
+use crate::asks::{self, AskId, HubAsk, Kept, Reply, Way};
 use crate::session_view::Opened;
-
-/// Where an answer to an ask stands.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Standing {
-    /// Sent, and not refused: its buttons stay off until the ask leaves the list.
-    sending: bool,
-    /// Why the last answer did not go, briefly.
-    error: Option<String>,
-}
 
 /// The hubs' pending asks, kept by the window: the list every surface reads, and where each
 /// answer given here stands.
@@ -31,9 +22,7 @@ pub struct Asks {
     ctx: StoredValue<Ctx>,
     /// Every ask the connected hubs list, oldest first.
     pub list: Memo<Vec<HubAsk>>,
-    standing: RwSignal<BTreeMap<AskId, Standing>>,
-    /// What is typed in each reply field, kept as the surfaces draw it again.
-    drafts: StoredValue<BTreeMap<AskId, String>>,
+    kept: RwSignal<Kept>,
     open: Callback<Opened>,
 }
 
@@ -42,21 +31,16 @@ impl Asks {
     pub fn new(ctx: &Ctx, open: Callback<Opened>) -> Self {
         let machines = ctx.machines;
         let list = Memo::new(move |_| machines.with(|machines| asks::all(machines)));
-        let standing = RwSignal::new(BTreeMap::<AskId, Standing>::new());
-        let drafts = StoredValue::new(BTreeMap::<AskId, String>::new());
+        let kept = RwSignal::new(Kept::default());
         // An ask that left the list takes where its answer stood with it.
         Effect::new(move |_| {
             let ids: BTreeSet<AskId> = list.with(|list| list.iter().map(HubAsk::id).collect());
-            if standing.with_untracked(|s| s.keys().any(|id| !ids.contains(id))) {
-                standing.update(|s| s.retain(|id, _| ids.contains(id)));
-            }
-            drafts.update_value(|d| d.retain(|id, _| ids.contains(id)));
+            kept.maybe_update(|kept| kept.listed(&ids));
         });
         let asks = Self {
             ctx: StoredValue::new(ctx.clone()),
             list,
-            standing,
-            drafts,
+            kept,
             open,
         };
         asks.notify();
@@ -104,16 +88,8 @@ impl Asks {
             return;
         };
         let id = ask.id();
-        let standing = self.standing;
-        standing.update(|s| {
-            s.insert(
-                id.clone(),
-                Standing {
-                    sending: true,
-                    error: None,
-                },
-            );
-        });
+        let kept = self.kept;
+        kept.update(|kept| kept.sent(id.clone()));
         let client = self.ctx.with_value(|ctx| ctx.client.clone());
         let (hub, host, session) = (
             ask.hub.clone(),
@@ -121,29 +97,21 @@ impl Asks {
             ask.ask.session_id.clone(),
         );
         spawn_local(async move {
-            if let Err(err) = client.answer_ask(hub, host, session, body).await {
-                // The window may be gone by the answer.
-                let _ = standing.try_update(|s| {
-                    s.insert(
-                        id,
-                        Standing {
-                            sending: false,
-                            error: Some(format!("Couldn’t answer: {err}")),
-                        },
-                    );
-                });
-            }
+            let refused = client.answer_ask(hub, host, session, body).await.err();
+            // The window may be gone by the answer.
+            let _ = kept.try_update(|kept| match refused {
+                None => kept.taken(&id),
+                Some(err) => kept.refused(id, format!("Couldn’t answer: {err}")),
+            });
         });
     }
 
     fn sending(&self, id: &AskId) -> bool {
-        self.standing
-            .with(|s| s.get(id).is_some_and(|standing| standing.sending))
+        self.kept.with(|kept| kept.sending(id))
     }
 
     fn error(&self, id: &AskId) -> Option<String> {
-        self.standing
-            .with(|s| s.get(id).and_then(|standing| standing.error.clone()))
+        self.kept.with(|kept| kept.error(id))
     }
 
     /// Why the last answer to the oldest ask did not go, for the agent's line.
@@ -311,11 +279,7 @@ pub fn AskAnswers(
 #[component]
 fn ReplyField(asks: Asks, ask: HubAsk, class: &'static str, busy: Signal<bool>) -> impl IntoView {
     let id = ask.id();
-    let kept = asks
-        .drafts
-        .with_value(|d| d.get(&id).cloned())
-        .unwrap_or_default();
-    let text = RwSignal::new(kept);
+    let text = RwSignal::new(asks.kept.with_untracked(|kept| kept.draft(&id)));
     let send = {
         let ask = ask.clone();
         move || {
@@ -337,9 +301,8 @@ fn ReplyField(asks: Asks, ask: HubAsk, class: &'static str, busy: Signal<bool>) 
                 on:click=|ev| ev.stop_propagation()
                 on:input=move |ev| {
                     let value = event_target_value(&ev);
-                    asks.drafts.update_value(|d| {
-                        d.insert(id.clone(), value.clone());
-                    });
+                    // Nothing that shows reads it.
+                    asks.kept.update_untracked(|kept| kept.write(id.clone(), value.clone()));
                     text.set(value);
                 }
                 on:keydown=move |ev| {

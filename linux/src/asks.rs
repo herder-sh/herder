@@ -198,7 +198,8 @@ struct Inner {
     sender: Option<Sender>,
     open: Option<OpenAsk>,
     standing: HashMap<AskId, Standing>,
-    /// What is typed in each reply field, kept as the surfaces draw it again.
+    /// What is typed in each reply field, kept as the surfaces draw it again until an answer
+    /// to its ask was taken.
     drafts: HashMap<AskId, String>,
     changed: Vec<Rc<dyn Fn()>>,
 }
@@ -235,12 +236,12 @@ impl Answers {
             .unwrap_or_default()
     }
 
-    /// Forgets the asks no longer listed.
+    /// Forgets where the answers to asks no longer listed stand. What is typed stays: a hub
+    /// that is away lists no asks, and lists them again once it is back.
     pub fn keep_only(&self, asks: &[HubAsk]) {
         let ids: HashSet<AskId> = asks.iter().map(HubAsk::id).collect();
         let mut inner = self.0.borrow_mut();
         inner.standing.retain(|id, _| ids.contains(id));
-        inner.drafts.retain(|id, _| ids.contains(id));
     }
 
     fn draft(&self, id: &AskId) -> String {
@@ -300,6 +301,7 @@ impl Answers {
                 // Taken: the ask leaves the list once its host has the answer. Should it stay,
                 // its buttons come back.
                 Ok(_) => {
+                    answers.set_draft(&id, String::new());
                     let answers = answers.clone();
                     glib::timeout_add_local_once(SENT_HOLD, move || {
                         answers.set_if_sending(&id, Standing::default());
@@ -930,5 +932,37 @@ mod tests {
             "Couldn’t send the answer: the host is busy."
         );
         assert_eq!(refusal(""), "Couldn’t send the answer.");
+    }
+
+    #[test]
+    fn a_typed_reply_outlasts_its_hubs_absence_until_it_is_taken() {
+        let ask = HubAsk {
+            hub: HostId::new("hub-1"),
+            ask: question("box", "s1", "q1", "Which one?", &[], "p", at(0)),
+        };
+        let id = ask.id();
+        let answers = Answers::default();
+        answers.set_draft(&id, "Ship it".to_owned());
+        // The hub is away, and lists nothing.
+        answers.keep_only(&[]);
+        assert_eq!(answers.draft(&id), "Ship it");
+
+        let context = glib::MainContext::new();
+        let sent = |result: Result<herder_protocol::CommandResult, String>| {
+            answers.set_sender(Rc::new(move |_, _| {
+                let result = result.clone();
+                Box::pin(async move { result })
+            }));
+            let answering = || {
+                answers.answer(&ask, &Reply::Text("Ship it".to_owned()));
+                while context.iteration(false) {}
+            };
+            context
+                .with_thread_default(answering)
+                .expect("the context is this thread's");
+            answers.draft(&id)
+        };
+        assert_eq!(sent(Err("offline".to_owned())), "Ship it", "refused");
+        assert_eq!(sent(Ok(herder_protocol::CommandResult::Applied)), "");
     }
 }
