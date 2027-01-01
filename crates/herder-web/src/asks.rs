@@ -8,7 +8,7 @@
 //! host: Allow or Deny for an approval, a choice or a reply for a question. A secret's request,
 //! and a question of several choices, open the session instead.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use herder_client_core::{ConnectionState, Machine};
 use herder_protocol::{
@@ -253,6 +253,66 @@ pub fn joined(seen: &mut BTreeSet<AskId>, now: &[HubAsk], since: Timestamp) -> V
         .collect()
 }
 
+/// What a window keeps of each ask: where the answer given here stands, and what is typed in
+/// its reply field.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Kept {
+    /// Each answer sent and not refused (`None`), whose buttons stay off until the ask leaves
+    /// the list, or why the last one did not go, briefly.
+    answers: BTreeMap<AskId, Option<String>>,
+    /// What is typed, kept as the surfaces draw the field again until an answer was taken.
+    /// By when it was asked too: a request's id alone may come again, as Claude's start over
+    /// with each of a session's CLI processes.
+    drafts: BTreeMap<(AskId, Timestamp), String>,
+}
+
+impl Kept {
+    /// Forgets where the answers to asks other than `ids`, those listed now, stand; whether
+    /// there were any. What is typed stays: a hub that is away lists no asks, and lists them
+    /// again once it is back.
+    pub fn listed(&mut self, ids: &BTreeSet<AskId>) -> bool {
+        let before = self.answers.len();
+        self.answers.retain(|id, _| ids.contains(id));
+        self.answers.len() != before
+    }
+
+    /// An answer to `id` is on its way.
+    pub fn sent(&mut self, id: AskId) {
+        self.answers.insert(id, None);
+    }
+
+    /// The hub took the answer to `ask`.
+    pub fn taken(&mut self, ask: &HubAsk) {
+        self.drafts.remove(&(ask.id(), ask.ask.asked_at));
+    }
+
+    /// The answer to `id` did not go, for `why`.
+    pub fn refused(&mut self, id: AskId, why: String) {
+        self.answers.insert(id, Some(why));
+    }
+
+    /// Whether an answer to `id` is on its way.
+    pub fn sending(&self, id: &AskId) -> bool {
+        self.answers.get(id).is_some_and(Option::is_none)
+    }
+
+    /// Why the last answer to `id` did not go.
+    pub fn error(&self, id: &AskId) -> Option<String> {
+        self.answers.get(id).cloned().flatten()
+    }
+
+    /// What is typed in `ask`'s reply field.
+    pub fn draft(&self, ask: &HubAsk) -> String {
+        let key = (ask.id(), ask.ask.asked_at);
+        self.drafts.get(&key).cloned().unwrap_or_default()
+    }
+
+    /// `text` is typed in `ask`'s reply field.
+    pub fn write(&mut self, ask: &HubAsk, text: String) {
+        self.drafts.insert((ask.id(), ask.ask.asked_at), text);
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use herder_protocol::{ApprovalId, ProjectId, QuestionId, SecretRequest};
@@ -424,5 +484,34 @@ pub(crate) mod tests {
         // It reconnects: the list empties and fills again, and nothing is told of twice.
         assert!(joined(&mut seen, &[], since).is_empty());
         assert!(joined(&mut seen, &[old, new], since).is_empty());
+    }
+
+    #[test]
+    fn a_typed_reply_outlasts_its_hubs_absence_until_it_is_taken() {
+        let ask = HubAsk {
+            hub: HostId::new("hub"),
+            ask: approval("s1", "Ship it?", "2027-01-01T00:00:00Z"),
+        };
+        let id = ask.id();
+        let mut kept = Kept::default();
+        kept.write(&ask, "Ship it".into());
+        kept.refused(id.clone(), "offline".into());
+
+        // The hub is away, and lists nothing.
+        assert!(kept.listed(&BTreeSet::new()));
+        assert_eq!(kept.error(&id), None);
+        assert_eq!(kept.draft(&ask), "Ship it");
+
+        // Another request with the same id, as after the session's CLI started again.
+        let mut later = ask.clone();
+        later.ask.asked_at = "2027-01-01T01:00:00Z".parse().unwrap();
+        assert_eq!(kept.draft(&later), "");
+
+        kept.sent(id.clone());
+        assert!(kept.sending(&id));
+        assert_eq!(kept.draft(&ask), "Ship it", "it may be refused");
+        kept.taken(&ask);
+        assert!(kept.sending(&id), "until the ask leaves the list");
+        assert_eq!(kept.draft(&ask), "");
     }
 }
