@@ -1077,6 +1077,8 @@ impl SessionManager {
     async fn follow_run(&self, work: &HubWork, run_id: RunId, take: u64, session_id: SessionId) {
         let update = match self.run_end(&session_id).await {
             Ok(RunEnd::Done) => RunUpdate::Done,
+            // The stop is why its session cannot be read, not a failure to save as its end.
+            Err(_) if self.inner.shutdown.is_cancelled() => return,
             Ok(RunEnd::Failed(message)) | Err(message) => RunUpdate::Failed { message },
             Ok(RunEnd::NoAccount) => {
                 // Another host may have it, and push its own work there.
@@ -1093,10 +1095,6 @@ impl SessionManager {
                 return;
             }
         };
-        if self.inner.shutdown.is_cancelled() {
-            // The stop may be what ended it: the next start reads its end from the journal.
-            return;
-        }
         info!(%run_id, ?update, "a run from the hub ended");
         work.report(&run_id, take, update);
     }
