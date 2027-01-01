@@ -145,7 +145,8 @@ jobs:
           key="$RUNNER_TEMP/key.asc"
           (umask 077; printf '%s\n' "$PACKAGES_GPG_PRIVATE_KEY" > "$key")
           if [ -z "$PACKAGES_GPG_PRIVATE_KEY" ]; then
-            # A fork's PR gets no secrets: a throwaway key still exercises the signing.
+            # A fork's or Dependabot's PR gets no secrets: a throwaway key still exercises
+            # the signing.
             echo "::notice::PACKAGES_GPG_PRIVATE_KEY is not set; signing with a throwaway key"
             export GNUPGHOME="$RUNNER_TEMP/gnupg"
             mkdir -m700 "$GNUPGHOME"
@@ -155,7 +156,11 @@ jobs:
           linux/packaging/repo/build-repo.sh packages "$key" repo
           rm "$key"
       - name: Check the repos are signed with herder's key
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        # Dependabot's PRs come from this repository, but get no secrets either.
+        if: >-
+          github.event_name != 'pull_request' ||
+          (github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.login != 'dependabot[bot]')
         run: |
           gpg --show-keys --with-colons repo/herder.asc | grep -q '^fpr:::::::::E7C0EBCD984AB65B10F775CD775A00BEC60EFF39:'
           cmp repo/herder.asc linux/packaging/repo/herder.asc
