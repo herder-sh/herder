@@ -1566,6 +1566,66 @@ async fn a_run_whose_lease_ran_out_while_its_daemon_was_down_stops_there() {
     );
 }
 
+/// The run ends while the hub cannot be reached, and the daemon is back only after the run's fence
+/// passed: it still reports the end, and leaves the finished session alone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_that_ended_unreported_is_reported_after_a_restart_past_its_fence() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hubs = TestClock::at("2027-01-15T02:59:00Z");
+    let clock = TestClock::at("2027-01-15T02:59:00Z");
+    let hub = Hub::start(&tmp.path().join("hub"), 0, &hubs).await;
+    let proxy = Proxy::start(hub.addr).await;
+    let dir = tmp.path().join("laptop");
+    let config = hub.host_config_via("laptop", proxy.addr);
+    let options = || Options {
+        script: "scheduled_run_interrupted.jsonl",
+        clock: Some(clock.clone()),
+        ..Options::default()
+    };
+    let laptop =
+        HostDaemon::start_with(&dir, "laptop", "alice", on(), config.clone(), options()).await;
+    hub.online(&["laptop"]).await;
+    hub.enable().await;
+    let when = ScheduleTime::At(at("2027-01-16T00:00:00Z"));
+    let job_id = hub.add(job("Nightly", when, 3600)).await;
+    hub.run_now(&job_id).await;
+    let runs = hub
+        .runs_when(&job_id, |runs| runs[0].session_id.is_some())
+        .await;
+    let session = runs[0].session_id.clone().unwrap();
+    laptop.turns_reach(&session, 1).await;
+    laptop.status_when(&session, SessionStatus::Running).await;
+
+    proxy.cut();
+    let session_id = session.clone();
+    laptop.command(CommandBody::Interrupt { session_id }).await;
+    laptop.status_when(&session, SessionStatus::Idle).await;
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while !std::fs::read_to_string(dir.join("hub-runs.json"))
+        .is_ok_and(|saved| saved.contains(r#""ended":{"state":"done"}"#))
+    {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the run's end was not saved"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    laptop.runtime.kill().await;
+    assert_eq!(hub.runs(&job_id).await[0].state, RunState::Running);
+
+    // Past the laptop's fence, and before the hub's clock lets the lease run out.
+    clock.set("2027-01-15T03:10:00Z");
+    proxy.restore();
+    let laptop = HostDaemon::start_with(&dir, "laptop", "alice", on(), config, options()).await;
+    let runs = hub
+        .runs_when(&job_id, |runs| runs[0].state == RunState::Done)
+        .await;
+    assert_eq!(runs[0].session_id.as_ref(), Some(&session), "{runs:?}");
+    assert_eq!(runs[0].message, None, "it was not handed over");
+    assert_eq!(laptop.sessions().await, std::slice::from_ref(&session));
+    assert_eq!(laptop.status(&session).await, SessionStatus::Idle);
+}
+
 /// A second restart cuts the resumed turn short: it does not resume again, so the host gives
 /// the run up rather than hold it while nothing works on it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

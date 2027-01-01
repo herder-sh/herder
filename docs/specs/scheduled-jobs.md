@@ -188,6 +188,10 @@ The owner has not reviewed these yet. Change them here before they are built:
   its lease and reports its end. A run whose lease ran out while the daemon was down stops
   there and moves to another host. So does one whose turn a second restart cut short, as that
   turn does not resume.
+- A run that ended while the host was disconnected from the hub is saved with its end. After a
+  restart the host leaves its session alone and reports the end once it is connected. The hub
+  takes it only until the lease runs out; after that it has handed the run on, and the work is
+  done again (#1757).
 - The daemon saves the runs once more before it exits, after any prompt then being sent to a
   run's session, and sends none after that. It waits 5 seconds at most for that prompt, so a CLI
   that never answers does not keep the daemon from exiting; that run is not saved.
