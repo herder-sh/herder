@@ -14,6 +14,10 @@ struct HubAsk: Identifiable, Hashable {
     /// The session and the request: two hubs that list one ask list it once.
     var id: String { "\(ask.sessionId)/\(requestId)" }
 
+    /// The ask as asked this once: a provider's request ids can start over with each of its
+    /// processes, so a later ask of the session may have the same `id`.
+    var asking: String { "\(id)/\(ask.askedAt)" }
+
     /// The session that asks, on the machine it runs on.
     var origin: SessionKey { SessionKey(hostId: ask.hostId, sessionId: ask.sessionId) }
 
@@ -122,9 +126,11 @@ extension Fleet {
     /// Whether a hub this device is on is connected: then only the asks on its list wait for the person.
     var hubConnected: Bool { machines.contains { $0.isHub && $0.connection == .connected } }
 
-    /// Sends `answer` to `ask` through the hub that listed it; a refusal is thrown.
+    /// Sends `answer` to `ask` through the hub that listed it, and forgets what was typed to it
+    /// once taken; a refusal is thrown.
     func answerAsk(_ ask: HubAsk, _ answer: SessionAnswerBody) async throws {
         try await client.answerAsk(hub: ask.hub, hostId: ask.ask.hostId, sessionId: ask.ask.sessionId, answer: answer)
+        askReplies[ask.asking] = nil
     }
 
     /// The session that asks, as the lists have it: its own machine's copy, else a hub's.
@@ -192,11 +198,12 @@ struct AskAnswers: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .onChange(of: ask.id) {
+        .onAppear { reply = fleet.askReplies[ask.asking] ?? "" }
+        .onChange(of: ask.asking) {
             sending = false
             sent = false
             refusal = nil
-            reply = ""
+            reply = fleet.askReplies[ask.asking] ?? ""
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("ask-\(ask.id)")
@@ -220,7 +227,7 @@ struct AskAnswers: View {
             }
         case .reply:
             HStack(spacing: Space.p6) {
-                TextField("Reply", text: $reply, prompt: Text("Reply").foregroundStyle(Theme.tertiary))
+                TextField("Reply", text: typed, prompt: Text("Reply").foregroundStyle(Theme.tertiary))
                     .textFieldStyle(.plain)
                     .font(Theme.body)
                     .foregroundStyle(Theme.text)
@@ -245,6 +252,14 @@ struct AskAnswers: View {
         case .choices(let choices) where choices.count == 2 && choices.allSatisfy({ $0.count <= AgentLine.longestChoice }):
             .choices(choices)
         default: .open
+        }
+    }
+
+    /// The reply, kept by the Fleet as it is typed.
+    private var typed: Binding<String> {
+        Binding { reply } set: {
+            reply = $0
+            fleet.askReplies[ask.asking] = $0
         }
     }
 
