@@ -102,6 +102,9 @@ public final class Fleet {
     var openedClaim: ApprovalRequest?
     /// The hub setups waiting on their claim's approval; see `claim(_:)`.
     @ObservationIgnored var claims: [ApprovalRequest: CheckedContinuation<HostId, Error>] = [:]
+    /// What is typed to each pending ask and not sent, by `HubAsk.asking`, until a hub takes an
+    /// answer to it: a hub that is away lists no asks, and lists them again once it is back.
+    @ObservationIgnored var askReplies: [String: String] = [:]
     /// The installs and logins this device started; see `Activity`.
     var activity = Activity()
     /// Every owned machine's bots, as Integrations last asked; see `FleetBots`.
