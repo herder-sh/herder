@@ -89,6 +89,7 @@ impl Adapter for Shell {
                         agent_message: None,
                         follow_up: None,
                         parent_call_id: None,
+                        reply_to: None,
                         id: ItemId::new(format!("reply-{turn_id}")),
                         turn_id: turn_id.clone(),
                         body: ItemBody::AssistantMessage { text },
@@ -236,6 +237,7 @@ async fn run(sessions: &SessionManager, session_id: &SessionId, command: &str) -
         text: command.into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     sessions.handle(alice(), prompt).await.unwrap();
     let deadline = tokio::time::Instant::now() + TIMEOUT;

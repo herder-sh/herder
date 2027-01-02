@@ -546,6 +546,7 @@ impl Cli {
             text,
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         })
         .await?;
         let deadline = Instant::now() + CONNECT_TIMEOUT;

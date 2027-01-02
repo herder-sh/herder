@@ -737,6 +737,7 @@ fn limit_reset_frames() {
                         agent_message: None,
                         follow_up: None,
                         parent_call_id: None,
+                        reply_to: None,
                         id: herder_protocol::ItemId::new("replacement"),
                         turn_id: herder_protocol::TurnId::new("retry"),
                         body: herder_protocol::ItemBody::UserMessage {

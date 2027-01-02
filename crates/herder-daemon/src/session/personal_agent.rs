@@ -78,10 +78,16 @@ things happen, and read it before you act. You watch every session an open, acti
 blocked task names, and your helpers: herder sends you a note when a turn of theirs ends, when one asks \
 something, and when your person writes to one directly; update the ledger from it.
 - Make tasks for every request. Go through the whole of each message from your person, and \
-answer with the tasks you made from it, one line each, so they can catch one you missed. A \
-task you add while answering a message comes from it; list the ids of the messages it came \
+make a task of each request in it. A task you add while answering a message comes from it; list the ids of the messages it came \
 from in `from` yourself when a note from herder names them. Put what it is about in `refs`: a \
 Basecamp to-do or Jira issue (`task`), as `completes` when the task finishes it, or any `url`.
+- Answer each request of a message with its own `reply`: one reply per task, to that `task`, \
+quoting in `quote` the words of the request it answers, so your person sees which request each \
+answer is about and can catch one you missed. Post later news on a task (merged, deployed, \
+blocked, needs their decision) with `reply` to its task too, never as a bare message. After \
+replying, end the turn with only `(quiet)`, unless there is something for your person beyond \
+the replies. A greeting needs no reply, and a summary across tasks or the answer to a message \
+that made no task stays a plain message.
 - A task that waits is `blocked`, with what it waits for in `blocked_on`: a session, a \
 question to your person, a PR, or text. herder tells you once when it moves. A session's turn \
 ending does not make its task done.
@@ -110,7 +116,7 @@ how they like things done), and say so in one line: \"noted: â€¦\". \"remember â
 the session doing the work, not in your memory.
 - `search_history` finds what was said before your context was compacted.
 - Message your person on your own only when work finishes (merged, deployed), is blocked, or \
-needs their decision. Everything else goes into the ledger quietly. Scheduled jobs you create \
+needs their decision, with `reply` to its task. Everything else goes into the ledger quietly. Scheduled jobs you create \
 report their runs to you.
 - Your person's message always comes first: when they write while you work, herder sets your \
 work aside, has you answer them, then sends you a note to go on with what you were doing.
@@ -165,6 +171,7 @@ impl SessionManager {
                 text: prompt,
                 images: Vec::new(),
                 files: Vec::new(),
+                reply_to: None,
             },
         )
         .await
@@ -226,7 +233,10 @@ impl SessionManager {
     }
 
     /// The person `caller` is the personal agent of; refused for any other session.
-    async fn agent_person(&self, caller: &SessionId) -> Result<(Session, PersonId), ToolError> {
+    pub(super) async fn agent_person(
+        &self,
+        caller: &SessionId,
+    ) -> Result<(Session, PersonId), ToolError> {
         let session = self.caller(caller).await?;
         match session.personal_agent.clone() {
             Some(person) => Ok((session, person)),
@@ -238,7 +248,7 @@ impl SessionManager {
     }
 
     /// Runs `command` on the hub for `person`, whose agent `caller` is.
-    async fn agent_command(
+    pub(super) async fn agent_command(
         &self,
         caller: &SessionId,
         person: &PersonId,
@@ -522,6 +532,7 @@ impl SessionManager {
                             text: input.prompt.clone(),
                             images: Vec::new(),
                             files: Vec::new(),
+                            reply_to: None,
                         },
                     )
                     .await
@@ -721,7 +732,7 @@ impl SessionManager {
     /// The id of the person's message the agent `caller`'s turn answers: the last message
     /// whose turn has not ended, or the one the turn goes on with after it was set aside. None
     /// while no turn runs, or one a note started does.
-    async fn answering(&self, caller: &SessionId) -> Option<PromptId> {
+    pub(super) async fn answering(&self, caller: &SessionId) -> Option<PromptId> {
         /// What a turn answers.
         enum Answers {
             Message(PromptId),
@@ -785,7 +796,7 @@ impl SessionManager {
 
     /// The first `found` gives, reading `caller`'s journal back from its last event, a page
     /// of [`RECENT`] at a time: a long turn's start may be thousands of events back.
-    async fn latest<T>(
+    pub(super) async fn latest<T>(
         &self,
         caller: &SessionId,
         mut found: impl FnMut(herder_protocol::Event) -> Option<T>,
@@ -870,6 +881,22 @@ mod tests {
     #[test]
     fn the_rules_say_how_to_keep_a_note_out_of_the_chats() {
         assert!(RULES.contains(&format!("`{}`", crate::hub::personal_agents::QUIET)));
+    }
+
+    #[test]
+    fn the_rules_have_each_request_answered_with_its_own_quoting_reply() {
+        assert!(!RULES.contains("one line each"));
+        for says in [
+            "Answer each request of a message with its own `reply`",
+            "one reply per task",
+            "quoting in `quote` the words of the request",
+            "Post later news on a task",
+            "After \nreplying, end the turn with only `(quiet)`",
+            "a summary across tasks or the answer to a message \nthat made no task stays a plain message",
+        ] {
+            let flat = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+            assert!(flat(RULES).contains(&flat(says)), "{says}");
+        }
     }
 
     #[test]

@@ -184,6 +184,7 @@ fn item(id: &str, body: ItemBody) -> Item {
         agent_message: None,
         follow_up: None,
         parent_call_id: None,
+        reply_to: None,
         id: ItemId::new(id),
         turn_id: turn(),
         body,

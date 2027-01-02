@@ -35,6 +35,7 @@ pub fn composed(
             text,
             images,
             files: Vec::new(),
+            reply_to: None,
         },
     }
 }
@@ -887,6 +888,7 @@ pub mod tests {
                 agent_message: None,
                 follow_up: None,
                 parent_call_id: None,
+                reply_to: None,
                 id: ItemId::new(id),
                 turn_id: TurnId::new("t1"),
                 body,
@@ -944,6 +946,7 @@ pub mod tests {
                     agent_message: None,
                     follow_up: None,
                     parent_call_id: None,
+                    reply_to: None,
                     id: ItemId::new("i6"),
                     turn_id: TurnId::new("t2"),
                     body: ItemBody::AssistantMessage { text: text.into() },

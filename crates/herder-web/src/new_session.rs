@@ -190,6 +190,7 @@ pub fn DraftSession(ctx: Ctx, target: Target, opened: Callback<Opened>) -> impl 
                         text: prompt,
                         images: attached.iter().map(|a| a.image.clone()).collect(),
                         files: Vec::new(),
+                        reply_to: None,
                     };
                     client
                         .send(host.clone(), prompt)

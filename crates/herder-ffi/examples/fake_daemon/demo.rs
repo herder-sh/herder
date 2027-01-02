@@ -1119,6 +1119,7 @@ impl Scenario<'_> {
                 text: prompt.into(),
                 images: Vec::new(),
                 files: Vec::new(),
+                reply_to: None,
             },
         ] {
             daemon
@@ -1169,6 +1170,7 @@ impl Scenario<'_> {
                 text: prompt.into(),
                 images: Vec::new(),
                 files: Vec::new(),
+                reply_to: None,
             },
         ] {
             daemon
@@ -1189,6 +1191,7 @@ impl Scenario<'_> {
                     text: text.into(),
                     images: Vec::new(),
                     files: Vec::new(),
+                    reply_to: None,
                 },
             )
             .await?;
@@ -2056,6 +2059,7 @@ fn reply(turn_id: &TurnId) -> Vec<Step> {
         agent_message: None,
         follow_up: None,
         parent_call_id: None,
+        reply_to: None,
         id: ItemId::new(format!("{turn_id}-reply")),
         turn_id: turn_id.clone(),
         body: ItemBody::AssistantMessage {
@@ -2083,6 +2087,7 @@ fn work(turn_id: &TurnId, rounds: usize, pause_ms: u64) -> Vec<Step> {
                 agent_message: None,
                 follow_up: None,
                 parent_call_id: None,
+                reply_to: None,
                 id: ItemId::new(id),
                 turn_id: turn_id.clone(),
                 body,
@@ -2142,6 +2147,7 @@ fn audit(turn_id: &TurnId) -> Vec<Step> {
                 agent_message: None,
                 follow_up: None,
                 parent_call_id: None,
+                reply_to: None,
                 id: ItemId::new(format!("{turn_id}-{id}")),
                 turn_id: turn_id.clone(),
                 body,

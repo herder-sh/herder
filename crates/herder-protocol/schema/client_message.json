@@ -1124,6 +1124,17 @@
                 "$ref": "#/$defs/Image"
               }
             },
+            "reply_to": {
+              "description": "The message of the session's main conversation the prompt answers, as the person\npicked Reply on it, and the words of it to quote. The daemon stamps it on the\nprompt's `user_message`, with the quote it keeps ([`crate::ReplyTo::quote`]), and\ntells the agent what was quoted. Refused with `not_found` for a message the\nsession does not hold. A daemon from before it ignores it.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ReplyTo"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "session_id": {
               "description": "Target session.",
               "$ref": "#/$defs/SessionId"
@@ -5992,6 +6003,17 @@
             }
           ]
         },
+        "reply_to": {
+          "description": "The message of the main conversation this `user_message` or `assistant_message`\nanswers, with the words of it that it quotes. Only the daemon sets it: on a person's\nprompt sent with `reply_to`, and on a personal agent's `reply`. A peer from before it\nignores it and shows the message without a quote.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReplyTo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "turn_id": {
           "description": "Turn the item belongs to.",
           "$ref": "#/$defs/TurnId"
@@ -7753,6 +7775,37 @@
           ]
         }
       }
+    },
+    "ReplyTo": {
+      "description": "The message a message answers, and what of it it quotes (`docs/specs/personal-agent.md`,\nDecided in #1782).",
+      "type": "object",
+      "properties": {
+        "item_id": {
+          "description": "The message answered: a `user_message` or `assistant_message` item of the same session's\nmain conversation.",
+          "$ref": "#/$defs/ItemId"
+        },
+        "quote": {
+          "description": "The words of it the reply quotes, on one line, at most [`MAX_REPLY_QUOTE_CHARS`]\ncharacters. On an item, the daemon's: part of the message's text, else the start of\nits first line. On `send_prompt`, what the client asks to quote, which the daemon keeps\nonly when the message holds it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task": {
+          "description": "The person's task the reply is about, the daemon's: on a personal agent's `reply` to\none, and on the person's answer to such a reply, whose prompt joins the task's `from`.\nWhat a client sends here is ignored.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LedgerEntryId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "item_id"
+      ]
     },
     "ResourceSettings": {
       "description": "The `[resources]` table.",

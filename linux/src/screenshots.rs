@@ -193,6 +193,7 @@ fn item(id: &str, turn: &str, body: ItemBody) -> EventBody {
             agent_message: None,
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: ItemId::new(id),
             turn_id: TurnId::new(turn),
             body,
@@ -371,6 +372,7 @@ pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
                 agent_message: None,
                 follow_up: None,
                 parent_call_id: None,
+                reply_to: None,
                 id: ItemId::new("a2"),
                 turn_id: TurnId::new("t2"),
                 body: ItemBody::AssistantMessage {

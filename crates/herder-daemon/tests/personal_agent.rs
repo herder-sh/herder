@@ -62,7 +62,8 @@ const PR: &str = "https://github.com/org/app/pull/7";
 static LIMITED: AtomicBool = AtomicBool::new(false);
 
 /// A provider whose agent asks "A or B?" on a prompt of `Ask.`, then answers with the pull
-/// request it opened; asks for approval on `Approve.`; works on a prompt of `Hang.` until stopped,
+/// request it opened; asks for approval on `Approve.`; works on a prompt of `Hang.`, or one
+/// that starts `Hang:`, until stopped,
 /// and on `Chatter.` too, after 600 lines of output; runs a tool call that never returns on
 /// `Long tool.`, and one that takes a second on `Short tool.` and [`CROSSES`] on `Crosses.`,
 /// hearing nothing meanwhile; ignores being stopped on `Stubborn.`, and exits then on
@@ -78,6 +79,7 @@ fn tool_call(turn_id: &TurnId, name: &str, input: Value) -> Item {
         agent_message: None,
         follow_up: None,
         parent_call_id: None,
+        reply_to: None,
         id: ItemId::new(format!("call-{turn_id}")),
         turn_id: turn_id.clone(),
         body: ItemBody::ToolCall {
@@ -92,6 +94,7 @@ fn reply(turn_id: TurnId, text: String) -> Vec<AdapterEvent> {
         agent_message: None,
         follow_up: None,
         parent_call_id: None,
+        reply_to: None,
         id: ItemId::new(format!("item-{turn_id}")),
         turn_id: turn_id.clone(),
         body: ItemBody::AssistantMessage { text },
@@ -170,7 +173,7 @@ impl Adapter for Scripted {
                                 let _ = events.send(failed).await;
                                 tokio::time::sleep(Duration::from_millis(300)).await;
                                 break;
-                            } else if text == "Hang." {
+                            } else if text == "Hang." || text.starts_with("Hang:") {
                                 blocked = Some(turn_id);
                             } else if text == "Chatter." {
                                 for n in 0..600 {
@@ -178,6 +181,7 @@ impl Adapter for Scripted {
                                         agent_message: None,
                                         follow_up: None,
                                         parent_call_id: None,
+                                        reply_to: None,
                                         id: ItemId::new(format!("line-{n}-{turn_id}")),
                                         turn_id: turn_id.clone(),
                                         body: ItemBody::AssistantMessage {
@@ -812,6 +816,7 @@ impl Daemon {
             text: text.into(),
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         };
         self.sessions
             .handle(UserId::new(by.as_str()), prompt)
@@ -1076,6 +1081,7 @@ async fn the_agent_runs_big_and_small_work_and_moves_to_another_machine() {
         text: "Make it blue too.".into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     daemon
         .sessions
@@ -1817,6 +1823,7 @@ async fn write(daemon: &Daemon, alice: &PersonId, session: &SessionId, text: &st
         text: text.into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     daemon
         .sessions
@@ -4168,4 +4175,222 @@ async fn an_owners_agent_runs_its_work_in_full_access_and_a_members_in_the_proje
         .await;
     let helper = SessionId::new(helper["child"].as_str().unwrap());
     assert_eq!(mode_of(&daemon, &helper).await, PermissionMode::Ask);
+}
+
+/// The item of `session`'s journal whose id is `id`, once there is one.
+async fn item_of(daemon: &Daemon, session: &SessionId, id: &str) -> (Item, Option<UserId>) {
+    daemon
+        .until(session, |event| match &event.body {
+            EventBody::ItemAdded { item } if item.id.as_str() == id => {
+                Some((item.clone(), event.by.clone()))
+            }
+            _ => None,
+        })
+        .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_agent_replies_quoting_what_it_answers_and_a_reply_to_it_joins_its_task() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (hub, alice, mac, agent) = with_agent(tmp.path()).await;
+    let mut tools = mac.connect(&agent);
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    while hub.agent().await.session.map(|s| s.session_id) != Some(agent.clone()) {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the hub never knew the agent"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    // A message with two requests; its turn runs while the agent makes a task of each.
+    let asked = "Hang: check why invites land in spam\nand upgrade Stripe to v15";
+    write(&mac, &alice, &agent, asked).await;
+    runs(&mac, &agent, asked).await;
+    let message = message_id(&mac, &agent, asked).await;
+    let stripe = put(
+        &mut tools,
+        json!({ "goal": "Upgrade Stripe", "status": "active" }),
+    )
+    .await;
+    let invites = put(
+        &mut tools,
+        json!({ "goal": "Invites in spam", "status": "active" }),
+    )
+    .await;
+
+    // A reply to a task answers the message it came from, quoting the words asked for.
+    let answered = tools
+        .ok(
+            "reply",
+            json!({ "text": "On it.", "task": stripe, "quote": " upgrade Stripe  to v15" }),
+        )
+        .await;
+    assert_eq!(answered["message"], json!(message), "{answered}");
+    assert_eq!(answered["quote"], "upgrade Stripe to v15", "{answered}");
+    let on_it = answered["item_id"].as_str().unwrap().to_owned();
+    let (item, by) = item_of(&mac, &agent, &on_it).await;
+    assert_eq!(by, None);
+    assert_eq!(
+        item.body,
+        ItemBody::AssistantMessage {
+            text: "On it.".into()
+        }
+    );
+    assert_eq!(
+        item.reply_to,
+        Some(Box::new(herder_protocol::ReplyTo {
+            item_id: ItemId::new(&message),
+            quote: Some("upgrade Stripe to v15".into()),
+            task: Some(herder_protocol::LedgerEntryId::new(&stripe)),
+        }))
+    );
+    let running = mac
+        .journal(&agent)
+        .await
+        .iter()
+        .rev()
+        .find_map(|event| match &event.body {
+            EventBody::TurnStarted { turn_id } => Some(turn_id.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(item.turn_id, running, "it is the running turn's");
+
+    // Words the message does not hold fall back to its start; a message with two tasks names
+    // neither.
+    let checking = tools
+        .ok(
+            "reply",
+            json!({ "text": "Checking.", "message": message, "quote": "downgrade Stripe" }),
+        )
+        .await;
+    assert_eq!(checking["quote"], "Hang: check why invites land in spam");
+    let (item, _) = item_of(&mac, &agent, checking["item_id"].as_str().unwrap()).await;
+    let reply_to = item.reply_to.unwrap();
+    assert_eq!(
+        (reply_to.quote.as_deref(), reply_to.task),
+        (Some("Hang: check why invites land in spam"), None)
+    );
+
+    // Unknown targets, both at once, and secrets are refused.
+    let unknown = tools
+        .fails("reply", json!({ "text": "Hm.", "task": "01J9NOSUCHTASK" }))
+        .await;
+    assert_eq!(unknown["code"], "not_found", "{unknown}");
+    let unknown = tools
+        .fails(
+            "reply",
+            json!({ "text": "Hm.", "message": "01J9NOSUCHMESSAGE" }),
+        )
+        .await;
+    assert_eq!(unknown["code"], "not_found", "{unknown}");
+    let on_the_agent = tools
+        .fails("reply", json!({ "text": "Hm.", "message": on_it }))
+        .await;
+    assert_eq!(on_the_agent["code"], "not_found", "{on_the_agent}");
+    let both = tools
+        .fails(
+            "reply",
+            json!({ "text": "Hm.", "message": message, "task": invites }),
+        )
+        .await;
+    assert_eq!(both["code"], "invalid_arguments", "{both}");
+    let refused = tools
+        .fails(
+            "reply",
+            json!({ "text": "ghp_abcdefghijklmnopqrstuvwxyz0123", "task": invites }),
+        )
+        .await;
+    assert_eq!(refused["code"], "not_allowed", "{refused}");
+    let stop = CommandBody::Interrupt {
+        session_id: agent.clone(),
+    };
+    mac.sessions
+        .handle(UserId::new(alice.as_str()), stop)
+        .await
+        .unwrap();
+    finished(&mac, &agent, 2).await;
+    // With no turn running, there is nothing to reply in.
+    let idle = tools
+        .fails("reply", json!({ "text": "Late.", "task": invites }))
+        .await;
+    assert_ne!(idle["code"], "not_found", "{idle}");
+
+    // The person replies to the agent's reply about Stripe: the prompt quotes it, the agent
+    // learns what was quoted, and the prompt joins that task.
+    let reply = |item_id: &str, quote: Option<&str>| CommandBody::SendPrompt {
+        session_id: agent.clone(),
+        text: "Ship it.".into(),
+        images: Vec::new(),
+        files: Vec::new(),
+        reply_to: Some(herder_protocol::ReplyTo {
+            item_id: ItemId::new(item_id),
+            quote: quote.map(str::to_owned),
+            task: Some(herder_protocol::LedgerEntryId::new(&invites)),
+        }),
+    };
+    let by = UserId::new(alice.as_str());
+    mac.sessions
+        .handle(by.clone(), reply(&on_it, Some("not said")))
+        .await
+        .unwrap();
+    let shipped = message_id(&mac, &agent, "Ship it.").await;
+    let (item, _) = item_of(&mac, &agent, &shipped).await;
+    assert_eq!(
+        item.reply_to,
+        Some(Box::new(herder_protocol::ReplyTo {
+            item_id: ItemId::new(&on_it),
+            quote: Some("On it.".into()),
+            task: Some(herder_protocol::LedgerEntryId::new(&stripe)),
+        })),
+        "the quote and the task are the daemon's"
+    );
+    mac.until(&agent, |event| match &event.body {
+        EventBody::ItemAdded { item } => match &item.body {
+            ItemBody::AssistantMessage { text }
+                if text == "Done: (Replying to your message: \"On it.\")\n\nShip it." =>
+            {
+                Some(())
+            }
+            _ => None,
+        },
+        _ => None,
+    })
+    .await;
+    let deadline = tokio::time::Instant::now() + TIMEOUT;
+    loop {
+        let listed = tools.ok("ledger", json!({ "action": "list" })).await;
+        let from = |id: &str| {
+            listed["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|entry| entry["entry_id"] == id)
+                .unwrap()["from"]
+                .clone()
+        };
+        assert_eq!(from(&invites), json!([message]), "{listed}");
+        if from(&stripe) == json!([message, shipped]) {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the reply never joined its task: {listed}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    // A reply to a message the session does not hold is refused.
+    let refused = mac
+        .sessions
+        .handle(by, reply("01J9NOSUCHMESSAGE", None))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused.code,
+        herder_protocol::ErrorCode::NotFound,
+        "{refused:?}"
+    );
+    drop(hub);
 }

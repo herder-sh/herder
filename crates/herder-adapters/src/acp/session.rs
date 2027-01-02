@@ -692,6 +692,7 @@ impl Session {
                 agent_message: None,
                 follow_up: None,
                 parent_call_id: None,
+                reply_to: None,
                 id: id.clone(),
                 turn_id: turn.id.clone(),
                 body,
@@ -728,6 +729,7 @@ impl Session {
             agent_message: None,
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: text.id,
             turn_id: turn.id.clone(),
             body,
@@ -807,6 +809,7 @@ impl Session {
             agent_message: None,
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: tool.id.clone(),
             turn_id: turn.id.clone(),
             body: ItemBody::ToolCall {
@@ -837,6 +840,7 @@ impl Session {
             agent_message: None,
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id,
             turn_id: turn.id.clone(),
             body: ItemBody::ToolResult {
@@ -953,6 +957,7 @@ mod tests {
             agent_message: None,
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: ItemId::new(id),
             turn_id: turn.clone(),
             body,
@@ -1013,6 +1018,7 @@ mod tests {
             }),
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: ItemId::new("prompt"),
             turn_id: TurnId::new("turn"),
             body: ItemBody::UserMessage {

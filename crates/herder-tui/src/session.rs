@@ -186,6 +186,9 @@ pub enum ToolApproval {
 }
 
 /// One completed entry of the transcript.
+// Most entries are items, so boxing `Item` would add an allocation to nearly every entry to
+// save space on the few small ones.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Entry {
     /// A transcript item, complete.

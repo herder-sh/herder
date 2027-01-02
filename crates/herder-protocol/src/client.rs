@@ -298,6 +298,13 @@ pub enum CommandBody {
         /// [`crate::MAX_PROMPT_ATTACHMENT_BYTES`] together.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         files: Vec<PromptFile>,
+        /// The message of the session's main conversation the prompt answers, as the person
+        /// picked Reply on it, and the words of it to quote. The daemon stamps it on the
+        /// prompt's `user_message`, with the quote it keeps ([`crate::ReplyTo::quote`]), and
+        /// tells the agent what was quoted. Refused with `not_found` for a message the
+        /// session does not hold. A daemon from before it ignores it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reply_to: Option<crate::ReplyTo>,
     },
     /// Fetch the bytes of an image or file a prompt of the session carried; answered with
     /// `attachment`. It changes nothing, so a resend is answered afresh.

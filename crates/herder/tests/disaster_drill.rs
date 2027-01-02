@@ -126,6 +126,7 @@ impl Adapter for Agent {
                         agent_message: None,
                         follow_up: None,
                         parent_call_id: None,
+                        reply_to: None,
                         id: ItemId::new(format!("reply-{turn_id}")),
                         turn_id: turn_id.clone(),
                         body: ItemBody::AssistantMessage {
@@ -623,6 +624,7 @@ impl Client {
             text: text.into(),
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         })
         .await
         .map(drop)

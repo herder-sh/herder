@@ -378,6 +378,7 @@ fn seed_images(dir: &Path, sessions: usize, prompts: usize) {
                 agent_message: None,
                 follow_up: None,
                 parent_call_id: None,
+                reply_to: None,
                 id: ItemId::new(format!("item-{id}")),
                 turn_id: TurnId::new("turn"),
                 body: ItemBody::UserMessage {
@@ -694,6 +695,7 @@ async fn refusal(client: &Client, hub: &HostId, session: &str) -> herder_protoco
         text: "hi".into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     match client.send(hub.clone(), command).await {
         Err(Error::Rejected { info: error }) => error,
@@ -2028,6 +2030,7 @@ async fn the_hub_pushes_an_answer_to_a_users_prompt_once() {
                 agent_message: None,
                 follow_up: None,
                 parent_call_id: None,
+                reply_to: None,
                 id: ItemId::new(ulid::Ulid::generate().to_string()),
                 turn_id: turn.clone(),
                 body,
@@ -2521,6 +2524,7 @@ async fn a_paired_host_runs_on_the_hubs_cliproxyapi_with_the_key_it_minted_until
                 text: "Refactor the parser.".into(),
                 images: Vec::new(),
                 files: Vec::new(),
+                reply_to: None,
             };
             sessions.handle(alice, prompt).await.unwrap();
         })
@@ -2854,6 +2858,7 @@ async fn each_hub_login_is_an_account_pinned_to_it_that_fails_over_to_hub() {
                 text: "Refactor the parser.".into(),
                 images: Vec::new(),
                 files: Vec::new(),
+                reply_to: None,
             };
             sessions.handle(alice, prompt).await.unwrap();
         })
