@@ -36,7 +36,7 @@ explain() {
   echo "--- the system's log on the app"
   xcrun simctl spawn "$watch" log show --last 3m --style compact \
     --predicate "process != \"herder\" AND (eventMessage CONTAINS \"$bundle\" OR eventMessage CONTAINS \"$pid\")" |
-    grep -iE 'terminat|exit|kill|crash|jetsam|watchdog|suspend' | tail -60 || true
+    grep -iE 'terminat|exit|kill|crash|jetsam|watchdog|suspend|uninstall' | tail -60 || true
   for _ in 1 2 3 4 5 6; do
     [ -z "$(crashes "$since")" ] || break
     sleep 5
@@ -49,9 +49,10 @@ explain() {
   done <<<"$found"
 }
 
-# Launches the app and fails if it is gone after ten seconds.
+# Launches the app and fails if it is gone after ten seconds. $2 counts the times the simulator
+# uninstalled it meanwhile.
 launch() {
-  local label=$1 since result attempt pid alive=""
+  local label=$1 removals=${2:-0} since result attempt pid alive=""
   since=$(mktemp)
   xcrun simctl bootstatus "$watch" -b >/dev/null || return 1
   for attempt in 1 2 3; do
@@ -80,8 +81,16 @@ launch() {
   echo "--- the app's log ($label)"
   xcrun simctl spawn "$watch" log show --last 1m --style compact --predicate 'process == "herder"' | tail -40 || true
   if [ -z "$alive" ]; then
-    echo "::error::the watch app died at launch ($label)"
     explain "$pid" "$since"
+    # Paired, the simulator can uninstall the app minutes after it booted, which ends it. An app
+    # that died by itself is still installed.
+    if [[ $removals -lt 2 && -z $(crashes "$since") ]] &&
+      ! xcrun simctl get_app_container "$watch" "$bundle" >/dev/null 2>&1; then
+      echo "::warning::the simulator uninstalled the watch app while it ran ($label)"
+      launch "$label" $((removals + 1))
+      return
+    fi
+    echo "::error::the watch app died at launch ($label)"
     return 1
   fi
   echo "the watch app runs ($label)"
