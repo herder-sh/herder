@@ -21,6 +21,11 @@ case "$image" in
   *) echo "unknown image $image" >&2; exit 1 ;;
 esac
 
+# The fingerprint of an armored public key.
+fingerprint() {
+  gpg --show-keys --with-colons "$1" | awk -F: '$1 == "fpr" { print $10; exit }'
+}
+
 # The once-setup, exactly as herder.sh, README.md and linux/packaging/repo/README.md give it.
 case "$distro" in
   arch)
@@ -55,6 +60,17 @@ EOF
     noninteractive='s/dnf install/dnf install -y/'
     ;;
 esac
+
+# A PR from Dependabot or a fork gets no secrets, so a throwaway key signs its repo, which the
+# published fingerprint in the setup doesn't match: trust the repo's own key instead.
+# packages.yml has by then refused any other repo that isn't signed with herder's key.
+here=$(cd "$(dirname "$0")" && pwd)
+if ! cmp -s "$repo/herder.asc" "$here/herder.asc"; then
+  published=$(fingerprint "$here/herder.asc")
+  own=$(fingerprint "$repo/herder.asc")
+  echo "=== the repo is signed with $own, not herder's key"
+  setup=$(printf '%s\n' "$setup" | sed "s/$published/$own/")
+fi
 
 # Serves a copy of the repo at BASE, with herder.repo pointing there instead of herder.sh, and
 # runs the setup in a fresh container. TAMPER corrupts one file of the copy first.
