@@ -1204,10 +1204,12 @@ impl TasksPage {
             self.counts.remove(&child);
         }
         if drawn.mode == Mode::Board {
-            self.counts.append(&text(
+            let counts = text(
                 &task_board::counts_words(&drawn.board.counts),
                 &["ds-status"],
-            ));
+            );
+            counts.set_wrap(false);
+            self.counts.append(&counts);
         }
         let mut names = vec!["All projects".to_owned()];
         names.extend(drawn.projects.iter().map(|(_, name)| name.clone()));
