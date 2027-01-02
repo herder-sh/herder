@@ -37,7 +37,7 @@ expression: terminal.backend()
 "                                             "
 "                                             "
 " +----------------------------------------+  "
-" | Write a prompt...                      |  "
+" | Ask for changes, or describe what t... |  "
 " |                                        |  "
 " +----------------------------------------+  "
 "           claude-opus - ask  claude-main    "

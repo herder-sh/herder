@@ -22,7 +22,6 @@ use ratatui::widgets::Widget;
 use crate::app::App;
 use crate::fork;
 use crate::mouse::{Click, Hits, List as Rows};
-use crate::ui::Tone;
 use crate::ui::dialog::{Dialog, PAD_X, Size};
 use crate::ui::fit;
 use crate::ui::hints::Hint;
@@ -65,7 +64,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, hits: &mut Hits) {
     if let Some(dead) = app.fleet_host(&dialog.session).filter(|host| !host.online) {
         source.insert(
             0,
-            Span::styled(format!("{} ", ui.glyphs.disconnected), ui.failure()),
+            Span::styled(format!("{} ", ui.glyphs.disconnected), ui.muted()),
         );
         source.push(Span::styled(
             format!(
@@ -89,7 +88,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, hits: &mut Hits) {
         .iter()
         .map(|target| {
             Row::item(Line::from(vec![
-                Span::styled(ui.glyphs.connected, ui.tone(Tone::Success)),
+                Span::styled(ui.glyphs.connected, ui.secondary()),
                 Span::raw(" "),
                 Span::styled(target.name.clone(), ui.text()),
             ]))

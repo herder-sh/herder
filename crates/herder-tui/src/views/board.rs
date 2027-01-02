@@ -4,20 +4,19 @@
 //! ```text
 //!  board · 9 sessions · 6 to act on                                  attention first
 //!
-//! ▶ ◉ needs you          ask-port                                               box
-//!   ✗ CI failed     #21  health                                                 box
+//! ▶ ● Needs you          ask-port                                               box
+//!   ✕ CI failed     #21  health                                                 box
 //!   ● ready to merge #24 docs                                                laptop
 //! ```
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 
 use crate::app::{App, Focus};
 use crate::board::{Card, Work};
 use crate::mouse::{Click, Hits, List as Rows, Wheel};
-use crate::ui::Tone;
 use crate::ui::Ui;
 use crate::ui::list::{ListView, Row};
 use crate::ui::state::{self, State};
@@ -121,9 +120,9 @@ fn style(ui: Ui, work: Work) -> Style {
     match work {
         Work::NeedsYou => state::style(ui, State::NeedsYou),
         Work::CiFailed | Work::ChangesRequested | Work::Conflicting => ui.failure(),
-        Work::ReadyToMerge => Style::new().fg(theme.success).add_modifier(Modifier::BOLD),
+        Work::ReadyToMerge => ui.strong(),
         Work::Working => state::style(ui, State::Running),
-        Work::WaitingOnCi => ui.tone(Tone::Warning),
+        Work::WaitingOnCi => ui.secondary(),
         Work::PrOpen => Style::new().fg(theme.pr_open),
         Work::Merged => Style::new().fg(theme.pr_merged),
         Work::Idle => ui.muted(),

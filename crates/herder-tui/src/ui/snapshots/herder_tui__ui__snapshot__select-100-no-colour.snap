@@ -9,7 +9,7 @@ expression: dump(&buffer)
 |behind              │  search   cl                                             │                    |
 |behind              │                                                          │                    |
 |behind              │  same provider · conversation continues                  │                    |
-|behind              │   ● claude-main                                  5h 38%  │                    |
+|behind              │   ⠋ claude-main                                  5h 38%  │                    |
 |behind              │ ▶ ○ claude-alt                                    5h 4%  │                    |
 |behind              │                                                          │                    |
 |behind              │  other provider · replays the transcript                 │                    |

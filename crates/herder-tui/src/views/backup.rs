@@ -23,7 +23,6 @@ use ratatui::widgets::Widget;
 
 use crate::app::App;
 use crate::backup::{Backup, Known, Step};
-use crate::ui::Tone;
 use crate::ui::dialog::{Dialog, PAD_X, Size};
 use crate::ui::fit;
 use crate::ui::hints::Hint;
@@ -61,7 +60,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, backup: &Backup) {
         if let Some(first) = lines.first_mut() {
             first.spans.insert(
                 0,
-                Span::styled(format!("{} ", ui.glyphs.connected), ui.tone(Tone::Success)),
+                Span::styled(format!("{} ", ui.glyphs.connected), ui.secondary()),
             );
         }
         lines
@@ -101,7 +100,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, backup: &Backup) {
         (Step::ConfirmStop, _) => {
             top.push(Line::styled(
                 format!("Stop backing {name} up?"),
-                ui.tone(Tone::Warning),
+                ui.strong(),
             ));
             top.push(Line::default());
             top.extend(wrapped(
@@ -136,7 +135,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, backup: &Backup) {
         (Step::Choose, Some(Known::Linked(linked))) => {
             let hub = app.paired_hub(linked);
             let line = vec![
-                Span::styled(format!("{} ", ui.glyphs.connected), ui.tone(Tone::Success)),
+                Span::styled(format!("{} ", ui.glyphs.connected), ui.secondary()),
                 Span::styled(format!("{name} backs up to "), ui.text()),
                 Span::styled(
                     hub.map_or("a hub", |v| v.name.as_str()).to_owned(),
@@ -176,7 +175,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, backup: &Backup) {
                     .iter()
                     .map(|hub| {
                         Row::item(Line::from(vec![
-                            Span::styled(ui.glyphs.connected, ui.tone(Tone::Success)),
+                            Span::styled(ui.glyphs.connected, ui.secondary()),
                             Span::raw(" "),
                             Span::styled(hub.name.clone(), ui.text()),
                         ]))

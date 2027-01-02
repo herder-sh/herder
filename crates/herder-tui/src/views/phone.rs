@@ -222,7 +222,7 @@ fn summary(app: &App, ui: Ui, room: u16) -> Line<'static> {
         .filter(|m| matches!(m.connection, ConnectionState::Disconnected { .. }))
         .map(|m| {
             [
-                Span::styled(ui.glyphs.disconnected, ui.failure()),
+                Span::styled(ui.glyphs.disconnected, ui.muted()),
                 Span::styled(format!(" {} offline", m.name), ui.secondary()),
             ]
         })

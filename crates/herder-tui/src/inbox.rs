@@ -324,7 +324,7 @@ impl App {
                     };
                     let mut text = TextArea::default();
                     text.set_cursor_line_style(Style::new());
-                    text.set_placeholder_text("Type an answer…");
+                    text.set_placeholder_text("Answer, or send a message");
                     self.inbox.answer = Some(Typed {
                         request,
                         turn_id,

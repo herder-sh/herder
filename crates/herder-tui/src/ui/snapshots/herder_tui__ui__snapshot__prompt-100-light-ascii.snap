@@ -8,7 +8,7 @@ expression: dump(&buffer)
 |╰─────────────────────────────────────────────────────────────────────── claude-main - opus - ask ─╯|
 |                                                                                                    |
 |╭──────────────────────────────────────────────────────────────────────────────────────────────────╮|
-|│ Write a prompt...                                                                                │|
+|│ Ask for changes, or describe what to build                                                       │|
 |│                                                                                                  │|
 |╰─────────────────────────────────────────────────────────────────────── claude-main - opus - ask ─╯|
 |                                                                                                    |
@@ -44,10 +44,10 @@ expression: dump(&buffer)
  8  84..97  fg=#7a7a7e bg=#ffffff
  8  97..100 fg=#d4d4d4 bg=#ffffff
  9   0..100 fg=#1d1d1f bg=#ffffff
-10   0..100 fg=#b35c00 bg=#ffffff
-11   0..1   fg=#b35c00 bg=#ffffff
+10   0..100 fg=#007aff bg=#ffffff
+11   0..1   fg=#007aff bg=#ffffff
 11   1..2   fg=#1d1d1f bg=#ffffff
 11   2..3   fg=#1d1d1f bg=#ffffff REVERSED
 11   3..99  fg=#1d1d1f bg=#ffffff
-11  99..100 fg=#b35c00 bg=#ffffff
-12   0..100 fg=#b35c00 bg=#ffffff
+11  99..100 fg=#007aff bg=#ffffff
+12   0..100 fg=#007aff bg=#ffffff

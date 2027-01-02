@@ -3,15 +3,15 @@ source: crates/herder-tui/src/ui/snapshot.rs
 expression: dump(&buffer)
 ---
 | attention                                                                                 priority |
-|▶ ◉ docs · app                                                                                  box |
+|▶ ● docs · app                                                                                  box |
 |    escalated: exceeds authority                                                                    |
 |    Which heading level should the API page use?                                                    |
-|  ✗ deploy-preview · infra                                                                      box |
+|  ✕ deploy-preview · infra                                                                      box |
 |  ✓ fix-login · app                                                                             box |
-|  ● a rather long session title that has to give way · herder                                    m2 |
+|  ⠋ a rather long session title that has to give way · herder                                    m2 |
 |                                                                                                    |
 | idle                                                                                               |
-|  ◌ queued · app                                                                                 m2 |
+|  ◷ queued · app                                                                                 m2 |
 |  ○ write tests · app                                                                           box |
 |                                                                                                    |
 
@@ -41,17 +41,13 @@ expression: dump(&buffer)
  4  96..99  fg=DarkGray bg=Reset
  4  99..100 fg=Reset bg=Reset
  5   0..1   fg=LightBlue bg=Reset
- 5   1..2   fg=Reset bg=Reset
- 5   2..3   fg=Green bg=Reset
- 5   3..13  fg=Reset bg=Reset
+ 5   1..13  fg=Reset bg=Reset
  5  13..19  fg=DarkGray bg=Reset
  5  19..96  fg=Reset bg=Reset
  5  96..99  fg=DarkGray bg=Reset
  5  99..100 fg=Reset bg=Reset
  6   0..1   fg=LightBlue bg=Reset
- 6   1..2   fg=Reset bg=Reset
- 6   2..3   fg=LightBlue bg=Reset
- 6   3..52  fg=Reset bg=Reset
+ 6   1..52  fg=Reset bg=Reset
  6  52..61  fg=DarkGray bg=Reset
  6  61..97  fg=Reset bg=Reset
  6  97..99  fg=DarkGray bg=Reset

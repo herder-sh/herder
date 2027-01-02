@@ -2,12 +2,12 @@
 source: crates/herder-tui/src/ui/snapshot.rs
 expression: dump(&buffer)
 ---
-| 5h    ━━━━━━━━━━━━━━━━━━━━  38%  |
-| week  ━━━━━━━━━━━━━━━━━━━━  74%  |
-| day   ━━━━━━━━━━━━━━━━━━━━  91%  |
-| idle  ━━━━━━━━━━━━━━━━━━━━   0%  |
+| Session ━━━━━━━━━━━━━━━━━━━━  38% used|
+| Weekly  ━━━━━━━━━━━━━━━━━━━━  74% used|
+| Daily   ━━━━━━━━━━━━━━━━━━━━ 100% used|
+| Idle    ━━━━━━━━━━━━━━━━━━━━   0% used|
 
- 0   0..34  fg=Reset bg=Reset
- 1   0..34  fg=Reset bg=Reset
- 2   0..34  fg=Reset bg=Reset
- 3   0..34  fg=Reset bg=Reset
+ 0   0..39  fg=Reset bg=Reset
+ 1   0..39  fg=Reset bg=Reset
+ 2   0..39  fg=Reset bg=Reset
+ 3   0..39  fg=Reset bg=Reset

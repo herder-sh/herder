@@ -387,8 +387,8 @@ fn sessions_show_status_and_the_task_tree() {
     // A state is a glyph in its colour: "needs you" stands out.
     let buffer = terminal.backend().buffer();
     let row = |y: u16| (0..80).map(|x| buffer[(x, y)].symbol()).collect::<String>();
-    let y = (0..12).find(|&y| row(y).contains("◉ app · api")).unwrap();
-    let x = (0..80).find(|&x| buffer[(x, y)].symbol() == "◉").unwrap();
+    let y = (0..12).find(|&y| row(y).contains("● app · api")).unwrap();
+    let x = (0..80).find(|&x| buffer[(x, y)].symbol() == "●").unwrap();
     assert_eq!(buffer[(x, y)].fg, Color::Yellow);
 }
 
@@ -452,7 +452,7 @@ fn an_offline_hosts_session_is_read_only_and_offers_the_fork() {
             // selected session.
             let screen = render(&mut app, width, height).backend().to_string();
             // In ASCII, as on a phone.
-            assert!(screen.contains("offline - 2h 5m ago"), "{screen}");
+            assert!(screen.contains("Offline - 2h 5m ago"), "{screen}");
             assert!(screen.contains("F fork"), "{screen}");
         }
         press(&mut app, KeyCode::Enter);
@@ -803,13 +803,14 @@ fn the_session_list_badges_each_sessions_prs() {
     app.layout.sidebar = 34;
     let terminal = render(&mut app, 80, 10);
     insta::assert_snapshot!(terminal.backend());
-    // The badge's number takes its PR state's colour, its marks the checks'.
+    // The badge's number takes its PR state's colour, neutral while open; its marks the
+    // checks'.
     let buffer = terminal.backend().buffer();
     let row = |y: u16| (0..40).map(|x| buffer[(x, y)].symbol()).collect::<String>();
     let s2 = (0..10).find(|&y| row(y).contains("#7")).unwrap();
     let at = row(s2).find("#7").unwrap();
     let x = u16::try_from(row(s2)[..at].chars().count()).unwrap();
-    assert_eq!(buffer[(x, s2)].fg, Color::Green);
+    assert_eq!(buffer[(x, s2)].fg, Color::Reset);
     assert_eq!(buffer[(x + 3, s2)].symbol(), "✓");
 }
 
@@ -2280,7 +2281,7 @@ fn usage_reset_wait_shows_its_deadline() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
-        shown.contains("waiting for limit reset") && shown.contains("21:20 UTC"),
+        shown.contains("Waiting for the usage limit") && shown.contains("until 21:20 UTC"),
         "{shown}"
     );
     assert!(!shown.contains("waiting for capacity"), "{shown}");
@@ -2506,14 +2507,14 @@ fn the_composer_keeps_the_mode_whole_on_its_status_row() {
         // turn, the meta and the usage, the usage last.
         let prompt = rows
             .iter()
-            .position(|row| row.contains("Write a prompt"))
+            .position(|row| row.contains("Ask for changes"))
             .unwrap();
         let status = &rows[prompt + 3];
-        assert!(status.contains("working"), "{rows:#?}");
+        assert!(status.contains("Working"), "{rows:#?}");
         assert!(status.contains("full access"), "{rows:#?}");
         if width >= super::NARROW {
             assert!(
-                status.contains("full access  claude-main 5h 38%"),
+                status.contains("full access  claude-main Session 38% used"),
                 "{rows:#?}"
             );
             // The bar starts with its mode badge: hints that do not fit are left out whole.
@@ -2537,7 +2538,7 @@ fn only_full_access_stands_out_on_the_status_row() {
         let rows = screen_rows(&terminal, 0);
         let y = rows
             .iter()
-            .position(|row| row.contains("working") && row.contains(word))
+            .position(|row| row.contains("Working") && row.contains(word))
             .unwrap_or_else(|| panic!("{rows:#?}"));
         let x = rows[y][..rows[y].find(word).unwrap()].chars().count();
         let cell = &buffer[(u16::try_from(x).unwrap(), u16::try_from(y).unwrap())];
@@ -2557,11 +2558,14 @@ fn a_long_model_gives_way_to_the_permission_mode() {
     let rows = screen_rows(&terminal, 0);
     let prompt = rows
         .iter()
-        .position(|row| row.contains("Write a prompt"))
+        .position(|row| row.contains("Ask for changes"))
         .unwrap();
     // On the status row the model gives way, and the mode and the usage stay whole.
     let status = &rows[prompt + 3];
-    assert!(status.contains("full access  5h 38%"), "{rows:#?}");
+    assert!(
+        status.contains("full access  Session 38% used"),
+        "{rows:#?}"
+    );
     // No stub of a model name: whole or not at all.
     assert!(!status.contains("claude"), "{rows:#?}");
 }
@@ -2772,9 +2776,9 @@ fn the_prompt_box_reads_as_an_input() {
                 let screen = rows.join("\n");
                 let text = rows
                     .iter()
-                    .position(|row| row.contains("Write a prompt"))
+                    .position(|row| row.contains("Ask for changes"))
                     .unwrap_or_else(|| panic!("{screen}"));
-                let at = rows[text].find("Write a prompt").unwrap();
+                let at = rows[text].find("Ask for changes").unwrap();
                 let x = u16::try_from(rows[text][..at].chars().count()).unwrap();
                 let y = u16::try_from(text).unwrap();
                 // The cursor, a space, then the placeholder; unfocused, no cursor.
@@ -2802,9 +2806,11 @@ fn the_prompt_box_reads_as_an_input() {
                 assert!(!bottom.contains("claude-opus"), "{screen}");
                 // One status row under the box: the turn, then the meta and the usage.
                 let status = &rows[text + 3];
-                assert_eq!(status.contains("working"), running, "{screen}");
-                assert!(status.contains("claude-opus"), "{screen}");
-                assert!(status.contains("38%"), "{screen}");
+                assert_eq!(status.contains("Working"), running, "{screen}");
+                // On a phone, while a turn runs, the model gives way to the usage.
+                let model = !(running && width < super::NARROW);
+                assert_eq!(status.contains("claude-opus"), model, "{screen}");
+                assert!(status.contains("38% used"), "{screen}");
             }
         }
     }
@@ -3276,4 +3282,79 @@ fn the_personal_agent_is_pinned_and_its_helper_is_a_card() {
     app.open = Some(fake::key("v", "a1"));
     app.focus = Focus::Transcript;
     narrow_and_wide("personal_agent", &mut app);
+}
+
+#[test]
+fn a_usage_limit_reads_as_a_wait_not_a_failure() {
+    let mut app = limit_reset();
+    app.glyphs = Some(crate::ui::glyphs::Glyphs::Unicode);
+    let session = app.open_session().unwrap();
+    let (rows, _) = super::transcript::rows(&app, session, 80);
+    let text: Vec<String> = rows.iter().map(|row| row.line.to_string()).collect();
+    let shown = text.join("\n");
+    assert!(shown.contains("◷ Waiting · until 21:20"), "{shown}");
+    assert!(
+        shown.contains("claude-main reached its Claude session limit."),
+        "{shown}"
+    );
+    assert!(!shown.contains("turn failed"), "{shown}");
+    // Nothing of it in the failure colour.
+    let theme = app.ui().theme.clone();
+    let limit = text.iter().position(|row| row.contains("Waiting")).unwrap();
+    for row in &rows[limit..] {
+        for span in &row.line.spans {
+            assert_ne!(span.style.fg, Some(theme.error), "{shown}");
+        }
+    }
+}
+
+#[test]
+fn an_earlier_usage_limit_says_it_was_reached_in_the_daemons_words() {
+    let mut app = limit_reset();
+    let key = app.open.clone().unwrap();
+    fake::feed(
+        &mut app,
+        key.host_id.as_str(),
+        key.session_id.as_str(),
+        fake::update(
+            key.session_id.as_str(),
+            101,
+            vec![fake::status(herder_protocol::SessionStatus::Idle)],
+            Vec::new(),
+        ),
+    );
+    app.glyphs = Some(crate::ui::glyphs::Glyphs::Unicode);
+    let session = app.open_session().unwrap();
+    let (rows, _) = super::transcript::rows(&app, session, 80);
+    let shown: Vec<String> = rows.iter().map(|row| row.line.to_string()).collect();
+    let shown = shown.join("\n");
+    assert!(shown.contains("◷ Usage limit reached"), "{shown}");
+    assert!(shown.contains("5-hour limit reached"), "{shown}");
+    assert!(!shown.contains("until 21:20"), "{shown}");
+}
+
+#[test]
+fn an_open_question_replaces_the_working_line_and_notes_the_recommended_choice() {
+    let mut app = fake::chat();
+    let asked = fake::question(
+        "q1",
+        "Which heading level for the API page?",
+        &["h2 under Reference (Recommended)", "h1, its own page"],
+    );
+    fake::feed(
+        &mut app,
+        "h1",
+        "s2",
+        fake::update("s2", 300, vec![asked], Vec::new()),
+    );
+    let terminal = render(&mut app, 100, 30);
+    let screen = terminal.backend().to_string();
+    assert!(!screen.contains("Working"), "{screen}");
+    assert!(screen.contains("● Question"), "{screen}");
+    assert!(
+        screen.contains("h2 under Reference · Recommended"),
+        "{screen}"
+    );
+    assert!(!screen.contains("(Recommended)"), "{screen}");
+    assert!(screen.contains("Answer, or send a message"), "{screen}");
 }

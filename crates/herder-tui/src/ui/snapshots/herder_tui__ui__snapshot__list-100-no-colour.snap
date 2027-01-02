@@ -3,15 +3,15 @@ source: crates/herder-tui/src/ui/snapshot.rs
 expression: dump(&buffer)
 ---
 | attention                                                                                 priority |
-|▶ ◉ docs · app                                                                                  box |
+|▶ ● docs · app                                                                                  box |
 |    escalated: exceeds authority                                                                    |
 |    Which heading level should the API page use?                                                    |
-|  ✗ deploy-preview · infra                                                                      box |
+|  ✕ deploy-preview · infra                                                                      box |
 |  ✓ fix-login · app                                                                             box |
-|  ● a rather long session title that has to give way · herder                                    m2 |
+|  ⠋ a rather long session title that has to give way · herder                                    m2 |
 |                                                                                                    |
 | idle                                                                                               |
-|  ◌ queued · app                                                                                 m2 |
+|  ◷ queued · app                                                                                 m2 |
 |  ○ write tests · app                                                                           box |
 |                                                                                                    |
 

@@ -6,11 +6,11 @@ expression: dump(&buffer)
 |                                             |
 |model     opus                               |
 
- 0   0..6   fg=#0a84ff bg=#1e1e1e BOLD
- 0   6..9   fg=#ececec bg=#1e1e1e
- 0   9..10  fg=#ececec bg=#3a3a3a
- 0  10..11  fg=#ececec bg=#3a3a3a REVERSED
- 0  11..45  fg=#ececec bg=#3a3a3a
- 1   0..45  fg=#ececec bg=#1e1e1e
- 2   0..5   fg=#858585 bg=#1e1e1e
- 2   5..45  fg=#ececec bg=#1e1e1e
+ 0   0..6   fg=#0a84ff bg=#161616 BOLD
+ 0   6..9   fg=#f2f2f2 bg=#161616
+ 0   9..10  fg=#f2f2f2 bg=#2e2e2e
+ 0  10..11  fg=#f2f2f2 bg=#2e2e2e REVERSED
+ 0  11..45  fg=#f2f2f2 bg=#2e2e2e
+ 1   0..45  fg=#f2f2f2 bg=#161616
+ 2   0..5   fg=#808080 bg=#161616
+ 2   5..45  fg=#f2f2f2 bg=#161616

@@ -133,7 +133,7 @@ pub struct Compose {
     /// The new-session dialog, while open.
     pub dialog: Option<crate::new_session::NewSession>,
     /// The latest failed command of each session, shown in its view until the next command.
-    pub errors: HashMap<SessionKey, String>,
+    pub errors: HashMap<SessionKey, Said>,
     /// Ctrl-C was pressed with no turn to interrupt; a second press quits.
     pub quit_armed: bool,
     /// A created session to open once its machine lists it.
@@ -191,7 +191,7 @@ const SESSION_GONE: &str = "prompt not sent: its session is gone";
 impl Default for Compose {
     fn default() -> Self {
         Self {
-            editor: editor("Write a prompt…"),
+            editor: editor("Ask for changes, or describe what to build"),
             palette: None,
             dialog: None,
             errors: HashMap::new(),
@@ -218,13 +218,13 @@ impl Default for Compose {
 impl Compose {
     /// Replaces the prompt's text, the cursor at its end.
     pub fn set_text(&mut self, text: &str) {
-        self.editor = editor("Write a prompt…");
+        self.editor = editor("Ask for changes, or describe what to build");
         self.editor.insert_str(text);
     }
 
     /// Empties the prompt.
     pub fn clear(&mut self) {
-        self.editor = editor("Write a prompt…");
+        self.editor = editor("Ask for changes, or describe what to build");
         self.pastes.clear();
         self.images.clear();
         self.send_loaded = None;
@@ -257,7 +257,7 @@ impl Compose {
         let last = self.held.iter().map(|(_, draft)| draft.id).max();
         let mut draft = Draft {
             id: last.unwrap_or(0).max(self.prompt) + 1,
-            editor: editor("Write a prompt…"),
+            editor: editor("Ask for changes, or describe what to build"),
             pastes: Vec::new(),
             images: Vec::new(),
             loading: 0,
@@ -268,6 +268,25 @@ impl Compose {
         };
         self.swap(&mut draft);
         self.held.push((key, draft));
+    }
+}
+
+/// Why the last command of a session did not go: a routine notice about the prompt (an
+/// image too large, a command mistyped), said calmly, or the daemon refusing it, said as a
+/// failure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Said {
+    pub text: String,
+    pub refused: bool,
+}
+
+impl From<String> for Said {
+    /// A routine notice.
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            refused: false,
+        }
     }
 }
 
@@ -502,7 +521,11 @@ impl App {
             if waited && draft.send_loaded.is_none() {
                 self.notice = Some(match self.sessions.get(&key) {
                     Some(session) => {
-                        let why = self.compose.errors.get(&key).map_or("", String::as_str);
+                        let why = self
+                            .compose
+                            .errors
+                            .get(&key)
+                            .map_or("", |said| said.text.as_str());
                         format!("prompt to {} not sent: {why}", session.short_title())
                     }
                     None => SESSION_GONE.to_owned(),
@@ -583,7 +606,7 @@ impl App {
             match error {
                 Some(error) => {
                     self.compose.send_loaded = None;
-                    self.compose.errors.insert(key, error);
+                    self.compose.errors.insert(key, error.into());
                 }
                 // Out of view, why an earlier image failed is still to be read.
                 None if self.open.as_ref() == Some(&key) => {
@@ -598,7 +621,7 @@ impl App {
             if (held || !self.prompts(&key))
                 && let Some(why) = self.not_as_sent(&key)
             {
-                self.compose.errors.insert(key, why.to_owned());
+                self.compose.errors.insert(key, why.to_owned().into());
                 return Vec::new();
             }
             return self.submit_to(key);
@@ -800,8 +823,12 @@ impl App {
 
     fn session_result(&mut self, key: SessionKey, error: Option<String>) {
         match error {
-            Some(error) => {
-                self.compose.errors.insert(key, error);
+            Some(text) => {
+                let said = Said {
+                    text,
+                    refused: true,
+                };
+                self.compose.errors.insert(key, said);
             }
             None => {
                 self.compose.errors.remove(&key);
@@ -845,7 +872,7 @@ impl App {
             // Providers take no image without a word of text.
             if !self.compose.images.is_empty() {
                 let error = "write a line to go with the image".to_owned();
-                self.compose.errors.insert(key, error);
+                self.compose.errors.insert(key, error.into());
             }
             return Vec::new();
         }
@@ -874,7 +901,7 @@ impl App {
                     effects
                 }
                 Err(error) => {
-                    self.compose.errors.insert(key, error);
+                    self.compose.errors.insert(key, error.into());
                     Vec::new()
                 }
             };
@@ -1182,7 +1209,10 @@ mod tests {
     }
 
     fn error(app: &App) -> Option<&str> {
-        app.compose.errors.get(&key("h1", "s2")).map(String::as_str)
+        app.compose
+            .errors
+            .get(&key("h1", "s2"))
+            .map(|said| said.text.as_str())
     }
 
     #[test]

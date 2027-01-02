@@ -144,7 +144,7 @@ pub struct GlyphSet {
 
 /// The Unicode set: one column wide on desktop terminals.
 pub const UNICODE: GlyphSet = GlyphSet {
-    states: ["◉", "✗", "✓", "●", "◌", "○", "▪", "→", "·"],
+    states: ["●", "✕", "✓", "⠋", "◷", "○", "▪", "→", "·"],
     branch: "├",
     last: "└",
     pipe: "│",
@@ -164,7 +164,7 @@ pub const UNICODE: GlyphSet = GlyphSet {
     check_none: "–",
     connected: "●",
     connecting: "◌",
-    disconnected: "✗",
+    disconnected: "○",
     spinner: &["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"],
     spinner_ms: 80,
     back: "‹ back",
@@ -366,7 +366,7 @@ mod tests {
         {
             assert!(mark.is_ascii(), "{mark:?}");
         }
-        assert_eq!(UNICODE.state(State::NeedsYou), "◉");
+        assert_eq!(UNICODE.state(State::NeedsYou), "●");
         assert_eq!(ASCII.state(State::Unknown), ".");
         assert_eq!(UNICODE.tool("Bash"), "$");
         assert_eq!(ASCII.tool("mcp__herder__spawn"), "+");

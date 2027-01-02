@@ -1,17 +1,17 @@
 //! The request panel: an approval or a question put to the user, drawn inline where the
-//! prompt was, as OpenCode's permission panel. Its bar takes the `attention` colour, as the
-//! session waits on the user; the body is the caller's, wrapped to [`Request::text_width`].
+//! prompt was, as OpenCode's permission panel. Its bar is the default border, as the apps'
+//! request card is a plain card: only the needs-you dot in its header takes the `attention`
+//! colour. The body is the caller's, wrapped to [`Request::text_width`].
 //!
 //! ```text
-//! ┃ △ approval · Bash                          asked 12s ago
+//! ┃ ● Approval · Bash                          asked 12s ago
 //! ┃ $ rm -rf target/
 //! ┃
-//! ┃  allow   deny                  y allow · n deny · ←/→ enter
+//! ┃  Allow   Deny                  y allow · n deny · ←/→ enter
 //! ```
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 
@@ -79,7 +79,7 @@ impl<'a> Request<'a> {
         for y in area.top()..area.bottom() {
             buf[(area.x, y)]
                 .set_symbol(ui.glyphs.bar)
-                .set_fg(ui.theme.attention);
+                .set_fg(ui.theme.border);
         }
         let text_width = Self::text_width(area.width);
         let text = |y: u16| Rect::new(area.x + 2, y, area.width - 3, 1);
@@ -136,10 +136,10 @@ pub fn buttons(ui: Ui, labels: &[&str], chosen: usize) -> (Line<'static>, Vec<(u
     (Line::from(spans), taps)
 }
 
-/// The header's start: the request's mark in `attention`, then `title` bold.
-pub fn header<'a>(ui: Ui<'a>, mark: &'static str, title: String) -> Vec<Span<'a>> {
+/// The header's start: the needs-you dot, then `title` bold.
+pub fn header<'a>(ui: Ui<'a>, title: String) -> Vec<Span<'a>> {
     vec![
-        Span::styled(mark, Style::new().fg(ui.theme.attention)),
+        super::state::dot(ui, super::state::State::NeedsYou),
         Span::raw(" "),
         Span::styled(title, ui.strong()),
     ]
@@ -154,12 +154,12 @@ mod tests {
     fn requests() {
         snapshot::each("request", |variant| {
             snapshot::render(variant, 60, 14, |ui, area, buf| {
-                let mut head = header(ui, ui.glyphs.approval, "approval".into());
+                let mut head = header(ui, "Approval".into());
                 head.push(Span::styled(
                     format!("{}Bash", ui.glyphs.separator),
                     ui.muted(),
                 ));
-                let (allow, taps) = buttons(ui, &["allow", "deny"], 0);
+                let (allow, taps) = buttons(ui, &["Allow", "Deny"], 0);
                 assert_eq!(taps, [(0, 7), (9, 6)]);
                 let approval = Request::new(ui, head, Span::styled("asked 12s ago", ui.muted()))
                     .body(vec![Line::styled("$ rm -rf target/", ui.text())])
@@ -168,16 +168,12 @@ mod tests {
                 assert_eq!(approval.height(), 6);
                 let footer = approval.render(Rect { height: 6, ..area }, buf);
                 assert_eq!(footer, Some(Rect::new(2, 4, 57, 1)));
-                let question = Request::new(
-                    ui,
-                    header(ui, ui.glyphs.question, "question".into()),
-                    Line::default(),
-                )
-                .body(vec![
-                    Line::styled("Which heading level for the API page?", ui.text()),
-                    Line::styled(" 1 h2 under Reference", ui.text()),
-                    Line::styled(" 2 h1, its own page", ui.text()),
-                ]);
+                let question = Request::new(ui, header(ui, "Question".into()), Line::default())
+                    .body(vec![
+                        Line::styled("Which heading level for the API page?", ui.text()),
+                        Line::styled(" 1 h2 under Reference", ui.text()),
+                        Line::styled(" 2 h1, its own page", ui.text()),
+                    ]);
                 assert_eq!(question.height(), 4);
                 question.render(
                     Rect {
@@ -188,10 +184,9 @@ mod tests {
                     buf,
                 );
                 // Too narrow for the keys too: the buttons stay whole.
-                let (deny, _) = buttons(ui, &["allow", "deny"], 1);
-                let narrow =
-                    Request::new(ui, header(ui, ui.glyphs.approval, "approval".into()), "")
-                        .footer(deny, Span::styled("y allow · n deny", ui.muted()));
+                let (deny, _) = buttons(ui, &["Allow", "Deny"], 1);
+                let narrow = Request::new(ui, header(ui, "Approval".into()), "")
+                    .footer(deny, Span::styled("y allow · n deny", ui.muted()));
                 let area = Rect::new(0, 11, 22, 3);
                 narrow.render(area, buf);
             })

@@ -3,15 +3,15 @@ source: crates/herder-tui/src/ui/snapshot.rs
 expression: dump(&buffer)
 ---
 | attention                          priority |
-|▶ ◉ docs · app                           box |
+|▶ ● docs · app                           box |
 |    escalated: exceeds authority             |
 |    Which heading level should the API page… |
-|  ✗ deploy-preview · infra               box |
+|  ✕ deploy-preview · infra               box |
 |  ✓ fix-login · app                      box |
-|  ● a rather long session title that ha…  m2 |
+|  ⠋ a rather long session title that ha…  m2 |
 |                                             |
 | idle                                        |
-|  ◌ queued · app                          m2 |
+|  ◷ queued · app                          m2 |
 |  ○ write tests · app                    box |
 |                                             |
 
@@ -42,7 +42,7 @@ expression: dump(&buffer)
  4  44..45  fg=#1d1d1f bg=#ffffff
  5   0..1   fg=#007aff bg=#ffffff
  5   1..2   fg=#1d1d1f bg=#ffffff
- 5   2..3   fg=#248a3d bg=#ffffff
+ 5   2..3   fg=#6e6e73 bg=#ffffff
  5   3..13  fg=#1d1d1f bg=#ffffff
  5  13..19  fg=#7a7a7e bg=#ffffff
  5  19..41  fg=#1d1d1f bg=#ffffff
@@ -50,7 +50,7 @@ expression: dump(&buffer)
  5  44..45  fg=#1d1d1f bg=#ffffff
  6   0..1   fg=#007aff bg=#ffffff
  6   1..2   fg=#1d1d1f bg=#ffffff
- 6   2..3   fg=#007aff bg=#ffffff
+ 6   2..3   fg=#6e6e73 bg=#ffffff
  6   3..42  fg=#1d1d1f bg=#ffffff
  6  42..44  fg=#7a7a7e bg=#ffffff
  6  44..45  fg=#1d1d1f bg=#ffffff
@@ -60,7 +60,7 @@ expression: dump(&buffer)
  8   5..45  fg=#1d1d1f bg=#ffffff
  9   0..1   fg=#007aff bg=#ffffff
  9   1..2   fg=#1d1d1f bg=#ffffff
- 9   2..3   fg=#8e8e93 bg=#ffffff
+ 9   2..3   fg=#6e6e73 bg=#ffffff
  9   3..10  fg=#1d1d1f bg=#ffffff
  9  10..16  fg=#7a7a7e bg=#ffffff
  9  16..42  fg=#1d1d1f bg=#ffffff
@@ -68,7 +68,7 @@ expression: dump(&buffer)
  9  44..45  fg=#1d1d1f bg=#ffffff
 10   0..1   fg=#007aff bg=#ffffff
 10   1..2   fg=#1d1d1f bg=#ffffff
-10   2..3   fg=#c7c7cc bg=#ffffff
+10   2..3   fg=#7a7a7e bg=#ffffff
 10   3..15  fg=#1d1d1f bg=#ffffff
 10  15..21  fg=#7a7a7e bg=#ffffff
 10  21..41  fg=#1d1d1f bg=#ffffff

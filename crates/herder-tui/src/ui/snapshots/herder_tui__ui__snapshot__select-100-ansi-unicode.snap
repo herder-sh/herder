@@ -9,7 +9,7 @@ expression: dump(&buffer)
 |behind              │  search   cl                                             │                    |
 |behind              │                                                          │                    |
 |behind              │  same provider · conversation continues                  │                    |
-|behind              │   ● claude-main                                  5h 38%  │                    |
+|behind              │   ⠋ claude-main                                  5h 38%  │                    |
 |behind              │ ▶ ○ claude-alt                                    5h 4%  │                    |
 |behind              │                                                          │                    |
 |behind              │  other provider · replays the transcript                 │                    |
@@ -49,9 +49,7 @@ expression: dump(&buffer)
  7   0..21  fg=DarkGray bg=Reset
  7  21..22  fg=Reset bg=Reset
  7  22..23  fg=LightBlue bg=Reset
- 7  23..24  fg=Reset bg=Reset
- 7  24..25  fg=LightBlue bg=Reset
- 7  25..71  fg=Reset bg=Reset
+ 7  23..71  fg=Reset bg=Reset
  7  71..77  fg=DarkGray bg=Reset
  7  77..79  fg=Reset bg=Reset
  7  79..100 fg=DarkGray bg=Reset

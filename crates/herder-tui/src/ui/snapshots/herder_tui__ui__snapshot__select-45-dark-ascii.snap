@@ -23,65 +23,65 @@ expression: dump(&buffer)
 |behind                                       |
 |behind                                       |
 
- 0   0..45  fg=#858585 bg=#1e1e1e
- 1   0..45  fg=#858585 bg=#1e1e1e
- 2   0..1   fg=#ececec bg=#282828
- 2   1..2   fg=#858585 bg=#282828
- 2   2..14  fg=#ececec bg=#282828 BOLD
- 2  14..44  fg=#858585 bg=#282828
- 2  44..45  fg=#ececec bg=#282828
- 3   0..45  fg=#ececec bg=#282828
- 4   0..3   fg=#ececec bg=#282828
- 4   3..9   fg=#0a84ff bg=#282828 BOLD
- 4   9..11  fg=#ececec bg=#282828
- 4  11..12  fg=#ececec bg=#3a3a3a
- 4  12..13  fg=#ececec bg=#3a3a3a REVERSED
- 4  13..42  fg=#ececec bg=#3a3a3a
- 4  42..45  fg=#ececec bg=#282828
- 5   0..45  fg=#ececec bg=#282828
- 6   0..3   fg=#ececec bg=#282828
- 6   3..41  fg=#ececec bg=#282828 BOLD
- 6  41..45  fg=#ececec bg=#282828
- 7   0..2   fg=#ececec bg=#282828
- 7   2..3   fg=#0a84ff bg=#282828
- 7   3..4   fg=#ececec bg=#282828
- 7   4..5   fg=#0a84ff bg=#282828
- 7   5..36  fg=#ececec bg=#282828
- 7  36..42  fg=#858585 bg=#282828
- 7  42..45  fg=#ececec bg=#282828
- 8   0..2   fg=#ececec bg=#282828
- 8   2..3   fg=#0a84ff bg=#3a3a3a
- 8   3..4   fg=#ececec bg=#3a3a3a
- 8   4..5   fg=#5a5a5a bg=#3a3a3a BOLD
- 8   5..16  fg=#ececec bg=#3a3a3a BOLD
- 8  16..37  fg=#ececec bg=#3a3a3a
- 8  37..42  fg=#858585 bg=#3a3a3a
- 8  42..43  fg=#ececec bg=#3a3a3a
- 8  43..45  fg=#ececec bg=#282828
- 9   0..45  fg=#ececec bg=#282828
-10   0..3   fg=#ececec bg=#282828
-10   3..42  fg=#ececec bg=#282828 BOLD
-10  42..45  fg=#ececec bg=#282828
-11   0..2   fg=#ececec bg=#282828
-11   2..3   fg=#0a84ff bg=#282828
-11   3..4   fg=#ececec bg=#282828
-11   4..5   fg=#5a5a5a bg=#282828
-11   5..35  fg=#ececec bg=#282828
-11  35..42  fg=#858585 bg=#282828
-11  42..45  fg=#ececec bg=#282828
-12   0..45  fg=#ececec bg=#282828
-13   0..3   fg=#ececec bg=#282828
-13   3..42  fg=#858585 bg=#282828
-13  42..45  fg=#ececec bg=#282828
-14   0..45  fg=#ececec bg=#282828
-15   0..3   fg=#ececec bg=#282828
-15   3..8   fg=#ececec bg=#282828 BOLD
-15   8..15  fg=#858585 bg=#282828
-15  15..17  fg=#ececec bg=#282828
-15  17..20  fg=#ececec bg=#282828 BOLD
-15  20..26  fg=#858585 bg=#282828
-15  26..45  fg=#ececec bg=#282828
-16   0..45  fg=#ececec bg=#282828
-17   0..45  fg=#ececec bg=#282828
-18   0..45  fg=#858585 bg=#1e1e1e
-19   0..45  fg=#858585 bg=#1e1e1e
+ 0   0..45  fg=#808080 bg=#161616
+ 1   0..45  fg=#808080 bg=#161616
+ 2   0..1   fg=#f2f2f2 bg=#262626
+ 2   1..2   fg=#808080 bg=#262626
+ 2   2..14  fg=#f2f2f2 bg=#262626 BOLD
+ 2  14..44  fg=#808080 bg=#262626
+ 2  44..45  fg=#f2f2f2 bg=#262626
+ 3   0..45  fg=#f2f2f2 bg=#262626
+ 4   0..3   fg=#f2f2f2 bg=#262626
+ 4   3..9   fg=#0a84ff bg=#262626 BOLD
+ 4   9..11  fg=#f2f2f2 bg=#262626
+ 4  11..12  fg=#f2f2f2 bg=#2e2e2e
+ 4  12..13  fg=#f2f2f2 bg=#2e2e2e REVERSED
+ 4  13..42  fg=#f2f2f2 bg=#2e2e2e
+ 4  42..45  fg=#f2f2f2 bg=#262626
+ 5   0..45  fg=#f2f2f2 bg=#262626
+ 6   0..3   fg=#f2f2f2 bg=#262626
+ 6   3..41  fg=#f2f2f2 bg=#262626 BOLD
+ 6  41..45  fg=#f2f2f2 bg=#262626
+ 7   0..2   fg=#f2f2f2 bg=#262626
+ 7   2..3   fg=#0a84ff bg=#262626
+ 7   3..4   fg=#f2f2f2 bg=#262626
+ 7   4..5   fg=#9a9a9a bg=#262626
+ 7   5..36  fg=#f2f2f2 bg=#262626
+ 7  36..42  fg=#808080 bg=#262626
+ 7  42..45  fg=#f2f2f2 bg=#262626
+ 8   0..2   fg=#f2f2f2 bg=#262626
+ 8   2..3   fg=#0a84ff bg=#2e2e2e
+ 8   3..4   fg=#f2f2f2 bg=#2e2e2e
+ 8   4..5   fg=#808080 bg=#2e2e2e BOLD
+ 8   5..16  fg=#f2f2f2 bg=#2e2e2e BOLD
+ 8  16..37  fg=#f2f2f2 bg=#2e2e2e
+ 8  37..42  fg=#808080 bg=#2e2e2e
+ 8  42..43  fg=#f2f2f2 bg=#2e2e2e
+ 8  43..45  fg=#f2f2f2 bg=#262626
+ 9   0..45  fg=#f2f2f2 bg=#262626
+10   0..3   fg=#f2f2f2 bg=#262626
+10   3..42  fg=#f2f2f2 bg=#262626 BOLD
+10  42..45  fg=#f2f2f2 bg=#262626
+11   0..2   fg=#f2f2f2 bg=#262626
+11   2..3   fg=#0a84ff bg=#262626
+11   3..4   fg=#f2f2f2 bg=#262626
+11   4..5   fg=#808080 bg=#262626
+11   5..35  fg=#f2f2f2 bg=#262626
+11  35..42  fg=#808080 bg=#262626
+11  42..45  fg=#f2f2f2 bg=#262626
+12   0..45  fg=#f2f2f2 bg=#262626
+13   0..3   fg=#f2f2f2 bg=#262626
+13   3..42  fg=#808080 bg=#262626
+13  42..45  fg=#f2f2f2 bg=#262626
+14   0..45  fg=#f2f2f2 bg=#262626
+15   0..3   fg=#f2f2f2 bg=#262626
+15   3..8   fg=#f2f2f2 bg=#262626 BOLD
+15   8..15  fg=#808080 bg=#262626
+15  15..17  fg=#f2f2f2 bg=#262626
+15  17..20  fg=#f2f2f2 bg=#262626 BOLD
+15  20..26  fg=#808080 bg=#262626
+15  26..45  fg=#f2f2f2 bg=#262626
+16   0..45  fg=#f2f2f2 bg=#262626
+17   0..45  fg=#f2f2f2 bg=#262626
+18   0..45  fg=#808080 bg=#161616
+19   0..45  fg=#808080 bg=#161616

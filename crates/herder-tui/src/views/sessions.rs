@@ -10,12 +10,12 @@
 //!  projects      by project
 //!  ✓ chats
 //!    └ ✓ Image attachment…
-//!  ◉ app      laptop · ci 1
+//!  ● app      laptop · ci 1
 //!    ├ ✓ fix-login   laptop
-//!    └ ◉ api             ci ?
+//!    └ ● api             ci ?
 //!  ───────────────────────
 //!  attention       priority
-//!  ◉ api · app         box
+//!  ● api · app         box
 //!  ───────────────────────
 //!  + new            ≡ menu
 //! ```
@@ -41,7 +41,6 @@ use crate::mouse::{self, Click, Hits, List as Rows, Wheel};
 use crate::projects::Grouping;
 use crate::prs::PrAction;
 use crate::session::SessionKey;
-use crate::ui::Tone;
 use crate::ui::list::{ListView, Row as Item};
 use crate::ui::state::{self, State};
 use crate::ui::{INSET, Ui, line_width};
@@ -500,10 +499,13 @@ fn row_text(
             let right = match machine.map(|m| &m.connection) {
                 Some(ConnectionState::Connected) | None => needing(row),
                 Some(ConnectionState::Connecting) => {
-                    vec![Span::styled("connecting", ui.tone(Tone::Warning))]
+                    vec![Span::styled(
+                        format!("Connecting{}", ui.glyphs.ellipsis),
+                        ui.muted(),
+                    )]
                 }
                 Some(ConnectionState::Disconnected { .. }) => {
-                    vec![Span::styled("offline", ui.failure())]
+                    vec![Span::styled("Offline", ui.muted())]
                 }
             };
             (Span::styled(name, ui.text()), Line::from(right))
@@ -520,7 +522,7 @@ fn row_text(
             let right = if host.online {
                 needing(row)
             } else {
-                let mut spans = vec![Span::styled("offline", ui.failure())];
+                let mut spans = vec![Span::styled("Offline", ui.muted())];
                 if roomy {
                     spans.push(Span::styled(
                         format!("{}{} ago", ui.glyphs.separator, ago(host)),

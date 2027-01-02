@@ -37,7 +37,7 @@ expression: terminal.backend()
 "                                             "
 "                                             "
 " +----------------------------------------+  "
-" |   Write a prompt...                    |  "
+" |   Ask for changes, or describe what... |  "
 " |                                        |  "
 " +----------------------------------------+  "
 "   x model opus-9 is not available on ...    "

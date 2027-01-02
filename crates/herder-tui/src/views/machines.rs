@@ -143,7 +143,7 @@ fn list(frame: &mut Frame, area: Rect, app: &App, panel: &MachinePanel, hits: &m
                 let removal = Removal::forget_machine(name);
                 *heading = Line::styled(
                     format!("{} y forgets, n keeps it.", removal.question),
-                    ui.tone(Tone::Warning),
+                    ui.strong(),
                 );
                 details.insert(
                     1,
@@ -508,13 +508,13 @@ fn routes(ui: Ui, app: &App, machine: &Machine, at: usize) -> Vec<Line<'static>>
             spans.push(Span::styled(format!("  {word}"), style));
         }
         if in_use == Some(address.as_str()) {
-            spans.push(Span::styled("  in use", ui.tone(Tone::Success)));
+            spans.push(Span::styled("  in use", ui.secondary()));
         }
         if let Some(door) = machines::front_door(machine, address) {
             let style = if door == "signed in" {
                 ui.muted()
             } else {
-                ui.tone(Tone::Warning)
+                ui.secondary()
             };
             spans.push(Span::styled(format!("  {door}"), style));
         }
@@ -548,7 +548,7 @@ fn details(
             _ => None,
         };
         let style = match known {
-            Known::Unlinked => ui.tone(Tone::Warning),
+            Known::Unlinked => ui.secondary(),
             Known::Asking | Known::Unknown(_) => ui.muted(),
             Known::Hub | Known::Linked(_) => ui.text(),
         };

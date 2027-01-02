@@ -2,16 +2,16 @@
 source: crates/herder-tui/src/ui/snapshot.rs
 expression: dump(&buffer)
 ---
-| ◉ needs you        |
-| ✗ error            |
-| ✓ done             |
-| ● running          |
-| ◌ waiting          |
-| ○ idle             |
-| ▪ archived         |
-| → moved            |
-| · unknown          |
-| ◉ ✗ ✓ ● ◌ ○ ▪ → ·  |
+| ● Needs you        |
+| ✕ Failed           |
+| ✓ Done             |
+| ⠋ Working          |
+| ◷ Waiting          |
+| ○ Idle             |
+| ▪ Archived         |
+| → Moved            |
+| · Unknown          |
+| ● ✕ ✓ ⠋ ◷ ○ ▪ → ·  |
 
  0   0..1   fg=Reset bg=Reset
  0   1..2   fg=Reset bg=Reset BOLD

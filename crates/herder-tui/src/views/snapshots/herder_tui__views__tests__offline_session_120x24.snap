@@ -2,14 +2,14 @@
 source: crates/herder-tui/src/views/tests.rs
 expression: "render(&mut app, width, height).backend()"
 ---
-" herder        inbox 0 « │  chat   tasks   prs   term                        │ ○ docs                             idle  "
+" herder        inbox 0 « │  chat   tasks   prs   term                        │ ○ docs                             Idle  "
 "                         │                                                   │ herder/docs · hub · ~/src/app            "
 " machines     by machine │                                                   │ claude-main · claude-opus · ask          "
 "  ○ hub                  │                                                   │                                          "
 "    ├ ○ devbox           │                                                   │                                          "
 "    │ ├ ○ app · api      │                                                   │                                          "
 "    │ └ ○ app · login    │                                                   │                                          "
-"    └ ○ laptop   offline │                                                   │                                          "
+"    └ ○ laptop   Offline │                                                   │                                          "
 "▶     └ ○ app · docs     │                                                   │                                          "
 "                         │                                                   │                                          "
 "                         │                                                   │                                          "

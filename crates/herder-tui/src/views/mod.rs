@@ -74,7 +74,6 @@ use ratatui::{Frame, Terminal};
 use crate::app::{App, Focus};
 use crate::mouse::{Click, Hits};
 use crate::nav::{self, Tab};
-use crate::ui::Tone;
 use crate::ui::glyphs::{self, Glyphs};
 
 /// Screens drawn narrower than this show one pane at a time: 64 columns or fewer, as Herdr's
@@ -345,7 +344,7 @@ fn phone_frame(
     }
     let ui = app.ui();
     if let Some(text) = &app.notice {
-        let line = Line::styled(text.clone(), ui.tone(Tone::Warning));
+        let line = Line::styled(text.clone(), ui.secondary());
         frame.render_widget(
             crate::ui::fit(line, usize::from(notice.width.saturating_sub(2)), ui.glyphs),
             Rect {

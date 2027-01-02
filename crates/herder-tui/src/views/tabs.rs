@@ -123,7 +123,7 @@ pub(super) fn tasks(frame: &mut Frame, area: Rect, app: &mut App, hits: &mut Hit
                     branch
                         .map(|branch| Span::styled(branch.clone(), ui.muted()))
                         .into_iter()
-                        .chain([Span::styled(state.label(), state::style(ui, state))]),
+                        .chain([Span::styled(state.label(), ui.secondary())]),
                 ),
             );
             Some(Item::item(left).right(right))

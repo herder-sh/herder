@@ -863,7 +863,10 @@ mod tests {
         assert_eq!(press(&mut app, KeyCode::Enter), []);
         assert_eq!(text(&app), "/bogus");
         assert_eq!(
-            app.compose.errors.get(&key("h1", "s2")).map(String::as_str),
+            app.compose
+                .errors
+                .get(&key("h1", "s2"))
+                .map(|said| said.text.as_str()),
             Some("unknown command: /bogus")
         );
         app.compose.clear();
@@ -873,7 +876,10 @@ mod tests {
         assert_eq!(text(&app), "/model ");
         press(&mut app, KeyCode::Enter);
         assert_eq!(
-            app.compose.errors.get(&key("h1", "s2")).map(String::as_str),
+            app.compose
+                .errors
+                .get(&key("h1", "s2"))
+                .map(|said| said.text.as_str()),
             Some("usage: /model <name>")
         );
     }
@@ -994,7 +1000,11 @@ mod tests {
         app.update(Msg::Paste("t".repeat(151)));
         // Too long for a title: refused, not renamed to the paste's placeholder.
         assert_eq!(press(&mut app, KeyCode::Enter), []);
-        assert!(app.compose.errors[&key("h1", "s2")].contains("a title is one line"));
+        assert!(
+            app.compose.errors[&key("h1", "s2")]
+                .text
+                .contains("a title is one line")
+        );
         assert_eq!(text(&app), "/rename [pasted ~1 line]");
 
         app.compose.clear();

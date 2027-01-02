@@ -4,8 +4,8 @@ expression: "rows.join(\"\\n\")"
 ---
                                                             
  +-------------------------------------------------------+  
- |   Write a prompt...                                   |  
+ |   Ask for changes, or describe what to build          |  
  |                                                       |  
  +-------------------------------------------------------+  
-   | working - 1m 12s                full access  5h 38%    
+   | Working - 1m 12s      full access  Session 38% used    
  > send   esc done   ^c stop   s switch   t term

@@ -6,16 +6,20 @@
 //! background colour would merge with the next row's into stair-steps.
 //!
 //! ```text
-//! ━━━━━━━━━━━━━━━━━━━━  38%
+//! ━━━━━━━━━━━━━━━━━━━━  38% used
 //! ```
+//!
+//! A full window is a wait, not a failure: its bar takes the same neutral fill.
 
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 
 use super::Ui;
 
-/// A bar `width` cells long, `percent` full, then the percentage right-aligned in four
-/// columns.
+/// Columns the share after a bar takes: ` 100% used`.
+pub const SHARE: u16 = 10;
+
+/// A bar `width` cells long, `percent` full, then the share used, its number right-aligned.
 pub fn bar(ui: Ui, percent: u8, width: u16) -> Line<'static> {
     let percent = percent.min(100);
     let cells = usize::from(width);
@@ -38,7 +42,7 @@ pub fn bar(ui: Ui, percent: u8, width: u16) -> Line<'static> {
             ui.glyphs.usage_empty.repeat(cells - full),
             Style::new().fg(track),
         ),
-        Span::styled(format!(" {percent:>3}%"), Style::new().fg(color)),
+        Span::styled(format!(" {percent:>3}% used"), Style::new().fg(color)),
     ])
 }
 
@@ -56,28 +60,28 @@ mod tests {
             let row = |label: &str, percent| {
                 let mut line = bar(ui, percent, 20);
                 line.spans
-                    .insert(0, Span::styled(format!(" {label:<5} "), ui.muted()));
+                    .insert(0, Span::styled(format!(" {label:<7} "), ui.muted()));
                 line
             };
             snapshot::lines(
                 variant,
-                34,
+                39,
                 vec![
-                    row("5h", 38),
-                    row("week", 74),
-                    row("day", 91),
-                    row("idle", 0),
+                    row("Session", 38),
+                    row("Weekly", 74),
+                    row("Daily", 100),
+                    row("Idle", 0),
                 ],
             )
         });
         let variant = snapshot::variants().remove(0);
         let ui = variant.ui();
-        assert_eq!(super::super::line_width(&bar(ui, 100, 10)), 15);
+        assert_eq!(super::super::line_width(&bar(ui, 100, 10)), 20);
         // Any use shows: a cell of fill.
         assert_eq!(bar(ui, 1, 10).spans[0].content, "━");
         assert_eq!(bar(ui, 50, 10).spans[0].content, "━━━━━");
         // No room for a bar: only the percentage.
-        assert_eq!(super::super::line_width(&bar(ui, 1, 0)), 5);
+        assert_eq!(super::super::line_width(&bar(ui, 1, 0)), 10);
         // One row each: no block glyph that fills its cell to the next row's.
         assert!(
             !bar(ui, 50, 10)

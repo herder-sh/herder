@@ -5,13 +5,13 @@ expression: terminal.backend()
 " herder        inbox 0 « │     ┌──────┬────────┬───────┐                                            "
 "                         │     │ Left │ Centre │ Right │                                            "
 " machines     by machine │     ├──────┼────────┼───────┤                                            "
-"  ◉ box                1 │     │ code │  emph  │  link │                                            "
-"▶   ├ ◉ app · api        │     │ 漢字 │   🐑   │   1.5 │                                            " Hidden by multi-width symbols: [(34, " "), (36, " "), (43, " ")]
-"    │ ├ ● write the tes… │     └──────┴────────┴───────┘                                            "
+"  ● box                1 │     │ code │  emph  │  link │                                            "
+"▶   ├ ● app · api        │     │ 漢字 │   🐑   │   1.5 │                                            " Hidden by multi-width symbols: [(34, " "), (36, " "), (43, " ")]
+"    │ ├ ⠋ write the tes… │     └──────┴────────┴───────┘                                            "
 " ─────────────────────── │                                                                          "
 " attention      priority │                                                                          "
-"  ◉ api · app · box      │  ╭───────────────────────────────────────────────────────────────────╮   "
-"  ✗ document it · app    │  │ Write a prompt…                                                   │   "
+"  ● api · app · box      │  ╭───────────────────────────────────────────────────────────────────╮   "
+"  ✕ document it · app    │  │ Ask for changes, or describe what to build                        │   "
 " ─────────────────────── │  ╰───────────────────────────────────────────────────────────────────╯   "
 " + new            ≡ menu │                              claude · claude-opus · ask  claude-main     "
 "─────────────────────────┴───────────────────────────────────────────────────────────────────────── "

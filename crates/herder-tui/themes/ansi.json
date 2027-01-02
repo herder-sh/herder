@@ -23,11 +23,13 @@
     "markdownListItem": 8,
     "markdownListEnumeration": 8,
     "attention": 3,
-    "stateRunning": 12,
-    "stateDone": 2,
+    "stateRunning": "none",
+    "stateDone": "none",
     "stateWaiting": 8,
     "stateIdle": 8,
     "usageLow": "none",
-    "usageHigh": "none"
+    "usageHigh": "none",
+    "usageFull": "none",
+    "prOpen": "none"
   }
 }

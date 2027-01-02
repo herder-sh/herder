@@ -21,7 +21,7 @@ expression: dump(&buffer)
  2  44..45  fg=#1d1d1f bg=#ffffff
  3   0..1   fg=#7a7a7e bg=#ffffff
  3   1..2   fg=#1d1d1f bg=#ffffff
- 3   2..3   fg=#248a3d bg=#ffffff BOLD
+ 3   2..3   fg=#6e6e73 bg=#ffffff BOLD
  3   3..13  fg=#1d1d1f bg=#ffffff BOLD
  3  13..19  fg=#7a7a7e bg=#ffffff BOLD
  3  19..41  fg=#1d1d1f bg=#ffffff

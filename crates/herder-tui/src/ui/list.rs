@@ -9,7 +9,7 @@
 //!
 //! ```text
 //!  attention              priority
-//! ▶ ◉ docs · app               box
+//! ▶ ● docs · app               box
 //!   ✓ fix-login · app          box
 //!     escalated: timeout
 //! ```
