@@ -10,6 +10,7 @@ use leptos::task::spawn_local;
 use crate::add_device::AddDeviceSheet;
 use crate::app::Ctx;
 use crate::fleet_people::{self, FleetPeople};
+use crate::icon::Icon;
 use crate::people::{self, Column, Device, Kind, You};
 use crate::people_view::{ConfirmBox, Confirming, run};
 use crate::sheet::{Avatar, Callout, SectionHead, Sheet, Working};
@@ -83,12 +84,12 @@ pub fn YouPage(
                             data-passkey=id.clone()
                             on:click=move |_| over.set(Some(Over::Passkey(id.clone())))
                         >
-                            <span class="row-mark" aria-hidden="true">"⚿"</span>
+                            <Icon name="key-round" class="row-mark" />
                             <span class="row-text">
                                 <span class="row-title">{passkey.title()}</span>
                                 <span class="row-subtitle">{you.summary(passkey)}</span>
                             </span>
-                            <span class="chevron" aria-hidden="true">"›"</span>
+                            <Icon name="chevron-right" class="chevron" />
                         </button>
                     </li>
                 }
@@ -145,7 +146,7 @@ pub fn YouPage(
                 });
                 view! {
                     <li class="group-row" data-device=device.id.clone()>
-                        <span class="row-mark" aria-hidden="true">{device.glyph()}</span>
+                        <Icon name=device.icon() class="row-mark" />
                         <span class="row-text">
                             <span class="row-title">{device.title()}</span>
                             <span class="row-subtitle">{summary}</span>
@@ -172,7 +173,7 @@ pub fn YouPage(
                             data-action="add-device"
                             on:click=move |_| over.set(Some(Over::AddDevice))
                         >
-                            <span class="row-icon" aria-hidden="true">"+"</span>
+                            <Icon name="plus" class="row-icon" />
                             <span class="row-title">"Add a device…"</span>
                         </button>
                     </li>
@@ -215,7 +216,7 @@ pub fn YouPage(
                             data-action="add-passkey"
                             on:click=move |_| over.set(Some(Over::AddPasskey))
                         >
-                            <span class="row-icon" aria-hidden="true">"+"</span>
+                            <Icon name="plus" class="row-icon" />
                             <span class="row-title">"Add a passkey…"</span>
                         </button>
                     </li>
@@ -231,7 +232,7 @@ pub fn YouPage(
                             data-action="approve"
                             on:click=move |_| approve.run(())
                         >
-                            <span class="row-icon" aria-hidden="true">"✓"</span>
+                            <Icon name="check" class="row-icon" />
                             <span class="row-text">
                                 <span class="row-title">"Approve a sign-in…"</span>
                                 <span class="row-subtitle">
@@ -251,7 +252,7 @@ pub fn YouPage(
                                 <span class="row-title">"If you lose your devices"</span>
                                 <span class="row-subtitle">{cover}</span>
                             </span>
-                            <span class="chevron" aria-hidden="true">"›"</span>
+                            <Icon name="chevron-right" class="chevron" />
                         </button>
                     </li>
                 </ul>
@@ -668,7 +669,7 @@ pub fn RecoveryPage(ctx: Ctx) -> impl IntoView {
     let case = |glyph: &'static str, title: &'static str, detail: String| {
         view! {
             <li class="group-row case">
-                <span class="row-mark" aria-hidden="true">{glyph}</span>
+                <Icon name=glyph class="row-mark" />
                 <span class="row-text">
                     <span class="row-title">{title}</span>
                     <span class="row-subtitle">{detail}</span>
@@ -681,13 +682,13 @@ pub fn RecoveryPage(ctx: Ctx) -> impl IntoView {
             {cover}
             <ul class="group">
                 {case(
-                    "▯",
+                    "smartphone",
                     "Lost one device",
                     "Sign it out from any other: You › Devices. It can't use your machines after that."
                         .to_owned(),
                 )}
                 {case(
-                    "⚿",
+                    "key-round",
                     "Lost every device",
                     format!(
                         "Your passkey is synced. On a new device, open {}, paste a machine's \

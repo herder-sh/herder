@@ -9,6 +9,7 @@ use leptos::task::spawn_local;
 
 use crate::board::TaskRow;
 use crate::bots::{self, Facts, Switch};
+use crate::icon::Icon;
 use crate::integrations::{BotRole, kind_label};
 use crate::integrations_view::{Bots, send};
 use crate::session_view::Opened;
@@ -255,14 +256,14 @@ pub fn Knowledge(bot: herder_protocol::Bot, details: Details) -> impl IntoView {
                         <span class="list-row-title">"Instructions"</span>
                         <span class="list-row-detail">{instructions}</span>
                     </span>
-                    <span class="chevron" aria-hidden="true">"›"</span>
+                    <Icon name="chevron-right" class="chevron" />
                 </button>
                 <button class="list-row" data-action="open-memory" on:click=move |_| open.set(true)>
                     <span class="list-row-text">
                         <span class="list-row-title">"Memory"</span>
                         <span class="list-row-detail">{move || facts.with(bots::memory_summary)}</span>
                     </span>
-                    <span class="chevron" aria-hidden="true">"›"</span>
+                    <Icon name="chevron-right" class="chevron" />
                 </button>
             </div>
         </section>

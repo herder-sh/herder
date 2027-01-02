@@ -29,7 +29,7 @@
   overflow: hidden;
   cursor: text;
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
-  font-size: 13px;
+  font-size: var(--text-body);
   line-height: 1.25;
 }
 
@@ -62,7 +62,7 @@
   border: 0;
   opacity: 0;
   resize: none;
-  font-size: 16px; /* so iOS does not zoom in on focus */
+  font-size: var(--text-large); /* so iOS does not zoom in on focus */
 }
 
 .terminal-notice {
@@ -74,12 +74,12 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 14px;
+  padding: 8px 16px;
   border-radius: var(--radius);
   background: rgb(40 40 44 / 0.92);
   color: #f5f5f5;
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .terminal-notice.error {
@@ -99,8 +99,8 @@
   flex: none;
   min-width: 40px;
   height: 34px;
-  padding: 0 10px;
-  border-radius: 6px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
   border: 1px solid #3a3a3f;
   background: #2a2a2e;
   color: #f0f0f0;
@@ -118,7 +118,7 @@
   }
 
   .terminal-screen {
-    font-size: 12px;
+    font-size: var(--text-meta);
   }
 }
 

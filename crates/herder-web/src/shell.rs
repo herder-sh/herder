@@ -18,6 +18,7 @@ use crate::hub;
 use crate::hub_area::{HubSection, HubTabs};
 use crate::hub_page_view::HubPage;
 use crate::hub_view::{Hub, HubLinks};
+use crate::icon::Icon;
 use crate::integrations::shows_integrations;
 use crate::integrations_view::IntegrationsPage;
 use crate::jobs_view::{JobPage, JobsCtx, JobsPage, ScheduledJobsHubs};
@@ -229,7 +230,7 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
     let tasks_sidebar = tasks.clone();
     let needs_list = tasks.needs_list;
     let title = move || match page.get() {
-        Page::Board => "Board".to_owned(),
+        Page::Board => "Sessions".to_owned(),
         Page::Tasks => "Tasks".to_owned(),
         Page::Chats => "Chats".to_owned(),
         Page::Project(id) => projects.with(|projects| {
@@ -451,7 +452,7 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
                 <div class="hub-bar">
                     <HubTabs current=current open=to />
                     <button class="secondary hub-add" data-action="hub-add" on:click=add>
-                        <span aria-hidden="true">"+ "</span>
+                        <Icon name="plus" />
                         "Add"
                     </button>
                 </div>
@@ -566,7 +567,7 @@ pub fn Shell(ctx: Ctx, #[prop(optional)] leave_demo: Option<Callback<()>>) -> im
 #[component]
 fn Sidebar(
     ctx: Ctx,
-    /// How many tasks need the person, as the Tasks row's red badge.
+    /// How many tasks need the person, as the Tasks row's needs-you count.
     needs_you: Memo<usize>,
     /// Whether a hub holds the person's tasks.
     has_hub: Signal<bool>,
@@ -609,12 +610,9 @@ fn Sidebar(
                             data-project=id.to_string()
                             on:click=move |_| open.run(Page::Project(id.clone()))
                         >
-                            <span class="row-icon" aria-hidden="true">"▤"</span>
+                            <Icon name="folder" class="row-icon" />
                             <span class="row-name">{project.name.clone()}</span>
-                            {(project.waiting > 0)
-                                .then(|| view! { <span class="badge needs-you">{project.waiting}</span> })}
-                            {(project.running > 0)
-                                .then(|| view! { <span class="badge running">{project.running}</span> })}
+                            <NeedsYouCount count=project.waiting />
                         </button>
                     </li>
                 }
@@ -631,7 +629,7 @@ fn Sidebar(
                     let host = host.clone();
                     move || page.get() == Page::Machine(host.clone())
                 };
-                let (waiting, running) = (place.waiting(), place.running());
+                let waiting = place.waiting();
                 view! {
                     <li>
                         <button
@@ -640,12 +638,9 @@ fn Sidebar(
                             data-host=host.to_string()
                             on:click=move |_| open.run(Page::Machine(host.clone()))
                         >
-                            <ReachMark reach=place.reach.clone() />
+                            <ReachMark reach=place.reach.clone() hub=matches!(place.kind, Kind::Hub) />
                             <span class="row-name">{place.name.clone()}</span>
-                            {(waiting > 0)
-                                .then(|| view! { <span class="badge needs-you">{waiting}</span> })}
-                            {(running > 0)
-                                .then(|| view! { <span class="badge running">{running}</span> })}
+                            <NeedsYouCount count=waiting />
                         </button>
                     </li>
                 }
@@ -666,7 +661,7 @@ fn Sidebar(
                         data-action="new-session"
                         on:click=move |_| open.run(Page::New)
                     >
-                        <span class="row-icon" aria-hidden="true">"✎"</span>
+                        <Icon name="square-pen" class="row-icon" />
                         <span class="row-name">"New session"</span>
                     </button>
                 </li>
@@ -677,8 +672,8 @@ fn Sidebar(
                         data-action="board"
                         on:click=move |_| open.run(Page::Board)
                     >
-                        <span class="row-icon" aria-hidden="true">"☰"</span>
-                        <span class="row-name">"Board"</span>
+                        <Icon name="layout-list" class="row-icon" />
+                        <span class="row-name">"Sessions"</span>
                     </button>
                 </li>
                 <Show when=move || has_hub.get()>
@@ -689,10 +684,9 @@ fn Sidebar(
                             data-action="tasks"
                             on:click=move |_| open.run(Page::Tasks)
                         >
-                            <span class="row-icon" aria-hidden="true">"✓"</span>
+                            <Icon name="list-checks" class="row-icon" />
                             <span class="row-name">"Tasks"</span>
-                            {move || (needs_you.get() > 0)
-                                .then(|| view! { <span class="badge tasks-needs">{needs_you.get()}</span> })}
+                            {move || view! { <NeedsYouCount count=needs_you.get() /> }}
                         </button>
                     </li>
                 </Show>
@@ -703,7 +697,7 @@ fn Sidebar(
                         data-action="chats"
                         on:click=move |_| open.run(Page::Chats)
                     >
-                        <span class="row-icon" aria-hidden="true">"◌"</span>
+                        <Icon name="message-circle" class="row-icon" />
                         <span class="row-name">"Chats"</span>
                     </button>
                 </li>
@@ -715,7 +709,7 @@ fn Sidebar(
                             data-action="integrations"
                             on:click=move |_| open.run(Page::Integrations)
                         >
-                            <span class="row-icon" aria-hidden="true">"⌘"</span>
+                            <Icon name="blocks" class="row-icon" />
                             <span class="row-name">"Integrations"</span>
                         </button>
                     </li>
@@ -728,7 +722,7 @@ fn Sidebar(
                             data-action="bot-sessions"
                             on:click=move |_| open.run(Page::BotSessions)
                         >
-                            <span class="row-icon" aria-hidden="true">"☺"</span>
+                            <Icon name="bot" class="row-icon" />
                             <span class="row-name">"Bots"</span>
                         </button>
                     </li>
@@ -740,7 +734,7 @@ fn Sidebar(
                         data-action="skills"
                         on:click=move |_| open.run(Page::Skills)
                     >
-                        <span class="row-icon" aria-hidden="true">"✦"</span>
+                        <Icon name="sparkles" class="row-icon" />
                         <span class="row-name">"Skills"</span>
                     </button>
                 </li>
@@ -756,7 +750,7 @@ fn Sidebar(
                         data-action="hub"
                         on:click=move |_| open.run(Page::Hub)
                     >
-                        <span class="row-icon" aria-hidden="true">"◎"</span>
+                        <Icon name="network" class="row-icon" />
                         <span class="row-name">"Hub"</span>
                     </button>
                 </li>
@@ -771,7 +765,7 @@ fn Sidebar(
                                 _ => None,
                             }))
                         >
-                            <span class="row-icon" aria-hidden="true">"◷"</span>
+                            <Icon name="clock" class="row-icon" />
                             <span class="row-name">"Scheduled jobs"</span>
                         </button>
                     </li>
@@ -783,7 +777,7 @@ fn Sidebar(
                         data-action="people"
                         on:click=move |_| open.run(Page::People(None))
                     >
-                        <span class="row-icon" aria-hidden="true">"☺"</span>
+                        <Icon name="users" class="row-icon" />
                         <span class="row-name">"People"</span>
                     </button>
                 </li>
@@ -803,7 +797,7 @@ fn Sidebar(
                     data-action="you"
                     on:click=move |_| open.run(Page::You)
                 >
-                    <span class="row-icon" aria-hidden="true">"◉"</span>
+                    <Icon name="circle-user" class="row-icon" />
                     <span class="row-name">"You"</span>
                 </button>
                 <button
@@ -812,7 +806,7 @@ fn Sidebar(
                     data-action="add-machine"
                     on:click=move |_| open.run(Page::Add)
                 >
-                    <span class="row-icon" aria-hidden="true">"+"</span>
+                    <Icon name="plus" class="row-icon" />
                     <span class="row-name">"Add machine"</span>
                 </button>
                 <button
@@ -821,7 +815,7 @@ fn Sidebar(
                     data-action="cheat-sheet"
                     on:click=move |_| cheat_sheet.set(true)
                 >
-                    <span class="row-icon" aria-hidden="true">"⌨"</span>
+                    <Icon name="keyboard" class="row-icon" />
                     <span class="row-name">"Keyboard shortcuts"</span>
                 </button>
             </div>
@@ -881,7 +875,7 @@ fn MachineCard(place: Place, open: Callback<Opened>, people: Callback<Page>) -> 
     view! {
         <section class="card machine" data-host=place.host_id.to_string()>
             <header class="card-header">
-                <ReachMark reach=place.reach.clone() />
+                <ReachMark reach=place.reach.clone() hub=matches!(place.kind, Kind::Hub) />
                 <div>
                     <h2>{place.name.clone()}</h2>
                     <p class="secondary-text">{format!("{kind} · {reach} · {count}")}</p>
@@ -905,13 +899,27 @@ fn MachineCard(place: Place, open: Callback<Opened>, people: Callback<Page>) -> 
     }
 }
 
-/// A dot for whether a machine is reached: a colour and a shape, never colour alone.
+/// Whether a machine is reached: its device icon while it is, a dashed circle while it isn't,
+/// in grey, with the words as its label.
 #[component]
-fn ReachMark(reach: Reach) -> impl IntoView {
-    let (class, label) = match reach {
-        Reach::Online => ("online", "Online"),
-        Reach::Connecting => ("connecting", "Connecting"),
-        Reach::Offline(_) => ("offline", "Offline"),
+fn ReachMark(reach: Reach, #[prop(optional)] hub: bool) -> impl IntoView {
+    let (class, label, icon) = match reach {
+        Reach::Online => ("online", "Online", if hub { "server" } else { "laptop" }),
+        Reach::Connecting => ("connecting", "Connecting…", "circle-dashed"),
+        Reach::Offline(_) => ("offline", "Offline", "circle-dashed"),
     };
-    view! { <span class=format!("reach {class}") title=label aria-label=label></span> }
+    view! {
+        <span class=format!("reach {class}") title=label aria-label=label role="img">
+            <Icon name=icon />
+        </span>
+    }
+}
+
+/// The one needs-you count: the attention dot, then the number; nothing at zero.
+#[component]
+pub fn NeedsYouCount(count: usize) -> impl IntoView {
+    (count > 0).then(|| {
+        let label = format!("{count} need you");
+        view! { <span class="badge needs-you" title=label.clone() aria-label=label>{count}</span> }
+    })
 }

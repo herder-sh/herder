@@ -74,8 +74,8 @@
 .menu > button,
 .menu > a {
   text-align: left;
-  padding: 8px 10px;
-  border-radius: calc(var(--radius) - 4px);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
   color: inherit;
   text-decoration: none;
 }
@@ -94,11 +94,21 @@
   color: var(--destructive);
 }
 
+/* A destructive action in a list is red text; only a destructive confirmation fills it. */
 button.destructive {
   min-height: 36px;
-  padding: 0 14px;
-  border-radius: calc(var(--radius) - 2px);
+  padding: 0 16px;
+  border-radius: var(--radius-md);
   font-weight: 550;
+  color: var(--destructive);
+  border: 1px solid var(--border);
+  background: var(--secondary);
+}
+
+button.destructive[data-action^="confirm"],
+.confirm button.danger,
+.confirm button.destructive {
+  border-color: transparent;
   background: var(--destructive);
   color: var(--destructive-foreground);
 }
@@ -112,7 +122,7 @@ button.destructive {
 
 button.ghost {
   min-height: 36px;
-  padding: 0 10px;
+  padding: 0 12px;
   color: var(--muted-foreground);
 }
 
@@ -120,8 +130,8 @@ a.button {
   display: inline-flex;
   align-items: center;
   min-height: 36px;
-  padding: 0 14px;
-  border-radius: calc(var(--radius) - 2px);
+  padding: 0 16px;
+  border-radius: var(--radius-md);
   font-weight: 550;
   text-decoration: none;
 }
@@ -141,22 +151,12 @@ a.button.secondary {
 input.field,
 select.field {
   min-height: 36px;
-  padding: 6px 10px;
+  padding: 6px 12px;
   border: 1px solid var(--input);
-  border-radius: calc(var(--radius) - 2px);
+  border-radius: var(--radius-md);
   background: var(--background);
   color: var(--foreground);
   font: inherit;
-}
-
-.badge {
-  font-size: 11px;
-  font-weight: 600;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: var(--secondary);
-  color: var(--secondary-foreground);
-  border: 1px solid var(--border);
 }
 
 .spacer {
@@ -193,8 +193,7 @@ select.field {
 
 .acts-for {
   padding: 8px 20px;
-  font-size: 13px;
-  background: color-mix(in oklch, var(--needs-you) 14%, var(--background));
+  font-size: var(--text-body);
   border-bottom: 1px solid var(--border);
 }
 
@@ -212,14 +211,14 @@ select.field {
   flex: 1;
   min-width: 0;
   min-height: 32px;
-  padding: 4px 10px;
+  padding: 4px 12px;
   border: 1px solid var(--input);
-  border-radius: calc(var(--radius) - 2px);
+  border-radius: var(--radius-md);
   background: var(--background);
 }
 
 .find-position {
-  font-size: 12px;
+  font-size: var(--text-meta);
   white-space: nowrap;
 }
 
@@ -228,13 +227,13 @@ select.field {
 }
 
 .entry.find-match {
-  outline: 2px solid color-mix(in oklch, var(--needs-you) 45%, transparent);
+  outline: 2px solid color-mix(in oklch, var(--accent-blue) 45%, transparent);
   outline-offset: 3px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .entry.find-current {
-  outline-color: var(--needs-you);
+  outline-color: var(--accent-blue);
 }
 
 /* The checkpoint rail */
@@ -291,7 +290,7 @@ select.field {
   left: 24px;
   top: -12px;
   width: 260px;
-  padding: 8px 10px;
+  padding: 8px 12px;
   text-align: left;
   background: var(--popover);
   color: var(--popover-foreground);
@@ -315,7 +314,7 @@ select.field {
 }
 
 .checkpoint-reply {
-  font-size: 12px;
+  font-size: var(--text-meta);
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -342,7 +341,7 @@ select.field {
   gap: 4px;
   padding: 6px 6px 6px 12px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
   background: var(--card);
 }
 
@@ -369,13 +368,13 @@ select.field {
 .pr-line {
   display: flex;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   white-space: nowrap;
   overflow: hidden;
 }
 
 .pr-state.merged {
-  color: var(--chart-5);
+  color: var(--muted-foreground);
 }
 
 .pr-state.open {
@@ -395,7 +394,7 @@ select.field {
 }
 
 .check.wait .check-mark {
-  color: var(--needs-you);
+  color: var(--muted-foreground);
 }
 
 .pr-branch {
@@ -409,7 +408,7 @@ select.field {
   flex-direction: column;
   gap: 8px;
   padding: 8px 0 2px;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .confirm-actions,
@@ -423,9 +422,9 @@ select.field {
 
 .queue-tray {
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-xl);
   background: var(--card);
-  padding: 8px 10px;
+  padding: 8px 12px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -435,7 +434,7 @@ select.field {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-weight: 650;
 }
 
@@ -481,7 +480,7 @@ select.field {
 
 .queued-sender,
 .queued-extras {
-  font-size: 11px;
+  font-size: var(--text-meta);
 }
 
 .queued-actions {
@@ -492,7 +491,7 @@ select.field {
 
 .queued-actions .link {
   align-self: center;
-  font-size: 12px;
+  font-size: var(--text-meta);
   margin-right: 4px;
 }
 
@@ -522,7 +521,7 @@ select.field {
   min-width: 90px;
   max-width: 240px;
   padding: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   overflow: hidden;
   background: var(--muted);
   display: grid;
@@ -542,13 +541,13 @@ select.field {
 
 .thumb.missing {
   width: 160px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted-foreground);
 }
 
 .file-chip {
-  font-size: 12px;
-  padding: 4px 10px;
+  font-size: var(--text-meta);
+  padding: 4px 12px;
   border-radius: 999px;
   border: 1px solid var(--border);
   max-width: 260px;
@@ -560,17 +559,13 @@ select.field {
 /* Failed turns */
 
 .failure-card {
-  border: 1px solid var(--needs-you);
-  border-radius: 14px;
-  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  padding: 12px 16px;
   background: var(--card);
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.failure-card.red {
-  border-color: var(--destructive);
 }
 
 .failure-head {
@@ -581,7 +576,7 @@ select.field {
 
 .failure-head h3 {
   flex: 1;
-  font-size: 14px;
+  font-size: var(--text-body);
   margin: 0;
 }
 
@@ -591,10 +586,12 @@ select.field {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-weight: 700;
-  font-size: 13px;
-  color: var(--needs-you);
-  border: 1.5px solid currentColor;
+  color: var(--muted-foreground);
+}
+
+.failure-icon .icon {
+  width: 18px;
+  height: 18px;
 }
 
 .failure-card.red .failure-icon {
@@ -602,7 +599,7 @@ select.field {
 }
 
 .failure-count {
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted-foreground);
 }
 
@@ -613,11 +610,11 @@ select.field {
 }
 
 .failure-details {
-  font-size: 12px;
+  font-size: var(--text-meta);
   white-space: pre-wrap;
   background: var(--muted);
   padding: 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   max-height: 200px;
   overflow: auto;
 }
@@ -627,8 +624,8 @@ select.field {
 .children-card,
 .helper-card {
   border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 10px 12px;
+  border-radius: var(--radius-xl);
+  padding: 12px 12px;
   background: var(--card);
   display: flex;
   flex-direction: column;
@@ -642,17 +639,17 @@ select.field {
 }
 
 .children-head h3 {
-  font-size: 14px;
+  font-size: var(--text-body);
   margin: 0;
 }
 
 .dots {
   display: inline-flex;
-  gap: 3px;
+  gap: 4px;
 }
 
 .children-summary {
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted-foreground);
 }
 
@@ -661,7 +658,7 @@ select.field {
 }
 
 .children-summary.needs-you {
-  color: var(--needs-you);
+  color: var(--foreground);
 }
 
 .children-summary.failed {
@@ -680,10 +677,10 @@ select.field {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   padding: 8px 6px;
   text-align: left;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 
 .child-row:hover,
@@ -693,8 +690,8 @@ select.field {
 
 .sub-agent-card {
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 10px 12px;
+  border-radius: var(--radius-xl);
+  padding: 12px 12px;
   background: var(--card);
 }
 
@@ -713,14 +710,14 @@ select.field {
 }
 
 .child-caption {
-  font-size: 12px;
+  font-size: var(--text-meta);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .helper-summary {
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .helper-actions {
@@ -730,7 +727,7 @@ select.field {
 
 .agents-reported {
   justify-content: center;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted-foreground);
 }
 
@@ -741,11 +738,11 @@ select.field {
 .artifact-icon {
   width: 32px;
   height: 32px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   display: grid;
   place-items: center;
   background: var(--muted);
-  font-size: 16px;
+  font-size: var(--text-large);
   flex: none;
 }
 
@@ -774,7 +771,7 @@ select.field {
   align-self: flex-start;
   max-width: 100%;
   padding: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   cursor: zoom-in;
 }
 
@@ -789,7 +786,7 @@ select.field {
   height: auto;
   object-fit: cover;
   object-position: top;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   outline: 1px solid var(--border);
   outline-offset: -1px;
 }
@@ -804,20 +801,20 @@ select.field {
   max-width: 100%;
   max-height: 480px;
   height: auto;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   outline: 1px solid var(--border);
   outline-offset: -1px;
 }
 
 .artifact-code {
   margin: 0;
-  padding: 10px 12px;
-  font-size: 12px;
+  padding: 12px 12px;
+  font-size: var(--text-meta);
   line-height: 1.5;
   text-align: left;
   white-space: pre;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border);
 }
 
@@ -826,10 +823,10 @@ select.field {
   place-items: center;
   width: min(480px, 100%);
   height: 160px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   outline: 1px solid var(--border);
   outline-offset: -1px;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .artifact-page {
@@ -859,7 +856,7 @@ select.field {
   align-items: flex-end;
   column-gap: 8px;
   min-height: 24px;
-  font-size: 11.5px;
+  font-size: var(--text-meta);
   color: var(--muted-foreground);
 }
 
@@ -885,7 +882,7 @@ select.field {
 }
 
 .artifact-caption-text.bare {
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .artifact-caption-text.bare .artifact-caption-title {
@@ -908,11 +905,11 @@ select.field {
   color: inherit;
   font-size: inherit;
   padding: 2px 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .artifact-open {
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .artifact-versions {
@@ -967,13 +964,13 @@ select.field {
 }
 
 .artifact-chevrons {
-  margin-left: 3px;
+  margin-left: 4px;
   vertical-align: -1px;
 }
 
 .artifact-earlier {
   display: block;
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted-foreground);
   text-align: left;
   padding: 2px 0;
@@ -1023,7 +1020,7 @@ select.field {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
+  padding: 12px 12px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -1033,14 +1030,14 @@ select.field {
   padding: 2px;
   gap: 2px;
   background: var(--muted);
-  border-radius: calc(var(--radius) - 2px);
+  border-radius: var(--radius-md);
 }
 
 .segment {
   flex: 1;
-  padding: 5px 8px;
-  border-radius: calc(var(--radius) - 4px);
-  font-size: 13px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-body);
   color: var(--muted-foreground);
 }
 
@@ -1053,10 +1050,10 @@ select.field {
 .inspector-body {
   flex: 1;
   overflow-y: auto;
-  padding: 12px 14px 20px;
+  padding: 12px 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .inspector .section-heading {
@@ -1074,12 +1071,12 @@ select.field {
 .moments {
   list-style: none;
   margin: 4px 0 0;
-  padding: 0 0 0 10px;
+  padding: 0 0 0 12px;
   border-left: 2px solid var(--border);
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .moment.prompt {
@@ -1110,7 +1107,7 @@ select.field {
   display: grid;
   grid-template-columns: 96px 1fr;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .fact dd {
@@ -1127,18 +1124,18 @@ select.field {
 .tile {
   display: flex;
   flex-direction: column;
-  padding: 10px;
+  padding: 12px;
   border-radius: var(--radius);
   background: var(--muted);
 }
 
 .tile-value {
-  font-size: 18px;
+  font-size: var(--text-large);
   font-weight: 650;
 }
 
 .tile-name {
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .tool-bars {
@@ -1148,7 +1145,7 @@ select.field {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .tool-bar {
@@ -1166,14 +1163,14 @@ select.field {
 
 .bar {
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   background: var(--muted);
 }
 
 .bar-fill {
   display: block;
   height: 100%;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   background: var(--running);
 }
 
@@ -1184,7 +1181,7 @@ select.field {
 .agent-report {
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 8px 10px;
+  padding: 8px 12px;
 }
 
 .agent-report > summary {
@@ -1197,11 +1194,11 @@ select.field {
 
 .agent-report .report {
   margin: 8px 0;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .earlier-report {
-  font-size: 12px;
+  font-size: var(--text-meta);
   margin: 4px 0;
 }
 
@@ -1225,7 +1222,7 @@ select.field {
   background: var(--background);
   color: var(--foreground);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   box-shadow: 0 20px 60px rgb(0 0 0 / 0.3);
   display: flex;
   flex-direction: column;
@@ -1244,19 +1241,19 @@ select.field {
   left: 50%;
   transform: translateX(-50%);
   width: min(420px, 92vw);
-  padding: 18px;
-  gap: 10px;
+  padding: 16px;
+  gap: 8px;
 }
 
 .dialog h2 {
-  font-size: 17px;
+  font-size: var(--text-large);
 }
 
 .viewer-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 14px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -1267,7 +1264,7 @@ select.field {
 }
 
 .viewer-head h2 {
-  font-size: 16px;
+  font-size: var(--text-large);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1283,10 +1280,10 @@ select.field {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 14px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .image-viewer .viewer-body {
@@ -1326,7 +1323,7 @@ select.field {
 
 .zoom-level {
   min-width: 52px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
@@ -1363,13 +1360,13 @@ select.field {
   flex: 1;
   width: 100%;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: white;
 }
 
 .artifact-text {
   white-space: pre-wrap;
-  font-size: 12px;
+  font-size: var(--text-meta);
   margin: 0;
 }
 
@@ -1380,7 +1377,7 @@ select.field {
 
 .agent-task {
   white-space: pre-wrap;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .agent-task.folded {
@@ -1397,7 +1394,7 @@ select.field {
 }
 
 .footnote {
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 /* Secret requests */
@@ -1418,20 +1415,19 @@ select.field {
 }
 
 .chip.warning {
-  border-color: var(--needs-you);
-  color: var(--needs-you);
+  color: var(--foreground);
 }
 
 .secret-hint {
   max-height: 240px;
   overflow-y: auto;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .secret-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .secret-value {
@@ -1445,7 +1441,7 @@ select.field {
 }
 
 .secret-store .facts {
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 @media (max-width: 1100px) {
@@ -1479,5 +1475,5 @@ select.field {
 
 .secret-hub,
 .secret-error {
-  font-size: 12px;
+  font-size: var(--text-meta);
 }

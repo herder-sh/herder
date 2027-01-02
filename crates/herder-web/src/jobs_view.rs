@@ -17,6 +17,7 @@ use leptos::task::spawn_local;
 use crate::app::Ctx;
 use crate::hub::{self, provider_name};
 use crate::hub_page_view::{Load, ask};
+use crate::icon::Icon;
 use crate::jobs::{self, Form, NEEDS, PROVIDERS};
 use crate::machine_view::watch;
 use crate::session_view::Opened;
@@ -75,7 +76,7 @@ pub fn ScheduledJobsHubs(ctx: Ctx, open: Callback<HostId>) -> impl IntoView {
                                 <span class="session-title">{name}</span>
                                 <span class="task-line secondary-text">{line}</span>
                             </span>
-                            <span class="chevron" aria-hidden="true">"›"</span>
+                            <Icon name="chevron-right" class="chevron" />
                         </button>
                     </li>
                 }
@@ -406,7 +407,7 @@ fn JobRow(
                 </span>
                 {job.schedule.paused.then(|| view! { <span class="tag">"Paused"</span> })}
                 {last}
-                <span class="chevron" aria-hidden="true">"›"</span>
+                <Icon name="chevron-right" class="chevron" />
             </button>
         </li>
     }
@@ -653,7 +654,7 @@ fn RunRow(
             <li class="session">
                 <button class="task-row" title="Open the run’s session" on:click=move |_| open.run(opened.clone())>
                     {text}
-                    <span class="chevron" aria-hidden="true">"›"</span>
+                    <Icon name="chevron-right" class="chevron" />
                 </button>
             </li>
         }

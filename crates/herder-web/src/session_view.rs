@@ -28,6 +28,7 @@ use crate::artifacts::{ArtifactCard, ArtifactViewer};
 use crate::composer::{Composer, ModelPicker};
 use crate::fetch::Attachments;
 use crate::fleet;
+use crate::icon::Icon;
 use crate::inspector::{AgentPage, Inspector, SubAgentCard, Tab};
 use crate::markdown;
 use crate::passage_view::PassageComment;
@@ -750,7 +751,7 @@ fn SessionHeader(
                         None => Some(String::new()),
                     })
                 >
-                    <span aria-hidden="true">"⌕"</span>
+                    <Icon name="search" />
                 </button>
                 <button
                     class="icon-button"
@@ -760,7 +761,7 @@ fn SessionHeader(
                     data-action="inspector"
                     on:click=toggle_inspector
                 >
-                    <span aria-hidden="true">"ⓘ"</span>
+                    <Icon name="info" />
                 </button>
                 <div class="menu-anchor">
                     <button
@@ -771,7 +772,7 @@ fn SessionHeader(
                         data-action="more"
                         on:click=move |_| more.update(|open| *open = !*open)
                     >
-                        <span aria-hidden="true">"⋯"</span>
+                        <Icon name="ellipsis" />
                     </button>
                     <Show when=move || more.get()>
                         <div class="menu" role="menu">
@@ -1459,7 +1460,7 @@ fn SessionComposer(
                     data-action="agent-about-off"
                     on:click=move |_| chat.added.set(None)
                 >
-                    "×"
+                    <Icon name="x" />
                 </button>
             </p>
         })}

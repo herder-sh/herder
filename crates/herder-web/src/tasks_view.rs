@@ -25,6 +25,7 @@ use crate::card_motion;
 use crate::fleet::{self, Place};
 use crate::hub;
 use crate::hub_page_view::ask;
+use crate::icon::Icon;
 use crate::session_view::Opened;
 use crate::tasks::{self, Action, Card, CardKey, Column, Filter, Glyph, LaneBy, PrState, Step};
 
@@ -2398,7 +2399,7 @@ fn AreasList(
                                             change.run(ProjectAreaChange::Move { area_id: up.clone(), position });
                                         }
                                     }
-                                >"↑"</button>
+                                ><Icon name="arrow-up" /></button>
                                 <button class="icon-button" aria-label="Move down" disabled=after.is_none()
                                     on:click={
                                         let down = down.clone();
@@ -2406,7 +2407,7 @@ fn AreasList(
                                             change.run(ProjectAreaChange::Move { area_id: down.clone(), position });
                                         }
                                     }
-                                >"↓"</button>
+                                ><Icon name="arrow-down" /></button>
                             </span>
                         </Show>
                         <button class="area-open" data-action="open-area" on:click=move |_| sheet.set(Some(AreasSheet::Area(open.clone())))>
@@ -2565,7 +2566,7 @@ fn AreaPage(
                                 let all = all.clone();
                                 let link = link.clone();
                                 move |_| set_links(all.iter().filter(|l| **l != link).cloned().collect())
-                            }>"×"</button>
+                            }><Icon name="x" /></button>
                         </Show>
                     </li>
                 }

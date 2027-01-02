@@ -9,6 +9,7 @@ use leptos::task::spawn_local;
 use crate::app::Ctx;
 use crate::composer::{Attached, Composer, ModelPicker};
 use crate::fleet::{self, Target};
+use crate::icon::Icon;
 use crate::session_view::Opened;
 use crate::starting;
 
@@ -50,7 +51,7 @@ pub fn NewSession(ctx: Ctx, pick: Callback<Target>, add_project: Callback<()>) -
                 view! {
                     <li class="session">
                         <button class="task-row" data-target=id on:click=move |_| pick.run(target.clone())>
-                            <span class="row-icon" aria-hidden="true">{if chat { "◌" } else { "▤" }}</span>
+                            <Icon name={if chat { "message-circle" } else { "folder" }} class="row-icon" />
                             <span class="task-text">
                                 <span class="session-title">{title}</span>
                                 <span class="task-line secondary-text">{machine}</span>
@@ -77,7 +78,7 @@ pub fn NewSession(ctx: Ctx, pick: Callback<Target>, add_project: Callback<()>) -
             <ul class="sessions card">
                 <li class="session">
                     <button class="task-row" data-action="new-project" on:click=move |_| add_project.run(())>
-                        <span class="row-icon" aria-hidden="true">"+"</span>
+                        <Icon name="plus" class="row-icon" />
                         <span class="task-text">
                             <span class="session-title">"Add project…"</span>
                             <span class="task-line secondary-text">"A repository or folder on a machine"</span>
