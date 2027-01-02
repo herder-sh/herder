@@ -10817,6 +10817,7 @@ fn you_hears_machines_that_connect_after_settings_opened() {
         crate::window::collect_labels_for_test(dialog.upcast_ref(), &mut labels);
         labels.iter().any(|l| l == "Robin")
     });
+}
 
 /// The agent's chat with replies (#1782), and the commands it sends.
 fn open_replies_chat() -> (MainWindow, Rc<RefCell<Vec<CommandBody>>>) {
@@ -10934,11 +10935,11 @@ fn n_replies_shows_the_message_with_only_its_replies_and_replies_to_it() {
         "14 days.",
         "PR #418 is open",
         "4 replies",
+        // What the person said to a reply there, and the agent's answer to it.
+        "ship it to production",
+        "Will do.",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
-    }
-    for left_out in ["Will do.", "ship it to production"] {
-        assert!(!has(&texts, left_out), "{left_out} in {texts:?}");
     }
     assert_eq!(view.placeholder_for_test(), "Reply to your message");
     view.submit("Thanks for all three.");
@@ -10947,6 +10948,11 @@ fn n_replies_shows_the_message_with_only_its_replies_and_replies_to_it() {
     settle(Duration::from_millis(50));
     view.submit("Make it 21 days.");
     settle(Duration::from_millis(50));
+    // Both stay in the view as they go.
+    let texts = view.transcript_texts();
+    for sent in ["Thanks for all three.", "Make it 21 days."] {
+        assert!(has(&texts, sent), "{sent} in {texts:?}");
+    }
     assert_eq!(
         replied_to(&sent),
         [Some("m1".to_owned()), Some("a3".to_owned())]
@@ -10954,8 +10960,18 @@ fn n_replies_shows_the_message_with_only_its_replies_and_replies_to_it() {
     // Escape goes back to the whole chat.
     view.press_in_composer(gdk::Key::Escape);
     assert_eq!(view.thread_bar_for_test(), None);
-    assert!(has(&view.transcript_texts(), "Will do."));
     assert_ne!(view.placeholder_for_test(), "Reply to your message");
+}
+
+#[gtk::test]
+fn the_replies_view_closes_with_the_session_shown() {
+    let (window, _) = open_replies_chat();
+    let view = window.session_view();
+    view.activate_on("open-replies", "m1");
+    settle(Duration::from_millis(50));
+    assert!(view.thread_bar_for_test().is_some());
+    window.open(&crate::screenshots::agent_fleet().1[2].0);
+    assert_eq!(view.thread_bar_for_test(), None);
 }
 
 #[gtk::test]

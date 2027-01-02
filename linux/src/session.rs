@@ -270,6 +270,14 @@ impl Session {
 
     /// The same of `item`, which streams now.
     pub fn streaming_view(&self, item: &Item) -> AgentView {
+        // Nor while it streams, when what it says so far may be that.
+        if let ItemBody::AssistantMessage { text } = &item.body
+            && self.personal_agent
+            && !text.trim().is_empty()
+            && QUIET_REPLY.starts_with(text.trim())
+        {
+            return AgentView::Hidden;
+        }
         self.agent_turns
             .get(&item.turn_id)
             .map_or(AgentView::Shown, |turn| turn.item_view(item))

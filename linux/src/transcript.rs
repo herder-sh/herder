@@ -69,7 +69,7 @@ impl Context<'_> {
     /// How the entry `at` shows.
     pub fn view(&self, at: usize) -> AgentView {
         if let Some(pinned) = self.thread
-            && !crate::replies::in_thread(self.session, self.replies, pinned, at)
+            && !crate::replies::in_thread(self.session, pinned, at)
         {
             AgentView::Hidden
         } else if self.activity {
@@ -82,9 +82,7 @@ impl Context<'_> {
     /// The same of `item`, which streams now.
     pub fn streaming_view(&self, item: &Item) -> AgentView {
         let answers = |pinned: &ItemId| {
-            item.reply_to
-                .as_ref()
-                .is_some_and(|reply_to| reply_to.item_id == *pinned)
+            crate::replies::leads_to(self.session, item.reply_to.as_deref(), pinned)
         };
         if self.thread.is_some_and(|pinned| !answers(pinned)) {
             AgentView::Hidden

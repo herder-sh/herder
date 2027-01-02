@@ -11,8 +11,6 @@
 //! - Under a message of the person's that got replies, "N replies" opens the message on its own
 //!   with only its replies; what is written there replies to it.
 
-use std::collections::HashMap;
-
 use adw::prelude::*;
 use gtk::{gio, pango};
 use herder_protocol::{Item, ItemBody, ItemId, QUIET_REPLY, ReplyTo};
@@ -83,28 +81,39 @@ pub fn reply_to(replying: Option<&Replying>, thread: Option<&ItemId>) -> Option<
     })
 }
 
-/// Whether the entry `at` shows in the view of `pinned`'s replies: the message itself, the
-/// agent's replies to it, and what the person wrote there, which replies to it too.
-pub fn in_thread(
-    session: &Session,
-    replies: &HashMap<ItemId, Vec<ItemId>>,
-    pinned: &ItemId,
-    at: usize,
-) -> bool {
+/// Whether the entry `at` shows in the view of `pinned`'s replies: the message itself, and
+/// the messages of the conversation that reply to it, or to one of those: the agent's replies,
+/// what the person wrote there and the agent's answers to that.
+pub fn in_thread(session: &Session, pinned: &ItemId, at: usize) -> bool {
     let Some(Entry::Item(item)) = session.entries.get(at) else {
         return false;
     };
-    if item.id == *pinned {
-        return true;
-    }
-    let answers = item.reply_to.as_ref().is_some_and(|r| r.item_id == *pinned);
-    match &item.body {
-        ItemBody::AssistantMessage { .. } => replies
-            .get(pinned)
-            .is_some_and(|replies| replies.contains(&item.id)),
-        ItemBody::UserMessage { .. } => answers && item.agent_message.is_none(),
+    let message = match &item.body {
+        ItemBody::AssistantMessage { .. } => true,
+        ItemBody::UserMessage { .. } => item.agent_message.is_none(),
         _ => false,
+    };
+    message
+        && item.parent_call_id.is_none()
+        && (item.id == *pinned || leads_to(session, item.reply_to.as_deref(), pinned))
+}
+
+/// Whether what `reply_to` answers is `pinned`, or replies to it in turn.
+pub fn leads_to(session: &Session, reply_to: Option<&ReplyTo>, pinned: &ItemId) -> bool {
+    let mut next = reply_to;
+    // A chain is as long as the chat at most; a loop, which the daemon never makes, ends.
+    for _ in 0..=session.entries.len() {
+        let Some(reply_to) = next else {
+            return false;
+        };
+        if reply_to.item_id == *pinned {
+            return true;
+        }
+        next = session
+            .item(&reply_to.item_id)
+            .and_then(|(_, item)| item.reply_to.as_deref());
     }
+    false
 }
 
 /// Who said the message `reply_to` names, and the words its quote shows: the quote the daemon
@@ -349,23 +358,21 @@ mod tests {
     #[test]
     fn the_view_of_a_messages_replies_shows_it_and_only_them() {
         let chat = chat();
-        let replies = herder_client_core::replies_to(chat.entries.iter().filter_map(|e| match e {
-            Entry::Item(item) => Some(item),
-            _ => None,
-        }));
         let shown = |pinned: &str| {
             (0..chat.entries.len())
-                .filter(|at| in_thread(&chat, &replies, &ItemId::new(pinned), *at))
+                .filter(|at| in_thread(&chat, &ItemId::new(pinned), *at))
                 .map(|at| match &chat.entries[at] {
                     Entry::Item(item) => item.id.to_string(),
                     _ => String::new(),
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(shown("m1"), ["m1", "a1", "a2", "a3", "a5"]);
-        // A reply of the person's to one of the agent's shows with that message's replies.
-        assert_eq!(shown("a5"), ["a5", "m2"]);
+        // With what the person said to one of its replies, and the agent's answer to that.
+        assert_eq!(shown("m1"), ["m1", "a1", "a2", "a3", "a5", "m2", "a6"]);
+        assert_eq!(shown("a5"), ["a5", "m2", "a6"]);
         assert_eq!(shown("m2"), ["m2", "a6"]);
+        // Not the quiet reply, a note, nor another message.
+        assert_eq!(shown("a1"), ["a1"]);
     }
 
     #[test]

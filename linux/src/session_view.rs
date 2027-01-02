@@ -1124,6 +1124,7 @@ impl SessionView {
                 state.taken_back = None;
                 state.replying = None;
                 state.thread = None;
+                self.thread_bar.set_visible(false);
                 state.expanded.borrow_mut().clear();
                 state.full.borrow_mut().clear();
                 state.drawn_prs = None;
@@ -1814,11 +1815,10 @@ impl SessionView {
                 }
                 row
             });
-            if state
-                .thread
-                .as_ref()
-                .is_some_and(|pinned| pending.reply_to.as_ref().map(|r| &r.item_id) != Some(pinned))
-            {
+            let elsewhere = |pinned: &ItemId| {
+                !crate::replies::leads_to(&state.session, pending.reply_to.as_ref(), pinned)
+            };
+            if state.thread.as_ref().is_some_and(elsewhere) {
                 continue;
             }
             let card = transcript::user_message(&pending.text, Some(badge), images.as_ref());
