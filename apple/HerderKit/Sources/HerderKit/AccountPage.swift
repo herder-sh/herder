@@ -321,7 +321,7 @@ struct AccountPage: View {
 
     /// The hub that serves `hosts`: of those that list one of them, the one that heard from it
     /// last, as a hub keeps listing a machine that moved to another. Of a hub saved twice, as
-    /// under an old host id, the connected one.
+    /// under an old host id, the first connected one.
     nonisolated static func hub(of hosts: [HostId], in machines: [Machine]) -> Machine? {
         let listing = machines.filter { hub in hub.hosts.contains { hosts.contains($0.hostId) } }
         guard listing.count > 1 else { return listing.first }
@@ -330,7 +330,7 @@ struct AccountPage: View {
         }
         guard let latest = heard.max(), let at = heard.firstIndex(of: latest) else { return nil }
         let hub = listing[at]
-        guard hub.connection != .connected, !hub.fingerprint.isEmpty else { return hub }
+        guard !hub.fingerprint.isEmpty else { return hub }
         return listing.first {
             $0.connection == .connected && $0.fingerprint.caseInsensitiveCompare(hub.fingerprint) == .orderedSame
         } ?? hub
