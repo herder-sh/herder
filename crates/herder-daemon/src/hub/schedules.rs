@@ -2346,6 +2346,61 @@ mod tests {
         assert_eq!(pick(&hosts[2..]), None);
     }
 
+    /// A task's run whose lease ran out keeps the session its last host reports late, but the
+    /// task is not told it started: the session may be over, and another host's may follow.
+    #[tokio::test]
+    async fn a_late_start_of_a_tasks_run_is_kept_but_not_announced() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = HubStore::open(dir.path().join("hub.db")).unwrap();
+        let run = |id: &str, state| ScheduleRun {
+            run_id: RunId::new(id),
+            run_for: RunFor::Task(herder_protocol::TaskRef {
+                tracker: Tracker::Basecamp,
+                task_id: id.into(),
+                url: String::new(),
+            }),
+            fired_at: at("2027-01-15T02:30:00Z"),
+            state,
+            host_id: Some(HostId::new("laptop")),
+            session_id: None,
+            lease_until: None,
+            ended_at: None,
+            message: None,
+        };
+        store.put_run(&run("lapsed", RunState::Pending)).unwrap();
+        store.put_run(&run("held", RunState::Running)).unwrap();
+        let schedules = Schedules::new(
+            Arc::new(Mutex::new(store)),
+            Arc::new(Auth::open(dir.path()).unwrap()),
+            Arc::new(Fanout::default()),
+        );
+        let (tell, mut told) = mpsc::unbounded_channel();
+        schedules.on_task_run(tell);
+        let session = herder_protocol::SessionId::new("s");
+        for id in ["lapsed", "held"] {
+            let started = RunUpdate::Started {
+                session_id: session.clone(),
+            };
+            schedules
+                .update(&HostId::new("laptop"), RunId::new(id), started)
+                .await
+                .unwrap();
+        }
+        let lapsed = schedules
+            .store
+            .lock()
+            .unwrap()
+            .run(&RunId::new("lapsed"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(lapsed.session_id, Some(session));
+        let Some(TaskRunEvent::Started(announced)) = told.recv().await else {
+            panic!("the held run's start is announced");
+        };
+        assert_eq!(announced.run_id, RunId::new("held"));
+        assert!(told.try_recv().is_err());
+    }
+
     #[test]
     fn a_run_whose_lease_runs_out_is_handed_over_until_its_deadline() {
         let dir = tempfile::tempdir().unwrap();
