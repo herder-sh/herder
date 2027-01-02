@@ -1672,13 +1672,16 @@ impl PersonalAgents {
                 Seen::Started(typed, by, reply_to) => {
                     let session = session.clone();
                     blocking(&self.store, move |store| {
-                        if let (Some(by), Some(reply_to)) = (&by, &reply_to) {
-                            joins_task(
+                        // Best effort: the turn's start is kept whatever becomes of it.
+                        if let (Some(by), Some(reply_to)) = (&by, &reply_to)
+                            && let Err(err) = joins_task(
                                 store,
                                 &UserId::new(by.as_str()),
                                 &typed.prompt_id,
                                 reply_to,
-                            )?;
+                            )
+                        {
+                            warn!(%session, "cannot add a reply to its task: {err:#}");
                         }
                         store.agent_prompt_started(&session, &typed, by.as_deref(), seq)
                     })
@@ -1938,6 +1941,8 @@ impl Chats {
                     if text.trim().is_empty() || text.trim() == QUIET {
                         return None;
                     }
+                    // What it said on the way to a reply is not what the turn came to.
+                    chat.message = None;
                     let (thread, reply) = match &chat.source {
                         Source::Thread(thread) => (thread, !chat.replied),
                         Source::Note(about) => (
@@ -3467,6 +3472,7 @@ mod tests {
         // wait, and a turn that ends `(quiet)` after them posts nothing more.
         follow(&mut chats, prompt("p1", "Invites in spam, and Stripe v15"));
         chats.started_work(&agent, &SessionId::new("stripe"));
+        follow(&mut chats, says("I'll add both to your ledger."));
         assert_eq!(
             follow(&mut chats, replies("On it.", Some("Stripe v15"))),
             Some((thread("t1"), "> Stripe v15\n\nOn it.".into(), true))
