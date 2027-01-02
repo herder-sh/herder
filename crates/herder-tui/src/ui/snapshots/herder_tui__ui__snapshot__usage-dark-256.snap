@@ -2,21 +2,21 @@
 source: crates/herder-tui/src/ui/snapshot.rs
 expression: dump(&buffer)
 ---
-| 5h    ━━━━━━━━━━━━━━━━━━━━  38% u|
-| week  ━━━━━━━━━━━━━━━━━━━━  74% u|
-| day   ━━━━━━━━━━━━━━━━━━━━ 100% u|
-| idle  ━━━━━━━━━━━━━━━━━━━━   0% u|
+| Session ━━━━━━━━━━━━━━━━━━━━  38% used|
+| Weekly  ━━━━━━━━━━━━━━━━━━━━  74% used|
+| Daily   ━━━━━━━━━━━━━━━━━━━━ 100% used|
+| Idle    ━━━━━━━━━━━━━━━━━━━━   0% used|
 
- 0   0..7   fg=Indexed(244) bg=Indexed(233)
- 0   7..15  fg=Indexed(247) bg=Indexed(233)
- 0  15..27  fg=Indexed(235) bg=Indexed(233)
- 0  27..34  fg=Indexed(247) bg=Indexed(233)
- 1   0..7   fg=Indexed(244) bg=Indexed(233)
- 1   7..22  fg=Indexed(247) bg=Indexed(233)
- 1  22..27  fg=Indexed(235) bg=Indexed(233)
- 1  27..34  fg=Indexed(247) bg=Indexed(233)
- 2   0..7   fg=Indexed(244) bg=Indexed(233)
- 2   7..34  fg=Indexed(247) bg=Indexed(233)
- 3   0..7   fg=Indexed(244) bg=Indexed(233)
- 3   7..27  fg=Indexed(235) bg=Indexed(233)
- 3  27..34  fg=Indexed(247) bg=Indexed(233)
+ 0   0..9   fg=Indexed(244) bg=Indexed(233)
+ 0   9..17  fg=Indexed(247) bg=Indexed(233)
+ 0  17..29  fg=Indexed(235) bg=Indexed(233)
+ 0  29..39  fg=Indexed(247) bg=Indexed(233)
+ 1   0..9   fg=Indexed(244) bg=Indexed(233)
+ 1   9..24  fg=Indexed(247) bg=Indexed(233)
+ 1  24..29  fg=Indexed(235) bg=Indexed(233)
+ 1  29..39  fg=Indexed(247) bg=Indexed(233)
+ 2   0..9   fg=Indexed(244) bg=Indexed(233)
+ 2   9..39  fg=Indexed(247) bg=Indexed(233)
+ 3   0..9   fg=Indexed(244) bg=Indexed(233)
+ 3   9..29  fg=Indexed(235) bg=Indexed(233)
+ 3  29..39  fg=Indexed(247) bg=Indexed(233)

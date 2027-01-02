@@ -60,17 +60,17 @@ mod tests {
             let row = |label: &str, percent| {
                 let mut line = bar(ui, percent, 20);
                 line.spans
-                    .insert(0, Span::styled(format!(" {label:<5} "), ui.muted()));
+                    .insert(0, Span::styled(format!(" {label:<7} "), ui.muted()));
                 line
             };
             snapshot::lines(
                 variant,
-                34,
+                39,
                 vec![
-                    row("5h", 38),
-                    row("week", 74),
-                    row("day", 100),
-                    row("idle", 0),
+                    row("Session", 38),
+                    row("Weekly", 74),
+                    row("Daily", 100),
+                    row("Idle", 0),
                 ],
             )
         });

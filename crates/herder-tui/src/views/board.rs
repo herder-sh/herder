@@ -5,7 +5,7 @@
 //!  board · 9 sessions · 6 to act on                                  attention first
 //!
 //! ▶ ● Needs you          ask-port                                               box
-//!   ✗ CI failed     #21  health                                                 box
+//!   ✕ CI failed     #21  health                                                 box
 //!   ● ready to merge #24 docs                                                laptop
 //! ```
 

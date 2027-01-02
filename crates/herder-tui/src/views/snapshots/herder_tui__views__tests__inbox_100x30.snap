@@ -4,7 +4,7 @@ expression: terminal.backend()
 ---
 " herder        inbox 2 « │ inbox · 2 waiting on you                                                 "
 "                         │                                                                          "
-" machines     by machine │ ▶ ? question · write the tests  app · api › write the tests   box · 2m   "
+" machines     by machine │ ▶ ● Question · write the tests  app · api › write the tests   box · 2m   "
 "  ● box                3 │     escalated: the primary session left it to you                        "
 "▶   ├ ● app · api      1 │     primary's note: “Production uses 8080 behind the proxy; your         "
 "    │ ├ ● write the …  ? │     call.”                                                               "
@@ -12,7 +12,7 @@ expression: terminal.backend()
 "    └ ● app · fix-lo…  ! │       1 8080                                                             "
 "                         │       2 3000                                                             "
 " ─────────────────────── │                                                                          "
-" attention      priority │   △ approval · app · fix-login                                box · 2m   "
+" attention      priority │   ● Approval · app · fix-login                                box · 2m   "
 "  ● api · app · box      │     Bash: cargo publish                                                  "
 "  ● write the tests      │                                                                          "
 "  ● fix-login · app      │                                                                          "

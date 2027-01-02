@@ -2,20 +2,20 @@
 source: crates/herder-tui/src/ui/snapshot.rs
 expression: dump(&buffer)
 ---
-| 5h    ━━━━━━━━━━━━━━━━━━━━  38% u|
-| week  ━━━━━━━━━━━━━━━━━━━━  74% u|
-| day   ━━━━━━━━━━━━━━━━━━━━ 100% u|
-| idle  ━━━━━━━━━━━━━━━━━━━━   0% u|
+| Session ━━━━━━━━━━━━━━━━━━━━  38% used|
+| Weekly  ━━━━━━━━━━━━━━━━━━━━  74% used|
+| Daily   ━━━━━━━━━━━━━━━━━━━━ 100% used|
+| Idle    ━━━━━━━━━━━━━━━━━━━━   0% used|
 
- 0   0..7   fg=DarkGray bg=Reset
- 0   7..15  fg=Reset bg=Reset
- 0  15..27  fg=DarkGray bg=Reset
- 0  27..34  fg=Reset bg=Reset
- 1   0..7   fg=DarkGray bg=Reset
- 1   7..22  fg=Reset bg=Reset
- 1  22..27  fg=DarkGray bg=Reset
- 1  27..34  fg=Reset bg=Reset
- 2   0..7   fg=DarkGray bg=Reset
- 2   7..34  fg=Reset bg=Reset
- 3   0..27  fg=DarkGray bg=Reset
- 3  27..34  fg=Reset bg=Reset
+ 0   0..9   fg=DarkGray bg=Reset
+ 0   9..17  fg=Reset bg=Reset
+ 0  17..29  fg=DarkGray bg=Reset
+ 0  29..39  fg=Reset bg=Reset
+ 1   0..9   fg=DarkGray bg=Reset
+ 1   9..24  fg=Reset bg=Reset
+ 1  24..29  fg=DarkGray bg=Reset
+ 1  29..39  fg=Reset bg=Reset
+ 2   0..9   fg=DarkGray bg=Reset
+ 2   9..39  fg=Reset bg=Reset
+ 3   0..29  fg=DarkGray bg=Reset
+ 3  29..39  fg=Reset bg=Reset

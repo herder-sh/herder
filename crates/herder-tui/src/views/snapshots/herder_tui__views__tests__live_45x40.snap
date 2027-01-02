@@ -40,5 +40,5 @@ expression: terminal.backend()
 " |   Ask for changes, or describe what... |  "
 " |                                        |  "
 " +----------------------------------------+  "
-"   model opus-9 is not available on cl...    "
+"   x model opus-9 is not available on ...    "
 " > send   esc done   ^c stop   s switch      "

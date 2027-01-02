@@ -2,21 +2,21 @@
 source: crates/herder-tui/src/ui/snapshot.rs
 expression: dump(&buffer)
 ---
-| 5h    ########------------  38% u|
-| week  ###############-----  74% u|
-| day   #################### 100% u|
-| idle  --------------------   0% u|
+| Session ########------------  38% used|
+| Weekly  ###############-----  74% used|
+| Daily   #################### 100% used|
+| Idle    --------------------   0% used|
 
- 0   0..7   fg=#7a7a7e bg=#ffffff
- 0   7..15  fg=#6e6e73 bg=#ffffff
- 0  15..27  fg=#e6e6e6 bg=#ffffff
- 0  27..34  fg=#6e6e73 bg=#ffffff
- 1   0..7   fg=#7a7a7e bg=#ffffff
- 1   7..22  fg=#6e6e73 bg=#ffffff
- 1  22..27  fg=#e6e6e6 bg=#ffffff
- 1  27..34  fg=#6e6e73 bg=#ffffff
- 2   0..7   fg=#7a7a7e bg=#ffffff
- 2   7..34  fg=#6e6e73 bg=#ffffff
- 3   0..7   fg=#7a7a7e bg=#ffffff
- 3   7..27  fg=#e6e6e6 bg=#ffffff
- 3  27..34  fg=#6e6e73 bg=#ffffff
+ 0   0..9   fg=#7a7a7e bg=#ffffff
+ 0   9..17  fg=#6e6e73 bg=#ffffff
+ 0  17..29  fg=#e6e6e6 bg=#ffffff
+ 0  29..39  fg=#6e6e73 bg=#ffffff
+ 1   0..9   fg=#7a7a7e bg=#ffffff
+ 1   9..24  fg=#6e6e73 bg=#ffffff
+ 1  24..29  fg=#e6e6e6 bg=#ffffff
+ 1  29..39  fg=#6e6e73 bg=#ffffff
+ 2   0..9   fg=#7a7a7e bg=#ffffff
+ 2   9..39  fg=#6e6e73 bg=#ffffff
+ 3   0..9   fg=#7a7a7e bg=#ffffff
+ 3   9..29  fg=#e6e6e6 bg=#ffffff
+ 3  29..39  fg=#6e6e73 bg=#ffffff

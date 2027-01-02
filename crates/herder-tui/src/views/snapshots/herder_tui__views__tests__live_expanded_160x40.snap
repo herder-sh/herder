@@ -39,6 +39,6 @@ expression: terminal.backend()
 "                         │  │ Ask for changes, or describe what to build                                          │  │                                          "
 "                         │  │                                                                                     │  │                                          "
 " ─────────────────────── │  ╰─────────────────────────────────────────────────────────────────────────────────────╯  │                                          "
-" + new            ≡ menu │    model opus-9 is not available on claude-main                                           │                                          "
+" + new            ≡ menu │    ✗ model opus-9 is not available on claude-main                                         │                                          "
 "─────────────────────────┴───────────────────────────────────────────────────────────────────────────────────────────┴───────────────────────────────────────── "
 "  NAVIGATE   i write  j/k scroll  [ ] items  e expand  c copy  esc sidebar  ctrl+c stop  s switch  p prs  ctrl+x leader  ? help                          ● box  "

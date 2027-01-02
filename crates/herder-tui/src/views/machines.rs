@@ -508,7 +508,7 @@ fn routes(ui: Ui, app: &App, machine: &Machine, at: usize) -> Vec<Line<'static>>
             spans.push(Span::styled(format!("  {word}"), style));
         }
         if in_use == Some(address.as_str()) {
-            spans.push(Span::styled("  in use", ui.tone(Tone::Success)));
+            spans.push(Span::styled("  in use", ui.secondary()));
         }
         if let Some(door) = machines::front_door(machine, address) {
             let style = if door == "signed in" {

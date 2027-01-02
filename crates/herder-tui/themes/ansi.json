@@ -29,6 +29,7 @@
     "stateIdle": 8,
     "usageLow": "none",
     "usageHigh": "none",
-    "usageFull": "none"
+    "usageFull": "none",
+    "prOpen": "none"
   }
 }

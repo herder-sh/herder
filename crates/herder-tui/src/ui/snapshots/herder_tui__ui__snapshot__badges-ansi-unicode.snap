@@ -14,9 +14,7 @@ expression: dump(&buffer)
  0  20..21  fg=Reset bg=Reset
  0  21..31  fg=Reset bg=Reset BOLD | REVERSED
  0  31..40  fg=Reset bg=Reset
- 1   0..10  fg=Reset bg=Reset
- 1  10..16  fg=Green bg=Reset
- 1  16..26  fg=Reset bg=Reset
+ 1   0..26  fg=Reset bg=Reset
  1  26..33  fg=DarkGray bg=Reset
  1  33..40  fg=Reset bg=Reset
  2   0..40  fg=Reset bg=Reset

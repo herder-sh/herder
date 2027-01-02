@@ -103,15 +103,15 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &mut App, compact: bool, 
 /// One request: what it is and whose, with its machine and age at the right; under it why it
 /// is the user's, the primary's note, then the request itself.
 fn entry(app: &App, ui: Ui, waiting: &Waiting<'_>, width: usize, compact: bool) -> Row<'static> {
-    let (mark, kind) = match waiting.what {
-        What::Approval(_) => (ui.glyphs.approval, "approval"),
-        What::Question(_) => (ui.glyphs.question, "question"),
+    let kind = match waiting.what {
+        What::Approval(_) => "Approval",
+        What::Question(_) => "Question",
     };
-    let attention = state::style(ui, State::NeedsYou);
+    // Only the needs-you dot takes the attention colour; the row says what is asked.
     let mut left = vec![
-        Span::styled(mark, attention),
+        state::dot(ui, State::NeedsYou),
         Span::raw(" "),
-        Span::styled(kind, attention),
+        Span::styled(kind, ui.text()),
         Span::styled(ui.glyphs.separator, ui.muted()),
         Span::styled(waiting.session.short_title(), ui.text()),
     ];

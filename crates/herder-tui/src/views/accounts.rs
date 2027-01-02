@@ -440,7 +440,8 @@ fn window_lines(
     let resets = window.resets_at.map(|at| resets(at, now, columns.compact));
     let label_span = Span::styled(format!("  {label:<label_width$}  "), ui.muted());
     // The indent and gap round the label, and the share after the bar.
-    let fixed = u16::try_from(2 + label_width + 2).map_or(u16::MAX, |fixed| fixed + usage::SHARE);
+    let fixed = u16::try_from(2 + label_width + 2)
+        .map_or(u16::MAX, |fixed| fixed.saturating_add(usage::SHARE));
     let resets_width = u16::try_from(GAP + columns.resets).unwrap_or(u16::MAX);
     let beside = width.saturating_sub(fixed + resets_width);
     let mut first = vec![label_span];

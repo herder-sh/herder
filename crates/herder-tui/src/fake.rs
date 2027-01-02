@@ -1455,7 +1455,10 @@ pub fn live() -> App {
     app.focus = crate::app::Focus::Composer;
     app.compose.errors.insert(
         key("h1", open),
-        "model opus-9 is not available on claude-main".to_owned(),
+        crate::compose::Said {
+            text: "model opus-9 is not available on claude-main".to_owned(),
+            refused: true,
+        },
     );
     app
 }

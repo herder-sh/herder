@@ -240,6 +240,7 @@ impl<'a> Builder<'a> {
             } => self.limit(entry, message),
             Entry::TurnFailed { class, message } => {
                 let class = match class {
+                    // Drawn by `limit`.
                     ErrorClass::LimitReached => "limit reached",
                     ErrorClass::Auth => "login needed",
                     ErrorClass::Unreachable => "endpoint unreachable",
@@ -386,8 +387,9 @@ impl<'a> Builder<'a> {
     }
 
     /// A turn stopped by a usage limit: a wait, not a failure, as the limit resets on its own
-    /// and failover stays reactive. The last one, while the session waits, says until when;
-    /// under it, which account reached which limit, in words.
+    /// and failover stays reactive. The last one, while the session waits, says until when
+    /// and, under it, which account reached which limit, in words; an earlier one says it
+    /// happened, with the daemon's words, as the account and its windows may have changed.
     fn limit(&mut self, entry: &Entry, message: &str) {
         let ui = self.ui;
         let session = self.session;
@@ -400,22 +402,27 @@ impl<'a> Builder<'a> {
         let until = session
             .retry_at
             .filter(|_| last && session.status == SessionStatus::WaitingForCapacity);
-        let why = match until {
-            Some(at) => format!("until {}", at.strftime("%H:%M")),
-            None => "usage limit".to_owned(),
+        let (title, said) = match until {
+            Some(at) => (
+                format!(
+                    "{}{}until {}",
+                    State::Waiting.label(),
+                    ui.glyphs.separator,
+                    at.strftime("%H:%M")
+                ),
+                self.limit_sentence(),
+            ),
+            None => ("Usage limit reached".to_owned(), None),
         };
         let line = Line::from(vec![
             Self::indent(),
             Span::styled(ui.glyphs.state(State::Waiting), ui.secondary()),
             Span::raw(" "),
-            Span::styled(
-                format!("{}{}{why}", State::Waiting.label(), ui.glyphs.separator),
-                ui.secondary(),
-            ),
+            Span::styled(title, ui.secondary()),
         ]);
         self.start(true);
         self.line(fit(line, self.width, ui.glyphs));
-        let said = self.limit_sentence().unwrap_or_else(|| message.to_owned());
+        let said = said.unwrap_or_else(|| message.to_owned());
         let indent = Span::raw(" ".repeat(INDENT + 2));
         for line in wrap(
             &[(said, ui.muted())],
@@ -434,9 +441,11 @@ impl<'a> Builder<'a> {
         if account.is_empty() {
             return None;
         }
+        // `Weekly · Opus` is the weekly limit.
         let window = self
             .limit_window
             .as_deref()
+            .and_then(|label| label.split(" · ").next())
             .map_or_else(|| "usage".to_owned(), str::to_lowercase);
         let provider = self.session.provider.as_ref().map(|provider| {
             let name = provider.as_str();

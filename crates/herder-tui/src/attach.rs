@@ -167,7 +167,11 @@ fn from_file(path: &str) -> Result<Image, String> {
         return Err(format!("{path} is not a file"));
     }
     if meta.len() > MAX_FILE_BYTES {
-        return Err(too_large(path, meta.len()));
+        return Err(format!(
+            "{path} is {}; files over {} are not read.",
+            size(meta.len()),
+            size(MAX_FILE_BYTES)
+        ));
     }
     let bytes = std::fs::read(&full).map_err(|err| format!("{path}: {}", reason(&err)))?;
     prepare(bytes, path)
@@ -196,73 +200,58 @@ fn from_clipboard() -> Result<Image, String> {
         .ok_or("the clipboard's image is malformed")?;
     let image = scaled(DynamicImage::ImageRgba8(pixels));
     let data = encode(&image, ImageFormat::Png)?;
+    let bytes = data.len();
     checked(
         Image {
             media_type: "image/png".to_owned(),
             data: Bytes(data),
         },
         "The clipboard's image",
+        bytes,
     )
 }
 
 /// `bytes`, the image `name`, as an image to send: its type taken from its leading bytes,
 /// scaled down where it is larger than it needs to be. A GIF is sent as it is, which keeps
-/// its animation. Errors name it.
+/// its animation. Errors are sentences that name it.
 pub fn prepare(bytes: Vec<u8>, name: &str) -> Result<Image, String> {
-    prepared(bytes, name).map_err(|err| match err {
-        Refused::Said(said) => said,
-        Refused::Why(why) => format!("{name}: {why}"),
-    })
-}
-
-/// Why an image cannot go: a whole sentence, or the end of one after its name.
-enum Refused {
-    Said(String),
-    Why(String),
-}
-
-impl From<String> for Refused {
-    fn from(why: String) -> Self {
-        Self::Why(why)
-    }
-}
-
-fn prepared(bytes: Vec<u8>, name: &str) -> Result<Image, Refused> {
-    let format = image::guess_format(&bytes).map_err(|_| not_an_image())?;
+    let why = |why: String| format!("{name}: {why}");
+    let format = image::guess_format(&bytes).map_err(|_| why(not_an_image()))?;
     let media_type = format.to_mime_type();
     if !IMAGE_MEDIA_TYPES.contains(&media_type) {
-        return Err(not_an_image().into());
+        return Err(why(not_an_image()));
     }
     let reader = || {
         ImageReader::with_format(Cursor::new(&bytes), format)
             .into_dimensions()
             .map_err(|err| format!("not a readable image: {err}"))
     };
-    let (width, height) = reader()?;
+    let (width, height) = reader().map_err(why)?;
+    let original = bytes.len();
     let large = width.max(height) > LONG_EDGE || bytes.len() > MAX_IMAGE_BYTES;
     if !large || format == ImageFormat::Gif {
         let image = Image {
             media_type: media_type.to_owned(),
             data: Bytes(bytes),
         };
-        return checked(image, name).map_err(Refused::Said);
+        return checked(image, name, original);
     }
     let image = image::load_from_memory_with_format(&bytes, format)
-        .map_err(|err| format!("not a readable image: {err}"))?;
+        .map_err(|err| why(format!("not a readable image: {err}")))?;
     let image = scaled(image);
     // A PNG stays one, so a screenshot's text stays sharp, unless it is still too large.
     let mut out = if format == ImageFormat::Png {
         Image {
             media_type: "image/png".to_owned(),
-            data: Bytes(encode(&image, ImageFormat::Png)?),
+            data: Bytes(encode(&image, ImageFormat::Png).map_err(why)?),
         }
     } else {
-        jpeg(&image)?
+        jpeg(&image).map_err(why)?
     };
     if out.data.0.len() > MAX_IMAGE_BYTES && out.media_type != "image/jpeg" {
-        out = jpeg(&image)?;
+        out = jpeg(&image).map_err(why)?;
     }
-    checked(out, name).map_err(Refused::Said)
+    checked(out, name, original)
 }
 
 fn not_an_image() -> String {
@@ -294,22 +283,26 @@ fn encode(image: &DynamicImage, format: ImageFormat) -> Result<Vec<u8>, String> 
     Ok(out.into_inner())
 }
 
-/// `image`, the image `name`, unless it is over [`MAX_IMAGE_BYTES`].
-fn checked(image: Image, name: &str) -> Result<Image, String> {
+/// `image`, the image `name` of `original` bytes, unless it is over [`MAX_IMAGE_BYTES`].
+fn checked(image: Image, name: &str, original: usize) -> Result<Image, String> {
     let bytes = image.data.0.len();
-    if bytes > MAX_IMAGE_BYTES {
-        return Err(too_large(name, bytes as u64));
+    if bytes <= MAX_IMAGE_BYTES {
+        return Ok(image);
     }
-    Ok(image)
-}
-
-/// `raw.png is 7.4 MB; images can be up to 5 MB.`: said calmly, as every app says it.
-fn too_large(name: &str, bytes: u64) -> String {
-    format!(
-        "{name} is {}; images can be up to {}.",
-        size(bytes),
-        size(MAX_IMAGE_BYTES as u64)
-    )
+    let limit = size(MAX_IMAGE_BYTES as u64);
+    // Said calmly, as every app says it.
+    Err(if bytes == original {
+        format!(
+            "{name} is {}; images can be up to {limit}.",
+            size(bytes as u64)
+        )
+    } else {
+        format!(
+            "{name} is {}, still {} scaled down; images can be up to {limit}.",
+            size(original as u64),
+            size(bytes as u64)
+        )
+    })
 }
 
 /// The folders and images in the folder `dir`, as typed, sorted by name; hidden ones too, for
@@ -389,8 +382,13 @@ mod tests {
             data: Bytes(vec![0; MAX_IMAGE_BYTES + 1]),
         };
         assert_eq!(
-            checked(too_big, "raw.png").unwrap_err(),
+            checked(too_big.clone(), "raw.png", MAX_IMAGE_BYTES + 1).unwrap_err(),
             "raw.png is 5 MB; images can be up to 5 MB."
+        );
+        // Still too large once scaled down: both sizes.
+        assert_eq!(
+            checked(too_big, "raw.png", 7_759_462).unwrap_err(),
+            "raw.png is 7.4 MB, still 5 MB scaled down; images can be up to 5 MB."
         );
     }
 

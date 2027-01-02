@@ -509,8 +509,15 @@ fn status_row(frame: &mut Frame, area: Rect, app: &App, session: &Session, compa
         .and_then(|key| app.compose.errors.get(key));
     // An open request replaces the working line: the session needs you.
     let asked = waiting_glyph(session).is_some();
-    if let Some(error) = error {
-        left.push(Span::styled(error.clone(), ui.muted()));
+    if let Some(said) = error {
+        // The daemon refusing a command is a failure; a notice about the prompt is not.
+        if said.refused {
+            left.push(Span::styled(
+                format!("{} ", ui.glyphs.check_fail),
+                ui.failure(),
+            ));
+        }
+        left.push(Span::styled(said.text.clone(), ui.muted()));
     } else if session.turn.is_some() && !asked {
         let elapsed = session.turn_started.map_or(0, |start| {
             app.now().as_millisecond() - start.as_millisecond()

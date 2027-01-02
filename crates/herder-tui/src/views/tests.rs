@@ -803,13 +803,14 @@ fn the_session_list_badges_each_sessions_prs() {
     app.layout.sidebar = 34;
     let terminal = render(&mut app, 80, 10);
     insta::assert_snapshot!(terminal.backend());
-    // The badge's number takes its PR state's colour, its marks the checks'.
+    // The badge's number takes its PR state's colour, neutral while open; its marks the
+    // checks'.
     let buffer = terminal.backend().buffer();
     let row = |y: u16| (0..40).map(|x| buffer[(x, y)].symbol()).collect::<String>();
     let s2 = (0..10).find(|&y| row(y).contains("#7")).unwrap();
     let at = row(s2).find("#7").unwrap();
     let x = u16::try_from(row(s2)[..at].chars().count()).unwrap();
-    assert_eq!(buffer[(x, s2)].fg, Color::Green);
+    assert_eq!(buffer[(x, s2)].fg, Color::Reset);
     assert_eq!(buffer[(x + 3, s2)].symbol(), "✓");
 }
 
@@ -3281,4 +3282,79 @@ fn the_personal_agent_is_pinned_and_its_helper_is_a_card() {
     app.open = Some(fake::key("v", "a1"));
     app.focus = Focus::Transcript;
     narrow_and_wide("personal_agent", &mut app);
+}
+
+#[test]
+fn a_usage_limit_reads_as_a_wait_not_a_failure() {
+    let mut app = limit_reset();
+    app.glyphs = Some(crate::ui::glyphs::Glyphs::Unicode);
+    let session = app.open_session().unwrap();
+    let (rows, _) = super::transcript::rows(&app, session, 80);
+    let text: Vec<String> = rows.iter().map(|row| row.line.to_string()).collect();
+    let shown = text.join("\n");
+    assert!(shown.contains("◷ Waiting · until 21:20"), "{shown}");
+    assert!(
+        shown.contains("claude-main reached its Claude session limit."),
+        "{shown}"
+    );
+    assert!(!shown.contains("turn failed"), "{shown}");
+    // Nothing of it in the failure colour.
+    let theme = app.ui().theme.clone();
+    let limit = text.iter().position(|row| row.contains("Waiting")).unwrap();
+    for row in &rows[limit..] {
+        for span in &row.line.spans {
+            assert_ne!(span.style.fg, Some(theme.error), "{shown}");
+        }
+    }
+}
+
+#[test]
+fn an_earlier_usage_limit_says_it_was_reached_in_the_daemons_words() {
+    let mut app = limit_reset();
+    let key = app.open.clone().unwrap();
+    fake::feed(
+        &mut app,
+        key.host_id.as_str(),
+        key.session_id.as_str(),
+        fake::update(
+            key.session_id.as_str(),
+            101,
+            vec![fake::status(herder_protocol::SessionStatus::Idle)],
+            Vec::new(),
+        ),
+    );
+    app.glyphs = Some(crate::ui::glyphs::Glyphs::Unicode);
+    let session = app.open_session().unwrap();
+    let (rows, _) = super::transcript::rows(&app, session, 80);
+    let shown: Vec<String> = rows.iter().map(|row| row.line.to_string()).collect();
+    let shown = shown.join("\n");
+    assert!(shown.contains("◷ Usage limit reached"), "{shown}");
+    assert!(shown.contains("5-hour limit reached"), "{shown}");
+    assert!(!shown.contains("until 21:20"), "{shown}");
+}
+
+#[test]
+fn an_open_question_replaces_the_working_line_and_notes_the_recommended_choice() {
+    let mut app = fake::chat();
+    let asked = fake::question(
+        "q1",
+        "Which heading level for the API page?",
+        &["h2 under Reference (Recommended)", "h1, its own page"],
+    );
+    fake::feed(
+        &mut app,
+        "h1",
+        "s2",
+        fake::update("s2", 300, vec![asked], Vec::new()),
+    );
+    let terminal = render(&mut app, 100, 30);
+    let screen = terminal.backend().to_string();
+    assert!(!screen.contains("Working"), "{screen}");
+    assert!(screen.contains("● Question"), "{screen}");
+    assert!(
+        screen.contains("h2 under Reference · Recommended"),
+        "{screen}"
+    );
+    assert!(!screen.contains("(Recommended)"), "{screen}");
+    assert!(screen.contains("Answer, or send a message"), "{screen}");
 }

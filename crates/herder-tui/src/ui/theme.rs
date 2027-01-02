@@ -19,9 +19,9 @@
 //! you (`attention`, `warning`), red for a failed state (`error`) and for what removes
 //! (`danger`). Every other state (working, waiting, done, idle) and every usage bar is
 //! neutral: the glyph and the words tell them apart, so the one colour left means a person
-//! is needed. Meta text (`textMuted`) is a step stronger than the apps'
-//! tertiary, so it stays readable on a selected row's fill in a terminal. [`super::Ui`] names them as roles and [`super::Tone`] as
-//! meanings; views use those, not tokens.
+//! is needed. Meta text (`textMuted`) is the apps' tertiary, readable on a selected row's
+//! fill. [`super::Ui`] names them as roles and [`super::Tone`] as meanings; views use those,
+//! not tokens.
 //!
 //! The terminal's [`Depth`] picks how they are drawn: `herder` as it is on a 24-bit terminal,
 //! each colour the nearest of the 256 on a 256-colour one, `ansi` on a 16-colour one, and no

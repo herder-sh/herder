@@ -4,7 +4,7 @@ expression: "render(&mut app, 110, 20).backend()"
 ---
 " herder        inbox 1 « │ inbox · 1 waiting on you                                                           "
 "                         │                                                                                    "
-" machines     by machine │ ▶ △ approval · app · fix-login                                          box · 2m   "
+" machines     by machine │ ▶ ● Approval · app · fix-login                                          box · 2m   "
 "  ● box                3 │     Bash: cargo publish                                                            "
 "▶   ├ ● app · api      1 │                                                                                    "
 "    │ ├ ● write the tes… │                                                                                    "

@@ -27,7 +27,6 @@ use crate::app::App;
 use crate::mouse::{Hits, Wheel};
 use crate::palette::search_line;
 use crate::secrets::{Dialog, Field, Form, Load, Pick, PutSecret, Secrets};
-use crate::ui::Tone;
 use crate::ui::dialog::{Dialog as Frame_, PAD_X, Size};
 use crate::ui::hints::Hint;
 use crate::ui::input::Field as TextField;
@@ -356,7 +355,7 @@ fn dialog(
                     .map(|(host_id, name)| {
                         let on = granted.contains(host_id);
                         let (mark, style) = if on {
-                            (ui.glyphs.check_pass, ui.tone(Tone::Success))
+                            (ui.glyphs.check_pass, ui.secondary())
                         } else {
                             (" ", ui.muted())
                         };

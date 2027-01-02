@@ -39,6 +39,6 @@ expression: terminal.backend()
 "                         │  │   Ask for changes, or describe what to build                                        │  │                                          "
 "                         │  │                                                                                     │  │                                          "
 " ─────────────────────── │  ╰─────────────────────────────────────────────────────────────────────────────────────╯  │                                          "
-" + new            ≡ menu │    model opus-9 is not available on claude-main                                           │                                          "
+" + new            ≡ menu │    ✗ model opus-9 is not available on claude-main                                         │                                          "
 "─────────────────────────┴───────────────────────────────────────────────────────────────────────────────────────────┴───────────────────────────────────────── "
 "  PROMPT   enter send  alt+enter newline  / commands  @ mention  esc navigate  ctrl+c stop  ctrl+x leader  ctrl+x ? help                                 ● box  "
