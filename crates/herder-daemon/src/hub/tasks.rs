@@ -1028,6 +1028,9 @@ impl Tasks {
                         task.entry_id.clone_from(entry_id);
                     }
                 }
+                // A run whose pull request was closed without merging was rejected: the task
+                // is dismissed until someone starts it again or a native task works on it.
+                tasks.retain(|task| !dismissed(task));
                 // Assigned to me first; each section by herder project, unlinked ones last.
                 tasks.sort_by(|a, b| {
                     let key = |task: &TrackerTask| {
@@ -1528,6 +1531,12 @@ fn links(
         .collect())
 }
 
+/// Whether `task` is dismissed: its latest run's pull request was closed without merging, so
+/// a person rejected that attempt, and Tasks leaves it out.
+fn dismissed(task: &TrackerTask) -> bool {
+    task.state == TaskState::Failed && task.message.as_deref() == Some(PR_CLOSED)
+}
+
 /// Where a task stands, from its latest run.
 struct Standing {
     state: TaskState,
@@ -1540,7 +1549,8 @@ struct Standing {
 /// Where the task `task_id` stands from its latest run: `unrun` before it has one, and closed
 /// in tracker when `closed` or its run ended so. A run whose pull request its session shows
 /// closed without merging is recorded as ending without one, for good: once the hub prunes
-/// the session, nothing else would say so.
+/// the session, nothing else would say so. `list_tasks` then leaves the task out, as
+/// [`dismissed`].
 fn standing(
     store: &mut HubStore,
     tracker: Tracker,

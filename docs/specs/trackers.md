@@ -427,7 +427,8 @@ the pickup P42.9 stopped, and Basecamp to-dos as new.
   run whose pull request the session, as the hub holds it, shows closed without merging is
   recorded as ending without one: its `task_runs.pr_url` is cleared and its `message` says
   "its pull request was closed without merging". The task is then **failed**, as any run
-  that ended without a pull request, and stays so after the hub prunes the session. No app
+  that ended without a pull request, and stays so after the hub prunes the session.
+  (P42.11, below, dismisses it instead.) No app
   shows the closed pull request as open, since the task no longer carries it. A merged pull
   request still shows PR open, as there is no state for it yet; a run closed in tracker
   keeps its mark.
@@ -438,6 +439,27 @@ the pickup P42.9 stopped, and Basecamp to-dos as new.
 - **Basecamp's assigned to-dos name the person.** Both **Assigned to me** and the agent's
   tasks keep only to-dos whose assignees include the connection's person, whatever else
   Basecamp's assigned report lists.
+
+### Decided in P42.11 (2027-01-02)
+
+The owner closed the pull requests of 21 trip1 runs without merging them, and since P42.10
+those to-dos sat on Tasks as failed: in Needs you with Retry on the web, in To do on Mac,
+iPhone and Linux, for good.
+
+- **A pull request closed without merging dismisses its task.** Closing it unmerged rejects
+  that attempt; it is not a failure that needs the person. `list_tasks` leaves out a task
+  whose latest run P42.10 recorded as "its pull request was closed without merging", in
+  both sections, so no app shows it. The run keeps that record, so the task stays
+  dismissed after the hub prunes the session, and it does not come back as new while the
+  to-do stays open and assigned.
+- **Start runs it again.** `start_task` does not look at the dismissal: its new run is the
+  latest, and the task shows again with that run's state. A native task working on it also
+  shows it again, as under way.
+- **No new state, no new command.** The hub omits the task, so no `TaskState` variant, no
+  client change and no protocol change. It does not come back when the to-do changes in the
+  tracker: the listings carry no change time to compare with, and Start already brings it
+  back. An explicit dismiss command waits for a need.
+- A run that ended without a pull request, and its one retry, still fail the task as before.
 
 ## Work items
 
@@ -453,3 +475,4 @@ the pickup P42.9 stopped, and Basecamp to-dos as new.
 | [P42.8 · The Tasks screen](https://github.com/herder-sh/herder/issues/1327) | The Tasks screen and the project count on Mac, iPhone and Linux. `docs/screens.toml` entries, with web as `todo`. |
 | [P42.9 · [CONTRACT] Tracker runs only on a project's opt-in, never through a person's own account](https://github.com/herder-sh/herder/issues/1567) | `auto_pickup` on a project's task settings, off by default and after the upgrade; refusing a person's own account as the project connection, and an error and no pickup on a hub that has one. The switch on Mac, iPhone and Linux. |
 | [P42.10 · Tasks board drops stale tracker items](https://github.com/herder-sh/herder/issues/1654) | A pull request closed without merging fails its task, for good; a migration forgets a removed source's pickups; Basecamp to-dos must name the person among their assignees. |
+| [P42.11 · A pull request closed without merging dismisses its task](https://github.com/herder-sh/herder/issues/1793) | `list_tasks` leaves out a task whose latest run's pull request was closed without merging, until Start runs it again. |
