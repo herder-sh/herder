@@ -209,6 +209,21 @@ struct Held {
     pushed: Pushed,
 }
 
+impl Held {
+    /// Whether the run is done and the hub is still to be told.
+    fn done_unsent(&self) -> bool {
+        self.unsent.iter().any(|message| {
+            matches!(
+                message,
+                HostMessage::RunUpdate {
+                    update: RunUpdate::Done,
+                    ..
+                }
+            )
+        })
+    }
+}
+
 /// A run as [`RUNS_FILE`] has it.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct SavedRun {
@@ -482,8 +497,9 @@ impl HubWork {
         });
     }
 
-    /// Answers the hub's offer of a run: takes it, unless this host cannot run it. The hub offers only a run this host does not hold, so a session
-    /// this host still has of it is stale, and stops.
+    /// Answers the hub's offer of a run: takes it, unless this host cannot run it, or did it
+    /// already and is about to tell the hub. The hub offers only a run this host does not hold,
+    /// so any other session this host still has of it is stale, and stops.
     /// `heard_always_on` is whether the facts the hub last heard marked this host 24/7.
     pub(crate) fn offered(
         &self,
@@ -492,6 +508,10 @@ impl HubWork {
         heard_always_on: bool,
     ) -> HostMessage {
         let run_id = offer.run_id.clone();
+        if self.lock().get(&run_id).is_some_and(Held::done_unsent) {
+            info!(%run_id, "declined a run from the hub: this host did it, and is about to say so");
+            return HostMessage::DeclineRun { run_id };
+        }
         let refusal = if self.auth.owner().is_none() {
             Some("this host has no owner to run it as")
         } else if heard_always_on && !self.current().always_on {
@@ -1571,6 +1591,28 @@ mod tests {
         held.session = Some(SessionId::new(session));
         held.lasts = true;
         held.take
+    }
+
+    #[tokio::test]
+    async fn a_run_done_here_is_not_taken_afresh_before_the_hub_is_told() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (work, sessions, offer, _shutdown) = host(tmp.path()).await;
+        let take = working_on(&work, &sessions, &offer, "session-1");
+        assert!(work.report(&offer.run_id, take, RunUpdate::Done));
+        let run_id = offer.run_id.clone();
+        assert_eq!(
+            work.offered(&sessions, offer, true),
+            HostMessage::DeclineRun {
+                run_id: run_id.clone()
+            }
+        );
+        assert_eq!(
+            work.outbox(),
+            [HostMessage::RunUpdate {
+                run_id,
+                update: RunUpdate::Done
+            }]
+        );
     }
 
     #[tokio::test]

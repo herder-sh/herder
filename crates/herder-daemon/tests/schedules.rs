@@ -1570,6 +1570,25 @@ async fn a_run_whose_lease_ran_out_while_its_daemon_was_down_stops_there() {
 /// passed: it still reports the end, and leaves the finished session alone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_run_that_ended_unreported_is_reported_after_a_restart_past_its_fence() {
+    let runs = ended_unreported(false).await;
+    assert_eq!(runs[0].message, None, "it was not handed over");
+}
+
+/// The same once the hub's lease ran out too, and the run waits for a host to take it over: the
+/// work is done, and is not done again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_that_ended_unreported_is_done_though_its_lease_ran_out() {
+    let runs = ended_unreported(true).await;
+    assert_eq!(
+        runs[0].message.as_deref(),
+        Some("taken over from laptop: it stopped renewing its lease")
+    );
+}
+
+/// Ends a run while the hub cannot be reached, restarts its daemon past the run's fence, and,
+/// when `lapsed`, past the hub's lease too; the job's runs once the hub has the run done in the
+/// session it had.
+async fn ended_unreported(lapsed: bool) -> Vec<ScheduleRun> {
     let tmp = tempfile::tempdir().unwrap();
     let hubs = TestClock::at("2027-01-15T02:59:00Z");
     let clock = TestClock::at("2027-01-15T02:59:00Z");
@@ -1613,17 +1632,22 @@ async fn a_run_that_ended_unreported_is_reported_after_a_restart_past_its_fence(
     laptop.runtime.kill().await;
     assert_eq!(hub.runs(&job_id).await[0].state, RunState::Running);
 
-    // Past the laptop's fence, and before the hub's clock lets the lease run out.
+    // Past the laptop's fence; the hub's clock stands still unless its lease is to run out.
     clock.set("2027-01-15T03:10:00Z");
+    if lapsed {
+        hubs.set("2027-01-15T03:10:00Z");
+        hub.runs_when(&job_id, |runs| runs[0].state == RunState::Pending)
+            .await;
+    }
     proxy.restore();
     let laptop = HostDaemon::start_with(&dir, "laptop", "alice", on(), config, options()).await;
     let runs = hub
         .runs_when(&job_id, |runs| runs[0].state == RunState::Done)
         .await;
     assert_eq!(runs[0].session_id.as_ref(), Some(&session), "{runs:?}");
-    assert_eq!(runs[0].message, None, "it was not handed over");
     assert_eq!(laptop.sessions().await, std::slice::from_ref(&session));
     assert_eq!(laptop.status(&session).await, SessionStatus::Idle);
+    runs
 }
 
 /// A second restart cuts the resumed turn short: it does not resume again, so the host gives

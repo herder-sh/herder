@@ -175,8 +175,8 @@ The owner has not reviewed these yet. Change them here before they are built:
   archives it) when the hub withdraws the run, when the hub offers it a run it still has a
   session of, and on its own 30 seconds before its lease would run out unrenewed, by the wall
   clock, so a laptop waking from sleep stops it before it can reach the hub. A host
-  reconnecting stops such runs before it sends anything. The hub refuses a renewal, and drops
-  every report, from a host that no longer holds the run.
+  reconnecting stops such runs before it sends anything. The hub refuses a renewal from a host
+  that no longer holds the run, and drops its reports, except as below.
 - A host is out of accounts when its run's turn hit a limit, reactive failover found no other
   account of the provider, and the session waits for a reset or its owner. The host then
   pushes the checkpoint, stops the session and releases the run (`no_account`). The hub gives
@@ -189,9 +189,12 @@ The owner has not reviewed these yet. Change them here before they are built:
   there and moves to another host. So does one whose turn a second restart cut short, as that
   turn does not resume.
 - A run that ended while the host was disconnected from the hub is saved with its end. After a
-  restart the host leaves its session alone and reports the end once it is connected. The hub
-  takes it only until the lease runs out; after that it has handed the run on, and the work is
-  done again (#1757).
+  restart the host leaves its session alone and reports the end once it is connected. After the
+  lease ran out the hub still takes `done` from the run's last host until another host takes the
+  run over, and until the job's deadline; a host about to report it declines an offer of the same
+  run. A `failed` that late is dropped: the run is offered again. Once another host has the run,
+  the work is done again. So it is when the end is sent into a connection that is already dead, as
+  nothing acknowledges it (#1757).
 - The daemon saves the runs once more before it exits, after any prompt then being sent to a
   run's session, and sends none after that. It waits 5 seconds at most for that prompt, so a CLI
   that never answers does not keep the daemon from exiting; that run is not saved.

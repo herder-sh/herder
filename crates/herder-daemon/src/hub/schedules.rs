@@ -595,7 +595,8 @@ impl Schedules {
         })
     }
 
-    /// Records what `host` reports of a run it holds, and tells [`Self::on_run_end`] of a
+    /// Records what `host` reports of a run it holds, or held last while no other host has
+    /// taken the run since: its work is done, and need not be done again. Tells [`Self::on_run_end`] of a
     /// job's run that ended, and [`Self::on_task_run`] of a task's run that started or ended.
     async fn update(&self, host: &HostId, run_id: RunId, update: RunUpdate) -> anyhow::Result<()> {
         let (holder, now) = (host.clone(), self.now());
@@ -603,7 +604,13 @@ impl Schedules {
             let Some(mut run) = store.run(&run_id)? else {
                 return Ok((None, None));
             };
-            if run.state != RunState::Running || run.host_id.as_ref() != Some(&holder) {
+            // One that failed after its lease ran out is left for the host that takes it over.
+            let takes = match run.state {
+                RunState::Running => true,
+                RunState::Pending => !matches!(update, RunUpdate::Failed { .. }),
+                _ => false,
+            };
+            if !takes || run.host_id.as_ref() != Some(&holder) {
                 return Ok((None, None));
             }
             let ends = !matches!(update, RunUpdate::Started { .. });
@@ -1183,10 +1190,10 @@ fn end(run: &mut ScheduleRun, state: RunState, now: Timestamp, message: Option<S
 }
 
 /// Puts the running `run` up for another host to take over, noting `why` in its message. It
-/// keeps the host that held it, which makes its next offer a takeover.
+/// keeps the host that held it, which makes its next offer a takeover, and its session there,
+/// which that host may still report done.
 fn hand_over(run: &mut ScheduleRun, why: String) {
     run.state = RunState::Pending;
-    run.session_id = None;
     run.lease_until = None;
     note(run, why);
 }
@@ -2383,7 +2390,10 @@ mod tests {
         let handed = store.run(&RunId::new("in-time")).unwrap().unwrap();
         assert_eq!(handed.state, RunState::Pending);
         assert_eq!(handed.host_id, Some(HostId::new("laptop")));
-        assert_eq!(handed.session_id, None);
+        assert_eq!(
+            handed.session_id,
+            Some(herder_protocol::SessionId::new("s"))
+        );
         assert_eq!(
             handed.message.as_deref(),
             Some("taken over from laptop: it stopped renewing its lease")
