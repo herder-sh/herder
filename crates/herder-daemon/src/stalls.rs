@@ -351,6 +351,7 @@ mod tests {
             ItemBody::UserMessage {
                 text: "Go.".into(),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             },
             follow_up,
         )

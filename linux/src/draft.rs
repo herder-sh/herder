@@ -1121,6 +1121,7 @@ impl DraftPage {
                         text: prompt.clone(),
                         images: Vec::new(),
                         files: Vec::new(),
+                        artifact_comments: Vec::new(),
                     },
                 )
                 .await

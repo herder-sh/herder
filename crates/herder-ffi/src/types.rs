@@ -5,14 +5,15 @@
 use std::collections::HashMap;
 
 use herder_client_core::{
-    AgentTurn, AgentView, CheckCount, ConnectionQuality, ConnectionState, Diagnostics, FleetLink,
-    FleetMachine, FleetPerson, FrontDoor, GatewayState, LoginUri, Machine, NeedsYou, NewAccount,
-    OwnUri, RouteChoice, RouteKind, SessionUpdate, TaskStage, TerminalEvent, WireGuardKind,
-    WireGuardTunnel,
+    AgentTurn, AgentView, ArtifactCommentState, ArtifactCommentStatus, CheckCount,
+    ConnectionQuality, ConnectionState, Diagnostics, FleetLink, FleetMachine, FleetPerson,
+    FrontDoor, GatewayState, LoginUri, Machine, NeedsYou, NewAccount, OwnUri, RouteChoice,
+    RouteKind, SessionUpdate, TaskStage, TerminalEvent, WireGuardKind, WireGuardTunnel,
 };
 use herder_protocol::{
     Account, AccountId, AccountSkills, AgentMessage, Answer, Answerer, ApprovalDecision,
-    ApprovalId, ApprovalOutcome, ApprovalRequest, AreaId, AreaLink, ArtifactId, ArtifactVersion,
+    ApprovalId, ApprovalOutcome, ApprovalRequest, AreaId, AreaLink, ArtifactAnchor, ArtifactBox,
+    ArtifactComment, ArtifactCommentId, ArtifactCommentReply, ArtifactId, ArtifactVersion,
     ArtifactVersionId, AskRequest, AssertionResponse, Attachment, AttachmentId, BackupSettings,
     Bot, BotDefaults, BotError, BotFact, BotId, BotKind, BotMemory, BotPlace, BotState, BotStatus,
     BotUser, BrowserSession, BrowserSessionId, Bytes, ChannelBinding, CiStatus, CloudflareSettings,
@@ -76,6 +77,7 @@ string_ids!(
     AttachmentId,
     ArtifactId,
     ArtifactVersionId,
+    ArtifactCommentId,
     PromptId,
     BotId,
     FactId,
@@ -340,6 +342,59 @@ pub struct ArtifactVersion {
     pub base_version_id: Option<ArtifactVersionId>,
 }
 
+#[uniffi::remote(Record)]
+pub struct ArtifactComment {
+    pub comment_id: ArtifactCommentId,
+    pub artifact_id: ArtifactId,
+    pub version_id: ArtifactVersionId,
+    pub anchor: ArtifactAnchor,
+    pub body: String,
+    #[uniffi(default = None)]
+    pub crop: Option<u8>,
+}
+
+#[uniffi::remote(Enum)]
+pub enum ArtifactAnchor {
+    Text {
+        quote: String,
+        prefix: String,
+        suffix: String,
+        start: Option<u64>,
+        end: Option<u64>,
+    },
+    Region {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        t: Option<f64>,
+    },
+    Element {
+        selector: String,
+        text: String,
+        html: String,
+        bounds: Option<ArtifactBox>,
+        viewport_width: Option<u32>,
+    },
+    Whole,
+    Unknown,
+}
+
+#[uniffi::remote(Record)]
+pub struct ArtifactBox {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+#[uniffi::remote(Record)]
+pub struct ArtifactCommentReply {
+    pub comment_id: ArtifactCommentId,
+    pub changed: bool,
+    pub note: String,
+}
+
 #[uniffi::remote(Enum)]
 pub enum EventBody {
     SessionCreated {
@@ -475,6 +530,13 @@ pub enum EventBody {
         version: Option<ArtifactVersion>,
         url: Option<String>,
         expires_at: Option<Timestamp>,
+        #[uniffi(default)]
+        comment_replies: Vec<ArtifactCommentReply>,
+    },
+    ArtifactCommentResolved {
+        comment_id: ArtifactCommentId,
+        artifact_id: ArtifactId,
+        resolved: bool,
     },
     ThreadLinked {
         thread: ThreadLink,
@@ -561,6 +623,25 @@ pub enum AgentView {
 }
 
 #[uniffi::remote(Enum)]
+pub enum ArtifactCommentStatus {
+    Sent,
+    Addressed,
+    Open,
+    Resolved,
+}
+
+#[uniffi::remote(Record)]
+pub struct ArtifactCommentState {
+    pub comment: ArtifactComment,
+    pub sent_by: Option<UserId>,
+    pub sent_at: Timestamp,
+    pub status: ArtifactCommentStatus,
+    pub reply: Option<ArtifactCommentReply>,
+    pub replied_in: Option<ArtifactVersionId>,
+    pub edited_in: Option<ArtifactVersionId>,
+}
+
+#[uniffi::remote(Enum)]
 pub enum TaskStage {
     ToDo,
     Working,
@@ -629,6 +710,9 @@ pub enum ItemBody {
     UserMessage {
         text: String,
         attachments: Vec<Attachment>,
+        // Defaulted, so Swift and Kotlin code that builds a prompt's item need not name it.
+        #[uniffi(default)]
+        artifact_comments: Vec<ArtifactComment>,
     },
     AssistantMessage {
         text: String,
@@ -799,6 +883,20 @@ pub enum CommandBody {
         text: String,
         images: Vec<Image>,
         files: Vec<PromptFile>,
+        // Defaulted, so Swift and Kotlin code that sends a plain prompt need not name it.
+        #[uniffi(default)]
+        artifact_comments: Vec<ArtifactComment>,
+    },
+    ResolveArtifactComment {
+        session_id: SessionId,
+        comment_id: ArtifactCommentId,
+        resolved: bool,
+    },
+    PublishArtifactVersion {
+        session_id: SessionId,
+        artifact_id: ArtifactId,
+        base_version_id: ArtifactVersionId,
+        file: PromptFile,
     },
     GetAttachment {
         session_id: SessionId,
@@ -1385,6 +1483,10 @@ pub enum HistoryPart {
 #[uniffi::remote(Enum)]
 pub enum CommandResult {
     Applied,
+    ArtifactVersionPublished {
+        version: ArtifactVersion,
+        url: String,
+    },
     SessionCreated {
         session_id: SessionId,
     },

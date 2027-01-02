@@ -247,6 +247,7 @@
 //! ([`crate::handoff`]).
 
 mod actor;
+mod artifact_comments;
 pub mod artifact_edit;
 pub(crate) mod aside;
 pub(crate) mod attachments;
@@ -484,6 +485,20 @@ impl Inner {
         // Every update is one insert or removal, so a poisoned map is consistent.
         self.accounts.read().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// Whether a person published an edit in `session_id` since this was last asked; asking
+    /// forgets it.
+    fn edited(&self, session_id: &SessionId) -> bool {
+        // Every update is one insert or removal, so a poisoned set is consistent.
+        let mut edited = self.edited.lock().unwrap_or_else(PoisonError::into_inner);
+        edited.remove(session_id)
+    }
+
+    /// Remembers that a person published an edit in `session_id`.
+    fn mark_edited(&self, session_id: SessionId) {
+        let mut edited = self.edited.lock().unwrap_or_else(PoisonError::into_inner);
+        edited.insert(session_id);
+    }
 }
 
 /// Creates, lists and drives every session on this host. Cheap to clone.
@@ -556,6 +571,9 @@ struct Inner {
     /// Where artifacts are uploaded for their public links, once set; without one, none is.
     publisher: OnceLock<Arc<dyn publish::Publisher>>,
     pub(crate) hub_publications: crate::hub::artifacts::HostPublications,
+    /// Sessions a person published an edit of an artifact in that their agent is yet to be
+    /// told of ([`artifact_comments`]).
+    edited: std::sync::Mutex<std::collections::HashSet<SessionId>>,
     /// The artifact edits the hub routes here; unset on a host that runs none.
     artifact_edits: OnceLock<Arc<artifact_edit::ArtifactEdits>>,
     /// The scheduled runs the hub hands this host; unset on a host that takes none.
@@ -860,6 +878,7 @@ impl SessionManager {
                 titling: Mutex::new(()),
                 publisher: OnceLock::new(),
                 hub_publications: Default::default(),
+                edited: Default::default(),
                 artifact_edits: OnceLock::new(),
                 hub_work: OnceLock::new(),
                 remote,
@@ -980,16 +999,41 @@ impl SessionManager {
                 text,
                 images,
                 files,
-            } => (
+                artifact_comments,
+            } => {
+                self.check_comments(&session_id, &artifact_comments, images.len())
+                    .await?;
+                (
+                    session_id,
+                    Request::SendPrompt {
+                        text,
+                        images,
+                        files,
+                        artifact_comments,
+                        queued: None,
+                        prompt_id: None,
+                    },
+                )
+            }
+            CommandBody::ResolveArtifactComment {
                 session_id,
-                Request::SendPrompt {
-                    text,
-                    images,
-                    files,
-                    queued: None,
-                    prompt_id: None,
-                },
-            ),
+                comment_id,
+                resolved,
+            } => {
+                return self
+                    .resolve_comment(by, session_id, comment_id, resolved)
+                    .await;
+            }
+            CommandBody::PublishArtifactVersion {
+                session_id,
+                artifact_id,
+                base_version_id,
+                file,
+            } => {
+                return self
+                    .publish_edit(by, session_id, artifact_id, base_version_id, file)
+                    .await;
+            }
             CommandBody::GetAttachment {
                 session_id,
                 attachment_id,

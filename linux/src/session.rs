@@ -635,6 +635,7 @@ impl Session {
                 url,
                 expires_at,
                 version,
+                ..
             } => Some(Entry::Artifact(crate::artifacts::Artifact {
                 title: title.clone(),
                 attachment: attachment.clone(),
@@ -646,6 +647,7 @@ impl Session {
             EventBody::TitleChanged { .. }
             | EventBody::SummaryChanged { .. }
             | EventBody::ThreadLinked { .. }
+            | EventBody::ArtifactCommentResolved { .. }
             | EventBody::Unknown => None,
         };
         self.entries.extend(entry);
@@ -831,6 +833,7 @@ pub mod tests {
                     ItemBody::UserMessage {
                         text: "Run the tests.".into(),
                         attachments: Vec::new(),
+                        artifact_comments: Vec::new(),
                     },
                 ),
             ),

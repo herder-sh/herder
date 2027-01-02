@@ -219,12 +219,25 @@ impl SessionManager {
         let artifact = version
             .as_ref()
             .map(|version| version.artifact_id.as_str().to_owned());
+        let comment_replies = match (&version, input.comments.is_empty()) {
+            (Some(version), false) => {
+                let events = self
+                    .inner
+                    .journal
+                    .all(caller.clone())
+                    .await
+                    .map_err(|err| internal(format!("{err:#}")))?;
+                super::artifact_comments::replies(&events, &version.artifact_id, input.comments)
+            }
+            _ => Vec::new(),
+        };
         let body = EventBody::ArtifactPublished {
             title: title.to_owned(),
             attachment,
             version,
             url: url.clone(),
             expires_at,
+            comment_replies,
         };
         self.inner
             .journal

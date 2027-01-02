@@ -2962,6 +2962,7 @@ impl SessionView {
             text: pending.text.clone(),
             images: pending.images.iter().map(|a| a.image.clone()).collect(),
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         };
         let reply = sender(key.host_id.clone(), command);
         let view = self.clone();

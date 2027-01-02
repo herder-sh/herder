@@ -83,6 +83,9 @@ pub struct Session {
     /// Each versioned artifact the session published: the index in `entries` of its latest
     /// version's line, and how many versions it published.
     artifacts: HashMap<herder_protocol::ArtifactId, (usize, usize)>,
+    /// Each version of a versioned artifact the session published: its title, and its
+    /// number among the artifact's versions, from 1; what a prompt's comments name.
+    pub artifact_versions: HashMap<herder_protocol::ArtifactVersionId, (String, usize)>,
 }
 
 /// A prompt sent from this TUI, shown until the daemon journals it.
@@ -187,6 +190,9 @@ pub enum ToolApproval {
 
 /// One completed entry of the transcript.
 #[derive(Clone, Debug, PartialEq)]
+// Most entries are items, so boxing the item would cost an allocation for nearly every
+// entry and save nothing.
+#[allow(clippy::large_enum_variant)]
 pub enum Entry {
     /// A transcript item, complete.
     Item(Item),
@@ -285,6 +291,7 @@ impl Session {
             not_backed_up: HashSet::new(),
             seq: 0,
             artifacts: HashMap::new(),
+            artifact_versions: HashMap::new(),
         }
     }
 
@@ -695,13 +702,17 @@ impl Session {
                     if count > 1 {
                         text.push_str(&format!(" · version {count}"));
                     }
+                    self.artifact_versions
+                        .insert(version.version_id.clone(), (title.clone(), count));
                     self.artifacts
                         .insert(version.artifact_id, (self.entries.len(), count));
                 }
                 Some(notice(text, Tone::Info))
             }
             // Chat threads are badged by the apps; the TUI shows nothing for them.
-            EventBody::ThreadLinked { .. } | EventBody::Unknown => None,
+            EventBody::ThreadLinked { .. }
+            | EventBody::ArtifactCommentResolved { .. }
+            | EventBody::Unknown => None,
         };
         self.entries.extend(entry);
     }
@@ -1136,6 +1147,7 @@ mod tests {
                 version: None,
                 url: url.map(str::to_owned),
                 expires_at: expires_at.map(|at| at.parse().unwrap()),
+                comment_replies: Vec::new(),
             }
         };
         let mut session = Session::new(SessionId::new("s1"));
@@ -1188,6 +1200,7 @@ mod tests {
             }),
             url: Some(format!("https://krowk.com/a/{artifact_id}")),
             expires_at: None,
+            comment_replies: Vec::new(),
         };
         let mut session = Session::new(SessionId::new("s1"));
         session.apply(update(
@@ -1252,6 +1265,7 @@ mod tests {
                 text: "\n  Fix the login redirect after the session expires, and test it\nthanks"
                     .into(),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         )));
         assert_eq!(session.name(false), "Fix the login redirect after the…");

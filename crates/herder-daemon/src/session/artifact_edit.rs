@@ -259,6 +259,7 @@ impl SessionManager {
                 text,
                 images: Vec::new(),
                 files: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         )
         .await

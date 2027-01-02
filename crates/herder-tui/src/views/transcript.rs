@@ -107,6 +107,57 @@ impl Row {
     }
 }
 
+/// A prompt's comments on artifacts as text: per artifact, "4 comments on Title · version
+/// 2", then each comment's number, anchor and body.
+fn comments_block(session: &Session, comments: &[herder_protocol::ArtifactComment]) -> String {
+    use herder_protocol::ArtifactAnchor;
+    let mut order: Vec<&herder_protocol::ArtifactId> = Vec::new();
+    for comment in comments {
+        if !order.contains(&&comment.artifact_id) {
+            order.push(&comment.artifact_id);
+        }
+    }
+    let mut out = Vec::new();
+    for artifact in order {
+        let on: Vec<(usize, &herder_protocol::ArtifactComment)> = comments
+            .iter()
+            .enumerate()
+            .filter(|(_, comment)| comment.artifact_id == *artifact)
+            .collect();
+        let version = on
+            .first()
+            .and_then(|(_, comment)| session.artifact_versions.get(&comment.version_id));
+        let count = match on.len() {
+            1 => "1 comment".to_owned(),
+            n => format!("{n} comments"),
+        };
+        let mut block = match version {
+            Some((title, number)) => format!("{count} on {title} · version {number}"),
+            None => format!("{count} on an artifact"),
+        };
+        for (index, comment) in on {
+            let anchor = match &comment.anchor {
+                ArtifactAnchor::Text { quote, .. } => {
+                    format!(
+                        "“{}”",
+                        quote.split_whitespace().collect::<Vec<_>>().join(" ")
+                    )
+                }
+                ArtifactAnchor::Region { .. } => "a region".to_owned(),
+                ArtifactAnchor::Element { selector, .. } => selector.clone(),
+                ArtifactAnchor::Whole => "the whole".to_owned(),
+                ArtifactAnchor::Unknown => "a part".to_owned(),
+            };
+            block.push_str(&format!("\n  {}. {anchor}", index + 1));
+            for line in comment.body.lines() {
+                block.push_str(&format!("\n     {line}"));
+            }
+        }
+        out.push(block);
+    }
+    out.join("\n\n")
+}
+
 /// Builds the transcript's rows.
 pub(super) struct Builder<'a> {
     pub ui: Ui<'a>,
@@ -505,13 +556,27 @@ impl<'a> Builder<'a> {
         }
         let ui = self.ui;
         match &item.body {
-            ItemBody::UserMessage { text, attachments } => {
+            ItemBody::UserMessage {
+                text,
+                attachments,
+                artifact_comments,
+            } => {
                 let from = if item.follow_up.is_some() {
                     From::Herder
                 } else {
                     From::User
                 };
-                self.user(Some(&item.id), text, attachments, from);
+                if artifact_comments.is_empty() {
+                    self.user(Some(&item.id), text, attachments, from);
+                } else {
+                    let block = comments_block(self.session, artifact_comments);
+                    let text = [block.as_str(), text.as_str()]
+                        .into_iter()
+                        .filter(|part| !part.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("\n\n");
+                    self.user(Some(&item.id), &text, attachments, from);
+                }
             }
             ItemBody::AssistantMessage { text } => {
                 self.start(true);
@@ -992,4 +1057,48 @@ fn image_chips(
             badge::chip(ui, &format!("{label}{}{fact}", ui.glyphs.separator), style)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod comment_tests {
+    use herder_protocol::{
+        ArtifactAnchor, ArtifactComment, ArtifactCommentId, ArtifactId, ArtifactVersionId,
+        SessionId,
+    };
+
+    use super::*;
+
+    #[test]
+    fn a_prompts_comments_read_as_a_numbered_block_per_artifact() {
+        let mut session = Session::new(SessionId::new("s1"));
+        session
+            .artifact_versions
+            .insert(ArtifactVersionId::new("v2"), ("Launch".into(), 2));
+        let comment = |id: &str, anchor| ArtifactComment {
+            comment_id: ArtifactCommentId::new(id),
+            artifact_id: ArtifactId::new("a1"),
+            version_id: ArtifactVersionId::new("v2"),
+            anchor,
+            body: format!("fix {id}"),
+            crop: None,
+        };
+        let comments = [
+            comment(
+                "c1",
+                ArtifactAnchor::Text {
+                    quote: "in under\na second".into(),
+                    prefix: String::new(),
+                    suffix: String::new(),
+                    start: None,
+                    end: None,
+                },
+            ),
+            comment("c2", ArtifactAnchor::Whole),
+        ];
+        assert_eq!(
+            comments_block(&session, &comments),
+            "2 comments on Launch · version 2\n  1. “in under a second”\n     fix c1\n  \
+             2. the whole\n     fix c2"
+        );
+    }
 }

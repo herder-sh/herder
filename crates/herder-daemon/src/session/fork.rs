@@ -600,7 +600,10 @@ fn open_prompt(events: &[Event], by: Option<UserId>) -> Option<QueuedPrompt> {
     for event in events {
         match &event.body {
             EventBody::ItemAdded { item } => {
-                if let ItemBody::UserMessage { text, attachments } = &item.body {
+                if let ItemBody::UserMessage {
+                    text, attachments, ..
+                } = &item.body
+                {
                     open = (item.agent_message.is_none() && item.follow_up.is_none()).then(|| {
                         let prompt = QueuedPrompt {
                             prompt_id: actor::new_prompt_id(),
@@ -610,6 +613,7 @@ fn open_prompt(events: &[Event], by: Option<UserId>) -> Option<QueuedPrompt> {
                             attachments: attachments.clone(),
                             retry: false,
                             retry_at: None,
+                            artifact_comments: Vec::new(),
                         };
                         (item.turn_id.clone(), prompt)
                     });

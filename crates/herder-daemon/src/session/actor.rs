@@ -95,6 +95,8 @@ pub(super) enum Request {
         text: String,
         images: Vec<Image>,
         files: Vec<PromptFile>,
+        /// Comments on the session's artifacts, checked already.
+        artifact_comments: Vec<herder_protocol::ArtifactComment>,
         queued: Option<oneshot::Sender<bool>>,
         prompt_id: Option<PromptId>,
     },
@@ -238,6 +240,8 @@ struct Prompt {
     text: String,
     /// The images and files it carries, kept apart ([`attachments`]).
     attachments: Vec<Attachment>,
+    /// The comments on artifacts it carries ([`super::artifact_comments`]).
+    artifact_comments: Vec<herder_protocol::ArtifactComment>,
     /// Whether another immediate failover retry is disabled for this prompt.
     retry: bool,
     retry_at: Option<Timestamp>,
@@ -367,6 +371,8 @@ pub(super) struct Actor {
     retry_deadline: Option<Instant>,
     /// Prompts journaled so far, counted once titles need it.
     prompts: Option<u64>,
+    /// Whether the journal was read for people's edits since the actor started.
+    edits_read: bool,
     /// Every account that needs logging in again: while the session's does, it holds its
     /// prompts (`needs_login`), and starts them once it no longer does.
     logins: watch::Receiver<BTreeMap<AccountId, Timestamp>>,
@@ -420,6 +426,7 @@ impl Actor {
             saved: Vec::new(),
             retry_deadline: None,
             prompts: None,
+            edits_read: false,
         }
     }
 
@@ -443,6 +450,7 @@ impl Actor {
                         by: prompt.by.clone(),
                         text: prompt.text.clone(),
                         attachments: prompt.attachments.clone(),
+                        artifact_comments: prompt.artifact_comments.clone(),
                         retry: prompt.retry,
                         retry_at: prompt.retry_at,
                     })
@@ -483,6 +491,7 @@ impl Actor {
                 by: prompt.by.clone(),
                 text: prompt.text.clone(),
                 attachments: prompt.attachments.clone(),
+                artifact_comments: prompt.artifact_comments.clone(),
                 retry: prompt.retry,
                 retry_at: prompt.retry_at,
             })
@@ -760,6 +769,7 @@ impl Actor {
                     attachments: Vec::new(),
                     retry: false,
                     retry_at: None,
+                    artifact_comments: Vec::new(),
                 });
                 // A successful tool result is a durable acceptance, not a best-effort write.
                 if let Err(err) = self.persist_queue().await {
@@ -798,12 +808,14 @@ impl Actor {
                     attachments: Vec::new(),
                     retry: false,
                     retry_at: None,
+                    artifact_comments: Vec::new(),
                 });
             }
             Request::SendPrompt {
                 text,
                 images,
                 files,
+                artifact_comments,
                 queued,
                 prompt_id,
             } => {
@@ -830,6 +842,7 @@ impl Actor {
                     by,
                     text,
                     attachments,
+                    artifact_comments,
                     retry: false,
                     retry_at: None,
                 };
@@ -957,6 +970,7 @@ impl Actor {
                         attachments,
                         retry: false,
                         retry_at: None,
+                        artifact_comments: Vec::new(),
                     });
                     self.save_queue().await;
                 }
@@ -1154,6 +1168,7 @@ impl Actor {
             attachments: prompt.map(|prompt| prompt.attachments).unwrap_or_default(),
             retry: false,
             retry_at: None,
+            artifact_comments: Vec::new(),
         };
         self.queue.insert(at, resume);
         // Before the journal says so: a restart in between loses nothing.
@@ -1951,9 +1966,37 @@ impl Actor {
                 .filter(|attachment| attachment.name.is_none());
             (prompt.text.as_str(), images.count())
         }));
+        // A crop names an image of its own prompt: after the merge, it is behind the images
+        // of the prompts before.
+        let mut images_before = 0usize;
+        let mut artifact_comments = Vec::new();
+        for prompt in &prompts {
+            for comment in &prompt.artifact_comments {
+                let mut comment = comment.clone();
+                comment.crop = comment
+                    .crop
+                    .and_then(|crop| u8::try_from(usize::from(crop) + images_before).ok());
+                artifact_comments.push(comment);
+            }
+            images_before += prompt
+                .attachments
+                .iter()
+                .filter(|attachment| attachment.name.is_none())
+                .count();
+        }
+        if artifact_comments.len() > herder_protocol::MAX_ARTIFACT_COMMENTS {
+            return Err(error(
+                ErrorCode::BadRequest,
+                format!(
+                    "the merged prompt would carry more than {} comments",
+                    herder_protocol::MAX_ARTIFACT_COMMENTS
+                ),
+            ));
+        }
         let first = indices[0];
         self.queue[first].text = text;
         self.queue[first].attachments = attachments;
+        self.queue[first].artifact_comments = artifact_comments;
         // From the back, so each index still names its prompt.
         let mut rest = indices[1..].to_vec();
         rest.sort_unstable();
@@ -2384,6 +2427,7 @@ impl Actor {
                 by,
                 text,
                 attachments,
+                artifact_comments,
                 retry,
                 retry_at,
             } = prompt;
@@ -2469,7 +2513,10 @@ impl Actor {
                 }
             }
             let images = self.images(&attachments).await;
-            let prompt_text = self.with_files(&text, &attachments);
+            let told = self
+                .with_artifacts(&prompt_id, &text, &artifact_comments)
+                .await;
+            let prompt_text = self.with_files(&told, &attachments);
             if !shown && let Err(err) = self.user_message(&turn_id, &original).await {
                 warn!("cannot journal prompt: {err:#}");
                 self.queue.push_front(original);
@@ -2504,6 +2551,7 @@ impl Actor {
                 by,
                 text,
                 attachments,
+                artifact_comments,
                 retry,
                 retry_at,
             });
@@ -2594,6 +2642,47 @@ impl Actor {
             }
         }
         images
+    }
+
+    /// `text` as the agent gets it before its files' note: after what people's edits of the
+    /// session's artifacts changed since the agent's last prompt, and the `comments` it
+    /// carries ([`super::artifact_comments`]). The journal is read only while an edit may be
+    /// untold: once per actor, and after each `publish_artifact_version`.
+    async fn with_artifacts(
+        &mut self,
+        prompt_id: &PromptId,
+        text: &str,
+        comments: &[herder_protocol::ArtifactComment],
+    ) -> String {
+        use super::artifact_comments as comments_;
+        let session_id = self.session.session_id.clone();
+        let edited = self.inner.edited(&session_id) || !self.edits_read;
+        if comments.is_empty() && !edited {
+            return text.to_owned();
+        }
+        let events = match self.inner.journal.all(session_id.clone()).await {
+            Ok(events) => events,
+            Err(err) => {
+                warn!(%session_id, "cannot read the journal for artifact comments: {err:#}");
+                return text.to_owned();
+            }
+        };
+        self.edits_read = true;
+        let edits = comments_::edits(&events, prompt_id);
+        let mut sources = comments_::Sources::new();
+        for attachment in comments_::sources_needed(&events, comments, &edits) {
+            match attachments::load(&self.inner.attachments, &session_id, &attachment).await {
+                Ok(data) => {
+                    sources.insert(attachment.attachment_id, data.0);
+                }
+                Err(err) => warn!(%session_id, "leaving an artifact out: {}", err.message),
+            }
+        }
+        comments_::compose(
+            comments_::render_edits(&events, &edits, &sources),
+            comments_::render(&events, comments, &sources),
+            text,
+        )
     }
 
     /// `text` as the agent gets it: with a note naming where each file `attachments` name is
@@ -3721,6 +3810,7 @@ impl Actor {
             body: ItemBody::UserMessage {
                 text: prompt.text.clone(),
                 attachments: prompt.attachments.clone(),
+                artifact_comments: prompt.artifact_comments.clone(),
             },
         };
         self.inner
@@ -3942,6 +4032,7 @@ pub(super) async fn close_abandoned_turn(
                         attachments: Vec::new(),
                         retry: false,
                         retry_at: None,
+                        artifact_comments: Vec::new(),
                     },
                 );
                 journal.set_queued_prompts(id.clone(), queue).await?;

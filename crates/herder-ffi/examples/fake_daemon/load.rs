@@ -141,6 +141,7 @@ fn session(
                         "Step {turn}: make the retry cap hold for every handler, then run the tests."
                     ),
                     attachments: Vec::new(),
+                    artifact_comments: Vec::new(),
                 },
             ),
         )?;

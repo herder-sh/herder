@@ -1020,6 +1020,7 @@ async fn a_ping_is_answered_while_a_command_is_applied() {
         text: "hi".into(),
         images: Vec::new(),
         files: Vec::new(),
+        artifact_comments: Vec::new(),
     };
     client.send(&command("c1", prompt)).await;
     let list = CommandBody::ListDirectory { path: "/".into() };
@@ -1180,6 +1181,7 @@ async fn a_message_over_the_limit_is_refused_and_the_connection_stays() {
                     text,
                     images: Vec::new(),
                     files: Vec::new(),
+                    artifact_comments: Vec::new(),
                 },
                 trace: None,
             }))
@@ -1244,6 +1246,7 @@ async fn commands_are_answered_by_the_backend() {
         text: "hi".into(),
         images: Vec::new(),
         files: Vec::new(),
+        artifact_comments: Vec::new(),
     };
     client.send(&command("c1", prompt)).await;
     assert_eq!(
@@ -1259,6 +1262,7 @@ async fn commands_are_answered_by_the_backend() {
         text: "hi".into(),
         images: Vec::new(),
         files: Vec::new(),
+        artifact_comments: Vec::new(),
     };
     client.send(&command("c1", prompt)).await;
     assert!(matches!(
@@ -1432,6 +1436,7 @@ async fn a_long_replay_to_a_slow_client_does_not_hold_up_its_commands() {
             text: "hi".into(),
             images: Vec::new(),
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         },
         trace: None,
     }))
@@ -2034,6 +2039,7 @@ async fn terminals_are_for_owners_only() {
                 text: "hi".into(),
                 images: Vec::new(),
                 files: Vec::new(),
+                artifact_comments: Vec::new(),
             },
             trace: None,
         }))
@@ -2091,6 +2097,7 @@ async fn terminals_are_for_owners_only() {
         text: "hi".into(),
         images: Vec::new(),
         files: Vec::new(),
+        artifact_comments: Vec::new(),
     };
     assert!(matches!(
         member.command("c4", prompt).await,
@@ -4515,6 +4522,7 @@ async fn a_compressed_command_is_read_only_after_both_said_deflate() {
                 text: "Please look at this. ".repeat(100),
                 images: Vec::new(),
                 files: Vec::new(),
+                artifact_comments: Vec::new(),
             },
             trace: None,
         });

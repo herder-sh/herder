@@ -194,6 +194,7 @@
 
 mod address;
 mod agent_chat;
+mod artifact_comments;
 pub mod auth;
 mod cache;
 mod catalog;
@@ -238,6 +239,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, debug, warn};
 
 pub use agent_chat::{AgentTurn, AgentView, agent_turn_after, note_line};
+pub use artifact_comments::{ArtifactCommentState, ArtifactCommentStatus, artifact_comment_states};
 use auth::DeviceKey;
 pub use catalog::{
     CatalogEntry, CatalogModel, ProviderHint, ProviderHintKind, catalog_entry, next_account_id,

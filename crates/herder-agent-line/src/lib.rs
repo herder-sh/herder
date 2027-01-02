@@ -650,6 +650,7 @@ mod tests {
         let user = ItemBody::UserMessage {
             text: "text".into(),
             attachments: Vec::new(),
+            artifact_comments: Vec::new(),
         };
         let answer = ItemBody::AssistantMessage { text: reply.into() };
         let turn_id = TurnId::new(id);

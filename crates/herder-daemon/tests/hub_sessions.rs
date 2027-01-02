@@ -422,6 +422,7 @@ impl Daemon {
             text: "Plan.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         };
         self.sessions.handle(by, prompt).await.unwrap();
         self.until(&session_id, |event| {

@@ -1024,6 +1024,260 @@
         }
       ]
     },
+    "ArtifactAnchor": {
+      "description": "Where a comment points, in the version it was made on.",
+      "oneOf": [
+        {
+          "description": "A range of text. A newer version finds it by the quote with matching context, then\nthe quote alone.",
+          "type": "object",
+          "properties": {
+            "end": {
+              "description": "Byte offset just past its end in the version's source, when the client knows it.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0
+            },
+            "kind": {
+              "type": "string",
+              "const": "text"
+            },
+            "prefix": {
+              "description": "Text just before it, at most [`MAX_ANCHOR_CONTEXT_CHARS`] characters.",
+              "type": "string"
+            },
+            "quote": {
+              "description": "The selected text, at most [`MAX_ANCHOR_QUOTE_BYTES`].",
+              "type": "string"
+            },
+            "start": {
+              "description": "Byte offset of its start in the version's source, when the client knows it.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0
+            },
+            "suffix": {
+              "description": "Text just after it, at most [`MAX_ANCHOR_CONTEXT_CHARS`] characters.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "quote"
+          ]
+        },
+        {
+          "description": "A region of a picture or of a recording's frame, in fractions 0 to 1 of its width and\nheight from its top-left corner; `w = h = 0` is a point. It stays on its version.",
+          "type": "object",
+          "properties": {
+            "h": {
+              "description": "Height.",
+              "type": "number",
+              "format": "double"
+            },
+            "kind": {
+              "type": "string",
+              "const": "region"
+            },
+            "t": {
+              "description": "For a recording, the time of the frame, in seconds from its start.",
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "w": {
+              "description": "Width.",
+              "type": "number",
+              "format": "double"
+            },
+            "x": {
+              "description": "Left edge.",
+              "type": "number",
+              "format": "double"
+            },
+            "y": {
+              "description": "Top edge.",
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "required": [
+            "kind",
+            "x",
+            "y",
+            "w",
+            "h"
+          ]
+        },
+        {
+          "description": "An element of an HTML or React page. A newer version finds it by its selector, then\nby the same tag with the same text.",
+          "type": "object",
+          "properties": {
+            "box": {
+              "description": "Its box, in fractions 0 to 1 of the page, when the client measured it.",
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ArtifactBox"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "html": {
+              "description": "Its outer HTML, at most [`MAX_ANCHOR_ELEMENT_HTML_BYTES`].",
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "element"
+            },
+            "selector": {
+              "description": "Its CSS path, such as `main > div.hero > h1`, at most\n[`MAX_ANCHOR_SELECTOR_BYTES`].",
+              "type": "string"
+            },
+            "text": {
+              "description": "Its text, at most [`MAX_ANCHOR_ELEMENT_TEXT_CHARS`] characters.",
+              "type": "string"
+            },
+            "viewport_width": {
+              "description": "The page's width in CSS pixels when the comment was made.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "selector"
+          ]
+        },
+        {
+          "description": "The whole artifact; it always points at the current version.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "whole"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "ArtifactBox": {
+      "description": "A box on a page, in fractions 0 to 1 of its width and height from its top-left corner.",
+      "type": "object",
+      "properties": {
+        "h": {
+          "description": "Height.",
+          "type": "number",
+          "format": "double"
+        },
+        "w": {
+          "description": "Width.",
+          "type": "number",
+          "format": "double"
+        },
+        "x": {
+          "description": "Left edge.",
+          "type": "number",
+          "format": "double"
+        },
+        "y": {
+          "description": "Top edge.",
+          "type": "number",
+          "format": "double"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "w",
+        "h"
+      ]
+    },
+    "ArtifactComment": {
+      "description": "A person's comment on one place of one version of an artifact.",
+      "type": "object",
+      "properties": {
+        "anchor": {
+          "description": "Where in that version.",
+          "$ref": "#/$defs/ArtifactAnchor"
+        },
+        "artifact_id": {
+          "description": "The artifact.",
+          "$ref": "#/$defs/ArtifactId"
+        },
+        "body": {
+          "description": "What the person says about it, at most [`MAX_ARTIFACT_COMMENT_BYTES`].",
+          "type": "string"
+        },
+        "comment_id": {
+          "description": "Made by the client when the comment is drafted; a ULID string.",
+          "$ref": "#/$defs/ArtifactCommentId"
+        },
+        "crop": {
+          "description": "For a region comment, the position in the prompt's `images` of the client's crop of\nthat region, from 0; the agent sees it with the prompt.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "version_id": {
+          "description": "The version on screen when the comment was made, which its anchor points into.",
+          "$ref": "#/$defs/ArtifactVersionId"
+        }
+      },
+      "required": [
+        "comment_id",
+        "artifact_id",
+        "version_id",
+        "anchor",
+        "body"
+      ]
+    },
+    "ArtifactCommentId": {
+      "description": "Identifies a person's comment on an artifact; a ULID string the client makes, opaque.",
+      "type": "string"
+    },
+    "ArtifactCommentReply": {
+      "description": "The agent's answer to one comment, with the version it published.",
+      "type": "object",
+      "properties": {
+        "changed": {
+          "description": "Whether this version changed the part the comment is about: the comment is\n`addressed` when it did, and stays `open` when it did not.",
+          "type": "boolean"
+        },
+        "comment_id": {
+          "description": "The comment.",
+          "$ref": "#/$defs/ArtifactCommentId"
+        },
+        "note": {
+          "description": "What the agent did about it, or why it did nothing, in a sentence; at most\n[`MAX_ARTIFACT_COMMENT_NOTE_BYTES`].",
+          "type": "string"
+        }
+      },
+      "required": [
+        "comment_id",
+        "changed"
+      ]
+    },
     "ArtifactId": {
       "description": "Identifies a web artifact across all its versions; opaque to receivers.",
       "type": "string"
@@ -1740,6 +1994,29 @@
           "required": [
             "type",
             "session_id"
+          ]
+        },
+        {
+          "description": "A person's edit is the artifact's next version, answering\n`publish_artifact_version`; the session journals its `artifact_published`.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "artifact_version_published"
+            },
+            "url": {
+              "description": "Its public link.",
+              "type": "string"
+            },
+            "version": {
+              "description": "The new version, based on the version the edit was made on.",
+              "$ref": "#/$defs/ArtifactVersion"
+            }
+          },
+          "required": [
+            "type",
+            "version",
+            "url"
           ]
         },
         {
@@ -4275,12 +4552,19 @@
           ]
         },
         {
-          "description": "The agent published an artifact with herder's `publish` tool: a screenshot, recording,\npage, log or any other file showing its work. Clients render it in the thread from the\nbytes `get_attachment` fetches, and offer `url` to open or share it anywhere.",
+          "description": "The agent published an artifact with herder's `publish` tool, or a person published\ntheir own edit of one with `publish_artifact_version`, `by` them: a screenshot, recording,\npage, log or any other file showing its work. Clients render it in the thread from the\nbytes `get_attachment` fetches, and offer `url` to open or share it anywhere.",
           "type": "object",
           "properties": {
             "attachment": {
               "description": "The file, kept on the session's host like a prompt's file; its name's extension\ntells its type.",
               "$ref": "#/$defs/Attachment"
+            },
+            "comment_replies": {
+              "description": "The agent's answers to the comments it was sent on this artifact, from its\n`publish` call's `comments`; empty for a version a person published, and from\ndaemons before comments.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ArtifactCommentReply"
+              }
             },
             "expires_at": {
               "description": "When `url` stops working; absent when it never expires or there is no `url`.",
@@ -4321,6 +4605,34 @@
             "type",
             "title",
             "attachment"
+          ]
+        },
+        {
+          "description": "A person resolved a comment on an artifact, or reopened it, `by` that person. The\nlatest such event for a comment decides whether it is resolved.",
+          "type": "object",
+          "properties": {
+            "artifact_id": {
+              "description": "The artifact it is on.",
+              "$ref": "#/$defs/ArtifactId"
+            },
+            "comment_id": {
+              "description": "The comment, as a `user_message`'s `artifact_comments` names it.",
+              "$ref": "#/$defs/ArtifactCommentId"
+            },
+            "resolved": {
+              "description": "Whether it is resolved now; `false` reopens it.",
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "const": "artifact_comment_resolved"
+            }
+          },
+          "required": [
+            "type",
+            "comment_id",
+            "artifact_id",
+            "resolved"
           ]
         },
         {
@@ -5067,6 +5379,13 @@
           "description": "A prompt from a user; the author is the event's `by`.",
           "type": "object",
           "properties": {
+            "artifact_comments": {
+              "description": "Comments on artifacts sent with the prompt, in order, as `send_prompt` carried\nthem; a region comment's `crop` indexes the images among `attachments`. The text\nthe agent got renders them; `text` is only what the person typed.",
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/ArtifactComment"
+              }
+            },
             "attachments": {
               "description": "Images and files sent with the prompt, in order; `get_attachment` fetches their\nbytes.",
               "type": "array",

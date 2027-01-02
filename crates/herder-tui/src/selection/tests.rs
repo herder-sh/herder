@@ -28,6 +28,7 @@ fn open() -> App {
         ItemBody::UserMessage {
             text: "Add a health route.".into(),
             attachments: Vec::new(),
+            artifact_comments: Vec::new(),
         },
     )];
     fake::feed(&mut app, "h1", "s2", update("s2", 3, bodies, Vec::new()));

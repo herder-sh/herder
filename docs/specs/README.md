@@ -6,6 +6,7 @@ Use these specs to see what herder is building, which decisions are settled, and
 
 | Phase | Scope and acceptance criteria |
 | --- | --- |
+| P48 · Artifact panel | [Select, comment on and edit an artifact beside the session](artifact-comments.md) |
 | P45 · Asks | [Asks reach the owner only when they must](asks.md) |
 | P44 · Machine workload | [CPU, memory, disk and agents working on each machine](machine-workload.md) |
 | P43 · Native tasks | [Requests become tasks the agent sees through, with tracker write-back](agent-todos.md) |

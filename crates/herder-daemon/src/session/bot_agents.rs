@@ -238,6 +238,7 @@ impl SessionManager {
             text: String::new(),
             images: Vec::new(),
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         };
         if let Err(error) = crate::auth::authorize(role, &command) {
             return refuse(error.message);
@@ -250,6 +251,7 @@ impl SessionManager {
             files: prompt.files,
             queued: None,
             prompt_id: prompt.prompt_id,
+            artifact_comments: Vec::new(),
         };
         match self.send(session.session_id, Some(user_id), request).await {
             Ok(_) => AgentPromptOutcome::Delivered {
@@ -295,6 +297,7 @@ impl SessionManager {
             text: String::new(),
             images: Vec::new(),
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         };
         if let Err(error) = crate::auth::authorize(role, &command) {
             return refuse(error.message);
@@ -306,6 +309,7 @@ impl SessionManager {
             files: Vec::new(),
             queued: None,
             prompt_id: Some(reply.prompt_id),
+            artifact_comments: Vec::new(),
         };
         match self.send(session.session_id, Some(user_id), request).await {
             Ok(_) => TaskReplyOutcome::Taken { answered: false },

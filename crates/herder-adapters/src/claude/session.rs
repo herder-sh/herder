@@ -1281,7 +1281,9 @@ fn seed_text(seed: &[Item]) -> Option<String> {
     let entries: Vec<String> = seed
         .iter()
         .filter_map(|item| match &item.body {
-            ItemBody::UserMessage { text, attachments } => Some(format!(
+            ItemBody::UserMessage {
+                text, attachments, ..
+            } => Some(format!(
                 "User: {}",
                 crate::seed_user_text(
                     &crate::agent_prompt(
@@ -1427,6 +1429,7 @@ mod tests {
                         name: Some("data.csv".into()),
                     },
                 ],
+                artifact_comments: Vec::new(),
             }),
             item(ItemBody::ToolCall {
                 name: "Bash".into(),
@@ -1466,6 +1469,7 @@ mod tests {
             body: ItemBody::UserMessage {
                 text: "Review this".into(),
                 attachments: vec![],
+                artifact_comments: Vec::new(),
             },
         };
         let rendered = seed_text(&[item]).unwrap();

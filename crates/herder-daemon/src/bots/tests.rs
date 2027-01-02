@@ -1484,6 +1484,7 @@ mod running {
                     text: "Also update the docs.".into(),
                     images: Vec::new(),
                     files: Vec::new(),
+                    artifact_comments: Vec::new(),
                 },
             )
             .await
@@ -1539,6 +1540,7 @@ mod running {
                 text: text.into(),
                 images: Vec::new(),
                 files: Vec::new(),
+                artifact_comments: Vec::new(),
             };
             self.sessions.handle(alice, prompt).await.unwrap();
             session_id
@@ -1715,6 +1717,7 @@ mod running {
                         version: None,
                         url: url.map(str::to_owned),
                         expires_at: None,
+                        comment_replies: Vec::new(),
                     },
                 })
                 .unwrap();

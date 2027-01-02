@@ -30,7 +30,7 @@ struct WatchAnswersTests {
         #expect(await WatchAnswers.send("From the watch", to: id, in: fleet, within: .seconds(60)) == .ok)
         #expect(await eventually {
             fleet.session(key)?.log.contains { entry in
-                guard case .item(let item) = entry, case .userMessage(let text, _) = item.body else { return false }
+                guard case .item(let item) = entry, case .userMessage(let text, _, _) = item.body else { return false }
                 return text == "From the watch"
             } == true
         })

@@ -3542,6 +3542,7 @@ mod tests {
                 text,
                 images: Vec::new(),
                 files: Vec::new(),
+                artifact_comments: Vec::new(),
             },
             trace: None,
         };
@@ -3614,6 +3615,7 @@ mod tests {
                     data: Bytes(vec![7; 1000]),
                 }],
                 files: Vec::new(),
+                artifact_comments: Vec::new(),
             },
             trace: None,
         };

@@ -938,6 +938,7 @@ mod tests {
                         ItemBody::UserMessage {
                             text: "Clean the build.".into(),
                             attachments: Vec::new(),
+                            artifact_comments: Vec::new(),
                         },
                     ),
                     fake::approval("a1", "Bash: rm -rf target"),

@@ -280,6 +280,7 @@ fn calls_parse_validate_and_round_trip() {
                 path: None,
                 html: Some("<!doctype html><p>p50</p>".into()),
                 artifact: None,
+                comments: Vec::new(),
             }),
         ),
         (
@@ -289,6 +290,7 @@ fn calls_parse_validate_and_round_trip() {
                 path: Some("latency.html".into()),
                 html: None,
                 artifact: Some("01JABCDEFGHJKMNPQRSTVWXYZ0".into()),
+                comments: Vec::new(),
             }),
         ),
         (
@@ -298,6 +300,7 @@ fn calls_parse_validate_and_round_trip() {
                 path: Some("shots/settings.png".into()),
                 html: None,
                 artifact: None,
+                comments: Vec::new(),
             }),
         ),
         (json!({}), ToolCall::Overview(OverviewInput::default())),

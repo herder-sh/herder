@@ -9,6 +9,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
+#[path = "protocol/artifact_comments.rs"]
+mod artifact_comments;
 #[path = "protocol/asks.rs"]
 mod asks;
 #[path = "protocol/bot_agents.rs"]
@@ -214,7 +216,8 @@ fn command(body: CommandBody) -> ClientMessage {
 fn client_fixtures() -> Vec<ClientMessage> {
     let session_id = || SessionId::new("01J9SESSION");
     let terminal_id = || TerminalId::new("01J9TERMINAL");
-    let mut messages = vec![
+    let mut messages =
+        vec![
         ClientMessage::Hello(ClientHello {
             protocol_version: PROTOCOL_VERSION,
             client: "herder-tui/0.0.0".into(),
@@ -330,7 +333,7 @@ fn client_fixtures() -> Vec<ClientMessage> {
             session_id: session_id(),
             text: "Fix the build".into(),
             images: Vec::new(),
-            files: Vec::new(),
+            files: Vec::new(), artifact_comments: Vec::new()
         }),
         command(CommandBody::SendPrompt {
             session_id: session_id(),
@@ -339,7 +342,7 @@ fn client_fixtures() -> Vec<ClientMessage> {
                 media_type: "image/png".into(),
                 data: Bytes(b"\x89PNG\r\n\x1a\n".to_vec()),
             }],
-            files: Vec::new(),
+            files: Vec::new(), artifact_comments: Vec::new()
         }),
         command(CommandBody::SendPrompt {
             session_id: session_id(),
@@ -348,7 +351,7 @@ fn client_fixtures() -> Vec<ClientMessage> {
             files: vec![PromptFile {
                 name: "report.xlsx".into(),
                 data: Bytes(b"PK\x03\x04".to_vec()),
-            }],
+            }], artifact_comments: Vec::new()
         }),
         command(CommandBody::GetAttachment {
             session_id: session_id(),
@@ -1055,6 +1058,7 @@ fn client_fixtures() -> Vec<ClientMessage> {
     messages.extend(personal_agent::commands().into_iter().map(command));
     messages.extend(placement::commands().into_iter().map(command));
     messages.extend(asks::commands().into_iter().map(command));
+    messages.extend(artifact_comments::commands().into_iter().map(command));
     messages.extend(trackers::commands().into_iter().map(command));
     messages
 }
@@ -2083,6 +2087,7 @@ fn server_fixtures() -> Vec<ServerMessage> {
                             name: Some("spec.pdf".into()),
                         },
                     ],
+                    artifact_comments: Vec::new(),
                 }),
             },
         ),
@@ -2321,6 +2326,7 @@ fn server_fixtures() -> Vec<ServerMessage> {
                 version: None,
                 url: Some("https://krowk.com/a/art_1".into()),
                 expires_at: Some("2026-10-11T17:57:01Z".parse().unwrap()),
+                comment_replies: Vec::new(),
             },
         ),
         event(24, None, EventBody::ThreadLinked { thread: thread() }),
@@ -2351,6 +2357,7 @@ fn server_fixtures() -> Vec<ServerMessage> {
                 version: None,
                 url: None,
                 expires_at: None,
+                comment_replies: Vec::new(),
             },
         ),
         ServerMessage::Terminals {
@@ -2528,6 +2535,7 @@ fn server_fixtures() -> Vec<ServerMessage> {
         let mut prompt = item(ItemBody::UserMessage {
             text: "Your pull request needs you.".into(),
             attachments: vec![],
+            artifact_comments: Vec::new(),
         });
         prompt.follow_up = Some(FollowUp {
             reason,
@@ -2639,8 +2647,15 @@ fn server_fixtures() -> Vec<ServerMessage> {
     messages.extend(placement::server());
     messages.extend(asks::server());
     messages.extend(
+        artifact_comments::events()
+            .into_iter()
+            .enumerate()
+            .map(|(index, body)| event(30 + index as Seq, Some("01J9OWNER"), body)),
+    );
+    messages.extend(
         schedules::results()
             .into_iter()
+            .chain(artifact_comments::results())
             .chain(schedules::integration_results())
             .chain(personal_agent::results())
             .chain(placement::results())
@@ -2663,6 +2678,7 @@ fn server_fixtures() -> Vec<ServerMessage> {
             let mut asked = item(ItemBody::UserMessage {
                 text: "[herder] Your helper 01J9HELPER asks something".into(),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             });
             asked.agent_message = Some(note(request));
             event(9, None, EventBody::ItemAdded { item: asked })
@@ -3304,6 +3320,7 @@ fn wire_shape_is_tagged_and_nested() {
             item: item(ItemBody::UserMessage {
                 text: "hi".into(),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             }),
         },
     );
@@ -4354,6 +4371,7 @@ fn prompts_without_images_keep_their_wire_shape() {
             text: "hi".into(),
             images: Vec::new(),
             files: Vec::new(),
+            artifact_comments: Vec::new()
         }
     );
     assert_eq!(serde_json::to_value(&body).unwrap(), prompt);
@@ -4365,6 +4383,7 @@ fn prompts_without_images_keep_their_wire_shape() {
         ItemBody::UserMessage {
             text: "hi".into(),
             attachments: Vec::new(),
+            artifact_comments: Vec::new()
         }
     );
     assert_eq!(serde_json::to_value(&body).unwrap(), message);
@@ -4413,6 +4432,7 @@ fn file_attachments_carry_their_name_and_images_none() {
                 name: "a.csv".into(),
                 data: Bytes(b"a,b".to_vec()),
             }],
+            artifact_comments: Vec::new()
         }
     );
     assert_eq!(serde_json::to_value(&body).unwrap(), prompt);
@@ -4431,6 +4451,7 @@ fn a_prompt_with_every_attachment_byte_fits_in_a_message() {
                 name: "a.bin".into(),
                 data: Bytes(vec![0; MAX_PROMPT_ATTACHMENT_BYTES]),
             }],
+            artifact_comments: Vec::new(),
         },
         trace: None,
     });
@@ -5481,6 +5502,7 @@ fn journal_records_carry_bodies_as_stored() {
             item: item(ItemBody::UserMessage {
                 text: "hi".into(),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             }),
         },
     };
@@ -5631,6 +5653,7 @@ fn agent_provenance_is_optional_and_round_trips_with_the_item() {
     let mut prompt = item(ItemBody::UserMessage {
         text: "Review this".into(),
         attachments: vec![],
+        artifact_comments: Vec::new(),
     });
     assert!(
         serde_json::to_value(&prompt)
@@ -5655,6 +5678,7 @@ fn follow_up_provenance_is_optional_and_round_trips_with_the_item() {
     let mut prompt = item(ItemBody::UserMessage {
         text: "CI failed".into(),
         attachments: vec![],
+        artifact_comments: Vec::new(),
     });
     assert!(
         serde_json::to_value(&prompt)
@@ -6079,6 +6103,7 @@ fn prompts_and_published_artifacts_name_their_attachments() {
         item: item(ItemBody::UserMessage {
             text: "hi".into(),
             attachments: vec![attachment("a1"), attachment("a2")],
+            artifact_comments: Vec::new(),
         }),
     };
     assert_eq!(prompt.attachments(), [attachment("a1"), attachment("a2")]);
@@ -6088,6 +6113,7 @@ fn prompts_and_published_artifacts_name_their_attachments() {
         version: None,
         url: None,
         expires_at: None,
+        comment_replies: Vec::new(),
     };
     assert_eq!(artifact.attachments(), [attachment("a3")]);
     let title = EventBody::TitleChanged {
@@ -6350,6 +6376,7 @@ fn web_artifact_versions_round_trip_and_require_the_expected_head() {
                 version: Some(version),
                 url: Some("https://example.com/a/report".into()),
                 expires_at: None,
+                comment_replies: Vec::new(),
             },
         )
     });

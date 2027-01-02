@@ -388,6 +388,7 @@ fn seed_images(dir: &Path, sessions: usize, prompts: usize) {
                         size: data.len() as u64,
                         name: None,
                     }],
+                    artifact_comments: Vec::new(),
                 },
             };
             append(&mut store, &session_id, EventBody::ItemAdded { item });
@@ -694,6 +695,7 @@ async fn refusal(client: &Client, hub: &HostId, session: &str) -> herder_protoco
         text: "hi".into(),
         images: Vec::new(),
         files: Vec::new(),
+        artifact_comments: Vec::new(),
     };
     match client.send(hub.clone(), command).await {
         Err(Error::Rejected { info: error }) => error,
@@ -1363,6 +1365,7 @@ async fn the_hub_previews_a_react_artifact_of_an_offline_host() {
         version: None,
         url: None,
         expires_at: None,
+        comment_replies: Vec::new(),
     };
     append(&mut store, &SessionId::new("s1"), published);
     drop(store);
@@ -2041,6 +2044,7 @@ async fn the_hub_pushes_an_answer_to_a_users_prompt_once() {
                 body: item(ItemBody::UserMessage {
                     text: "Is CI green?".into(),
                     attachments: Vec::new(),
+                    artifact_comments: Vec::new(),
                 }),
             })
             .unwrap();
@@ -2521,6 +2525,7 @@ async fn a_paired_host_runs_on_the_hubs_cliproxyapi_with_the_key_it_minted_until
                 text: "Refactor the parser.".into(),
                 images: Vec::new(),
                 files: Vec::new(),
+                artifact_comments: Vec::new(),
             };
             sessions.handle(alice, prompt).await.unwrap();
         })
@@ -2854,6 +2859,7 @@ async fn each_hub_login_is_an_account_pinned_to_it_that_fails_over_to_hub() {
                 text: "Refactor the parser.".into(),
                 images: Vec::new(),
                 files: Vec::new(),
+                artifact_comments: Vec::new(),
             };
             sessions.handle(alice, prompt).await.unwrap();
         })
