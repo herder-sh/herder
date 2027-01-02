@@ -603,7 +603,7 @@ fn live(sources: &Sources, entry: &LedgerEntry, stage: Column, checks: CheckCoun
         .and_then(|session| sources.sessions.get(&session.session_id))?;
     Some(Live {
         text: match session.status {
-            SessionStatus::Running => format!("Running on {}", session.machine),
+            SessionStatus::Running => format!("Working on {}", session.machine),
             status => format!(
                 "{} on {}",
                 crate::fleet::status_text(status),
@@ -648,8 +648,8 @@ fn item_card(sources: &Sources, item: &TrackerTask) -> Option<Card> {
             Column::Working,
             Some(Live {
                 text: machine().map_or_else(
-                    || "Running".to_owned(),
-                    |machine| format!("Running on {machine}"),
+                    || "Working".to_owned(),
+                    |machine| format!("Working on {machine}"),
                 ),
                 running: item.state == TaskState::Running,
                 checker: false,
@@ -1291,7 +1291,7 @@ mod tests {
         assert_eq!(cards[1].place(), "api");
         assert_eq!(
             cards[1].live.as_ref().map(|live| live.text.as_str()),
-            Some("Running on devbox")
+            Some("Working on devbox")
         );
         assert_eq!(cards[2].place(), "No project");
     }

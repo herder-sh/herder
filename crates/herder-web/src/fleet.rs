@@ -287,8 +287,8 @@ pub fn created(id: &SessionId) -> Option<Timestamp> {
 pub fn status_text(status: SessionStatus) -> &'static str {
     match status {
         SessionStatus::Idle => "Idle",
-        SessionStatus::Running => "Running",
-        SessionStatus::WaitingForCapacity => "Waiting for capacity",
+        SessionStatus::Running => "Working",
+        SessionStatus::WaitingForCapacity => "Waiting for its turn",
         SessionStatus::NeedsYou => "Needs you",
         SessionStatus::NeedsLogin => "Needs a login",
         SessionStatus::Error => "Failed",

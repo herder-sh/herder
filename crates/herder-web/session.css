@@ -384,8 +384,9 @@
   gap: 8px;
 }
 
+/* A request is a plain card: the session's needs-you dot says it waits, not the card. */
 .request-card {
-  border: 1px solid var(--needs-you);
+  border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   background: var(--card);
   padding: 12px 16px;
@@ -404,8 +405,8 @@
 
 .request-kind {
   font-size: var(--text-meta);
-  font-weight: 650;
-  color: var(--needs-you);
+  font-weight: 600;
+  color: var(--muted-foreground);
 }
 
 .request-text {
@@ -428,6 +429,11 @@ button.big {
   min-width: 96px;
 }
 
+/* A question's one Submit, at the card's end. */
+.request-card.question button[data-action="answer"] {
+  align-self: flex-end;
+}
+
 .choices {
   display: flex;
   flex-direction: column;
@@ -445,18 +451,41 @@ button.big {
   text-align: left;
 }
 
-.choice:hover,
+.choice:hover {
+  background: var(--hover);
+}
+
 .choice.picked {
-  background: var(--accent);
+  background: var(--selected);
   border-color: var(--ring);
 }
 
+.choice-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.choice-note,
+.choice-detail {
+  color: var(--muted-foreground);
+  font-size: var(--text-meta);
+}
+
+.choice-note {
+  margin-left: 8px;
+}
+
+/* The choice's key, as a keycap. */
 .choice-number {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   flex: none;
-  border-radius: 50%;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
   background: var(--muted);
+  font-family: inherit;
   display: grid;
   place-items: center;
   font-size: var(--text-meta);
@@ -489,8 +518,14 @@ button.big {
   outline: none;
 }
 
-.composer-error {
+/* A routine note, as herder/ui's Notice: secondary text beside a grey glyph, never red. */
+.composer-error,
+.folder-error.notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: var(--text-meta);
+  color: var(--muted-foreground);
 }
 
 .composer-row {
@@ -499,11 +534,12 @@ button.big {
   gap: 8px;
 }
 
+/* The model menu sits at the left, after attach; send is alone at the right. */
 .composer-menus {
   flex: 1;
   min-width: 0;
   display: flex;
-  justify-content: flex-end;
+  justify-content: flex-start;
 }
 
 .icon-button {
@@ -528,25 +564,34 @@ button.big {
   display: none;
 }
 
+/* One circle that is send or stop: the accent arrow, grey while there is nothing to send. */
 .send {
   width: 32px;
   height: 32px;
   flex: none;
+  display: grid;
+  place-items: center;
   border-radius: 50%;
   background: var(--primary);
   color: var(--primary-foreground);
-  font-weight: 700;
 }
 
 .send:disabled {
-  opacity: 0.35;
+  background: var(--raised);
+  color: var(--text-tertiary);
+  opacity: 1;
   cursor: default;
 }
 
 .send.stop {
   background: var(--foreground);
   color: var(--background);
-  font-size: var(--text-meta);
+}
+
+.send .icon.stop {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
 }
 
 .attachments {
@@ -642,6 +687,8 @@ button.big {
   position: relative;
   min-width: 0;
   display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .model-chip {
@@ -653,65 +700,58 @@ button.big {
   background: var(--accent);
 }
 
-.picker-panel {
-  position: absolute;
+/* The model menu opens upward from the composer, at its left. */
+.menu.picker-panel {
+  top: auto;
+  right: auto;
   bottom: calc(100% + 8px);
-  right: 0;
-  z-index: 10;
+  left: 0;
   width: min(320px, calc(100vw - 24px));
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--popover);
-  color: var(--popover-foreground);
-  box-shadow: 0 8px 30px rgb(0 0 0 / 0.18);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+  gap: 0;
 }
 
-.picker-panel select {
-  width: 100%;
-  padding: 8px 12px;
-  border: 1px solid var(--input);
-  border-radius: var(--radius-md);
-  background: var(--background);
-  font: inherit;
-  color: inherit;
+.menu-heading {
+  padding: 8px 12px 4px;
+  font-size: var(--text-meta);
+  font-weight: 600;
+  color: var(--muted-foreground);
 }
 
-.modes {
-  border: none;
-  margin: 4px 0 0;
-  padding: 0;
+.menu-search {
+  margin: 0 0 4px;
+  padding: 4px 12px;
+  min-height: 28px;
+}
+
+.picker-panel > button {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  position: relative;
+  padding-right: 32px;
 }
 
-.modes legend {
-  font-weight: 550;
-  font-size: var(--text-body);
-  padding: 0 0 4px;
+.picker-panel > button[aria-checked="true"]::after {
+  position: absolute;
+  right: 12px;
+  top: 10px;
 }
 
-.mode {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  column-gap: 8px;
-  align-items: center;
-  margin: 0;
-  padding: 4px 0;
-  font-weight: 400;
-}
-
-.mode input {
-  width: auto;
-}
-
-.mode-description {
-  grid-column: 2;
+.item-detail {
   font-size: var(--text-meta);
+  color: var(--muted-foreground);
+}
+
+/* The account the model runs on, beside the model menu. */
+.composer-account {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-meta);
+  align-self: center;
 }
 
 /* A draft: the new session's empty chat. */

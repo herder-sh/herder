@@ -178,7 +178,9 @@ pub fn Composer(
     };
     view! {
         <div class="composer" node_ref=root>
-            {move || error.get().map(|error| view! { <p class="composer-error error">{error}</p> })}
+            {move || error.get().map(|error| view! {
+                <p class="composer-error notice" role="status"><Icon name="info" />{error}</p>
+            })}
             <Thumbnails images=images />
             <SkillPicker shown=offered choose=choose />
             <textarea
@@ -419,9 +421,10 @@ async fn read_image(file: &web_sys::File) -> Result<Image, String> {
         return Err(format!("{name} is not a PNG, JPEG, GIF or WebP image."));
     }
     if file.size() > MAX_IMAGE_BYTES as f64 {
-        return Err(format!(
-            "{name} is over {} MB.",
-            MAX_IMAGE_BYTES / 1024 / 1024
+        return Err(crate::session::too_large(
+            &name,
+            file.size(),
+            MAX_IMAGE_BYTES,
         ));
     }
     let buffer = wasm_bindgen_futures::JsFuture::from(file.array_buffer())
@@ -441,8 +444,21 @@ pub fn provider_name(provider: &Provider) -> String {
     )
 }
 
+/// The name a picker shows for `model` of `provider`: the catalog's, else one made from
+/// its id ([`crate::starting::model_words`]).
+pub fn model_name(provider: &Provider, model: &str) -> String {
+    catalog_entry(provider)
+        .and_then(|entry| entry.models.iter().find(|m| m.id == model))
+        .map_or_else(
+            || crate::starting::model_words(model),
+            |m| m.name.to_owned(),
+        )
+}
+
 /// The account, model and permission mode menu (`ModelPicker`): a chip with the model's
-/// name that opens the menu. `accounts` are the machine's; picking one, a model or a mode runs
+/// name that opens a menu of the machine's accounts, the provider's models (searchable, by
+/// name) and the four permission levels; a choice applies on click. Beside the chip, the
+/// account it runs on. `accounts` are the machine's; picking one, a model or a mode runs
 /// `pick_account`, `pick_model` or `pick_mode`.
 // screen: model-picker
 #[component]
@@ -456,6 +472,7 @@ pub fn ModelPicker(
     pick_mode: Callback<PermissionMode>,
 ) -> impl IntoView {
     let open = RwSignal::new(false);
+    let search = RwSignal::new(String::new());
     let current = move || {
         let account = account.get();
         accounts.with(|accounts| {
@@ -465,57 +482,126 @@ pub fn ModelPicker(
                 .cloned()
         })
     };
+    let provider = move || current().map(|a| a.provider);
     let chip = move || {
         let model = model.get();
-        let account = current().map(|a| a.label);
-        match (model.is_empty(), account) {
-            (false, _) => model,
-            (true, Some(label)) => label,
+        match (model.is_empty(), provider()) {
+            (false, Some(provider)) => model_name(&provider, &model),
+            (false, None) => model,
+            (true, Some(_)) => "Default model".to_owned(),
             (true, None) => "Pick an account".to_owned(),
         }
     };
-    let account_options = move || {
+    let account_line = move || {
+        current().map(|a| {
+            view! {
+                <span class="composer-account secondary-text">
+                    {format!("{} · {}", a.label, provider_name(&a.provider))}
+                </span>
+            }
+        })
+    };
+    let account_items = move || {
         let picked = account.get();
         accounts
             .get()
             .into_iter()
             .map(|a| {
-                let id = a.account_id.to_string();
-                let selected = Some(&a.account_id) == picked.as_ref();
+                let checked = Some(&a.account_id) == picked.as_ref();
                 let label = format!("{} · {}", a.label, provider_name(&a.provider));
-                view! { <option value=id selected=selected>{label}</option> }
+                let id = a.account_id.to_string();
+                view! {
+                    <button
+                        role="menuitemradio"
+                        aria-checked=checked.to_string()
+                        data-account=id
+                        on:click=move |_| {
+                            open.set(false);
+                            pick_account.run(a.clone());
+                        }
+                    >
+                        {label}
+                    </button>
+                }
             })
             .collect_view()
     };
-    let on_account = move |ev: leptos::ev::Event| {
-        let id = event_target_value(&ev);
-        let picked = accounts.with_untracked(|accounts| {
-            accounts
-                .iter()
-                .find(|a| a.account_id.as_str() == id)
-                .cloned()
+    let model_items = move || {
+        let Some(provider) = provider() else {
+            return ().into_any();
+        };
+        let picked = model.get();
+        let wanted = search.get().trim().to_lowercase();
+        let models = catalog_entry(&provider)
+            .map(|entry| entry.models)
+            .unwrap_or_default();
+        // The session's model, when the catalog doesn't list it, stays in the list, ticked.
+        let unlisted = (!picked.is_empty() && !models.iter().any(|m| m.id == picked))
+            .then(|| (picked.clone(), crate::starting::model_words(&picked), None));
+        let listed = models
+            .iter()
+            .map(|m| (m.id.to_owned(), m.name.to_owned(), m.detail));
+        let items = std::iter::once((
+            String::new(),
+            "Default model".to_owned(),
+            Some("The account's own default"),
+        ))
+        .chain(unlisted)
+        .chain(listed)
+        .filter(|(id, name, _)| {
+            wanted.is_empty()
+                || name.to_lowercase().contains(&wanted)
+                || id.to_lowercase().contains(&wanted)
+        })
+        .map(|(id, name, detail)| {
+            view! {
+                <button
+                    role="menuitemradio"
+                    aria-checked=(id == picked).to_string()
+                    data-model=id.clone()
+                    on:click=move |_| {
+                        open.set(false);
+                        pick_model.run(id.clone());
+                    }
+                >
+                    <span class="item-name">{name}</span>
+                    {detail.map(|detail| view! { <span class="item-detail">{detail}</span> })}
+                </button>
+            }
+        })
+        .collect_view();
+        // A model the catalog doesn't name: the one typed in the search, by its id.
+        let typed = search.get().trim().to_owned();
+        let other = (!typed.is_empty() && !models.iter().any(|m| m.id == typed)).then(|| {
+            view! {
+                <button role="menuitem" data-model="typed" on:click=move |_| {
+                            open.set(false);
+                            pick_model.run(typed.clone());
+                        }>
+                    <span class="item-name">{format!("Use “{}”", search.get_untracked().trim())}</span>
+                </button>
+            }
         });
-        if let Some(picked) = picked {
-            pick_account.run(picked);
-        }
+        view! { {items}{other} }.into_any()
     };
-    let mode_options = move || {
+    let mode_items = move || {
         let picked = mode.get();
         MODES
             .iter()
             .map(|&m| {
                 view! {
-                    <label class="mode" title=mode_description(m)>
-                        <input
-                            type="radio"
-                            name="permission-mode"
-                            value=crate::session::mode_name(m)
-                            prop:checked=m == picked
-                            on:change=move |_| pick_mode.run(m)
-                        />
-                        <span class="mode-name">{mode_label(m)}</span>
-                        <span class="mode-description secondary-text">{mode_description(m)}</span>
-                    </label>
+                    <button
+                        role="menuitemradio"
+                        aria-checked=(m == picked).to_string()
+                        data-mode=crate::session::mode_name(m)
+                        on:click=move |_| {
+                            open.set(false);
+                            pick_mode.run(m);
+                        }
+                    >
+                        <span class="item-name">{mode_label(m)}</span>
+                        <span class="item-detail">{mode_description(m)}</span>
+                    </button>
                 }
             })
             .collect_view()
@@ -525,32 +611,41 @@ pub fn ModelPicker(
             <button
                 class="chip model-chip"
                 data-action="model-menu"
+                aria-haspopup="menu"
                 aria-expanded=move || open.get().to_string()
                 on:click=move |_| open.update(|open| *open = !*open)
             >
                 <span class="chip-text">{chip}</span>
                 <Icon name="chevron-down" class="chip-chevron" />
             </button>
+            {account_line}
             <Show when=move || open.get()>
-                <div class="picker-panel" role="dialog" aria-label="Account, model and permissions">
-                    <label for="picker-account">"Account"</label>
-                    <select id="picker-account" name="account" on:change=on_account>
-                        {move || current().is_none().then(|| view! { <option value="" selected>"Pick an account"</option> })}
-                        {account_options}
-                    </select>
-                    <label for="picker-model">"Model"</label>
+                <div
+                    class="menu picker-panel"
+                    role="menu"
+                    aria-label="Account, model and permissions"
+                    on:keydown=move |ev| {
+                        if ev.key() == "Escape" {
+                            open.set(false);
+                        }
+                    }
+                >
+                    <p class="menu-heading">"Account"</p>
+                    {move || current().is_none().then(|| view! { <p class="item-detail">"Pick an account"</p> })}
+                    {account_items}
+                    <p class="menu-heading">"Model"</p>
                     <input
-                        id="picker-model"
+                        class="menu-search"
+                        type="search"
                         name="model"
-                        placeholder="The account's default"
-                        prop:value=move || model.get()
-                        on:change=move |ev| pick_model.run(event_target_value(&ev).trim().to_owned())
+                        placeholder="Search models, or type one"
+                        aria-label="Search models"
+                        prop:value=move || search.get()
+                        on:input=move |ev| search.set(event_target_value(&ev))
                     />
-                    <fieldset class="modes">
-                        <legend>"Permissions"</legend>
-                        {mode_options}
-                    </fieldset>
-                    <button class="secondary" on:click=move |_| open.set(false)>"Done"</button>
+                    {model_items}
+                    <p class="menu-heading">"Permissions"</p>
+                    {mode_items}
                 </div>
             </Show>
         </div>

@@ -705,6 +705,16 @@ pub fn TasksPage(tasks: TasksData, open_session: Callback<Opened>) -> impl IntoV
             });
         }
         if let Some(why) = error.get() {
+            // The demo has no hub to ask: an empty state, not a failure.
+            if why == herder_client_core::Error::Demo.to_string() {
+                return Some(view! {
+                    <div class="tasks-empty" data-state="demo">
+                        <h2>"Tasks aren’t in the demo"</h2>
+                        <p>"Your agent’s tasks, and Basecamp and Jira items, show here on your own hub."</p>
+                    </div>
+                }
+                .into_any());
+            }
             let retry_data = retry_data.clone();
             return Some(view! {
                 <div class="tasks-line error" role="alert" data-state="error">
@@ -974,7 +984,7 @@ fn Toolbar(
         });
         tasks::counts(&mine)
             .into_iter()
-            .map(|(column, words)| view! { <span class="count">{dot(column)}{words}</span> })
+            .map(|(column, words)| view! { <span class="count" data-col=column.class()>{words}</span> })
             .collect_view()
     };
     let options = move || {
@@ -1228,7 +1238,6 @@ fn column_head(column: Column, count: usize) -> AnyView {
     };
     view! {
         <div class="column-head" data-col=column.class()>
-            {(column != Column::NeedsYou).then(|| dot(column))}
             <h2>{column.title()}</h2>
             {count}
         </div>

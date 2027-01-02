@@ -39,7 +39,7 @@ impl Group {
     pub fn title(self) -> &'static str {
         match self {
             Self::NeedsYou => "Needs you",
-            Self::Running => "Running",
+            Self::Running => "Working",
             Self::Done => "Done",
         }
     }

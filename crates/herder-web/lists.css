@@ -216,10 +216,6 @@
   text-align: center;
 }
 
-.agent-chat .send:disabled {
-  opacity: 0.5;
-}
-
 /* The page the person added, which the next message tells the agent of. */
 .agent-about {
   align-self: flex-start;

@@ -490,6 +490,9 @@ button.link {
 
 /* A section heading: sentence case, the body size, secondary. */
 .section-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: var(--text-body);
   font-weight: 600;
   color: var(--muted-foreground);
@@ -744,4 +747,9 @@ button.hub-add,
   .pane-body {
     padding: 12px;
   }
+}
+
+/* A section's count: a plain secondary number after its name. */
+.section-heading .count {
+  font-weight: 400;
 }

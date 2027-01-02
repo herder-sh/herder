@@ -227,6 +227,13 @@
   gap: 6px;
 }
 
+/* The stages in plain words, as the Mac's sentence: "2 working · 1 checking". */
+.tasks-counts .count + .count::before {
+  content: "·";
+  margin-right: 8px;
+  color: var(--tk-tertiary);
+}
+
 /* An offline hub: a quiet note in the counts' grey, its explanation on hover or tap. */
 .tasks-counts .offline-note {
   display: inline-flex;

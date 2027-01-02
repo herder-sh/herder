@@ -243,7 +243,7 @@ pub fn DraftSession(ctx: Ctx, target: Target, opened: Callback<Opened>) -> impl 
                     error=error
                     running=Signal::stored(false)
                     disabled=Signal::derive(move || starting.with(Option::is_some))
-                    placeholder=Signal::stored("Message".to_owned())
+                    placeholder=Signal::stored("Ask for changes, or describe what to build".to_owned())
                     send=send
                     stop=Callback::new(|()| ())
                     skills=skills

@@ -150,7 +150,7 @@ pub fn list(
     let mut sections = Vec::new();
     if !waiting.is_empty() {
         sections.push(Section {
-            heading: "Waiting for you".to_owned(),
+            heading: "Needs you".to_owned(),
             waiting: true,
             tasks: waiting,
         });
@@ -423,7 +423,7 @@ mod tests {
         assert_eq!(
             shown(&created),
             sections(&[
-                ("Waiting for you", &["Asks"]),
+                ("Needs you", &["Asks"]),
                 ("day 2", &["Busy"]),
                 ("day 1", &["Api"]),
                 ("day 0", &["Old idea"]),
@@ -433,7 +433,7 @@ mod tests {
         assert_eq!(
             shown(&by_project),
             sections(&[
-                ("Waiting for you", &["Asks"]),
+                ("Needs you", &["Asks"]),
                 ("No project yet", &["Busy", "Old idea"]),
                 ("web", &["Api"]),
             ])
@@ -475,7 +475,7 @@ mod tests {
         let left = without_asked(listed.clone(), std::slice::from_ref(&ask));
         assert_eq!(
             shown(&left),
-            sections(&[("Waiting for you", &["Login"]), ("day 2", &["Busy"])])
+            sections(&[("Needs you", &["Login"]), ("day 2", &["Busy"])])
         );
         // With nothing else waiting, the section goes.
         let mut only = listed;
@@ -494,7 +494,7 @@ mod tests {
         };
         assert_eq!(
             shown(&without_asked(left, &[busy])),
-            sections(&[("Waiting for you", &["Login"])])
+            sections(&[("Needs you", &["Login"])])
         );
     }
 

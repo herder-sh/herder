@@ -71,16 +71,43 @@ impl Login {
         self.places.iter().any(|p| p.account.needs_login.is_some())
     }
 
-    /// Its tightest usage window, as "<window> · <n>% left".
+    /// Its tightest usage window, as "<window> · <n>% used".
     pub fn headroom(&self) -> Option<String> {
         self.places
             .iter()
             .flat_map(|p| &p.account.usage)
             .max_by(|a, b| a.used_percent.total_cmp(&b.used_percent))
-            .map(|w| {
-                let left = (100.0 - w.used_percent).clamp(0.0, 100.0).round();
-                format!("{} · {left}% left", w.window)
-            })
+            .map(|w| format!("{} · {}", window_label(&w.window), used(w.used_percent)))
+    }
+}
+
+/// How much of a usage window is used, as people read it: "38% used".
+pub fn used(percent: f64) -> String {
+    format!("{}% used", percent.clamp(0.0, 100.0).round())
+}
+
+/// A usage window's name as people say it, as the TUI's: `five_hour` is the session limit,
+/// `seven_day` the weekly one, and `seven_day_<model>` the weekly one of a model.
+pub fn window_label(window: &str) -> String {
+    // Codex names a window of a limit other than its own `<limit>.<length>`.
+    if let Some((limit, length)) = window.split_once('.') {
+        return format!("{} · {limit}", window_label(length));
+    }
+    match window {
+        "five_hour" => "Session".to_owned(),
+        "seven_day" | "weekly" => "Weekly".to_owned(),
+        "daily" => "Daily".to_owned(),
+        _ => match window.strip_prefix("seven_day_") {
+            Some(model) => {
+                let mut chars = model.chars();
+                let model: String = chars
+                    .next()
+                    .map(|first| first.to_uppercase().chain(chars).collect())
+                    .unwrap_or_default();
+                format!("Weekly · {model}")
+            }
+            None => window.replace('_', " "),
+        },
     }
 }
 
@@ -574,8 +601,17 @@ mod tests {
         );
         assert_eq!(
             groups[0].logins[0].headroom().as_deref(),
-            Some("Week · 25% left")
+            Some("Week · 75% used")
         );
+    }
+
+    #[test]
+    fn usage_windows_read_as_words_never_ids() {
+        assert_eq!(window_label("five_hour"), "Session");
+        assert_eq!(window_label("seven_day"), "Weekly");
+        assert_eq!(window_label("seven_day_opus"), "Weekly · Opus");
+        assert_eq!(window_label("codex.weekly"), "Weekly · codex");
+        assert_eq!(used(37.6), "38% used");
     }
 
     #[test]

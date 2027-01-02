@@ -14,7 +14,7 @@ use herder_protocol::{AccountId, CommandBody, HostId, Provider, Role};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
-use crate::accounts::{self, Draft, Gap, Kind, Login};
+use crate::accounts::{self, Draft, Gap, Kind, Login, window_label};
 use crate::activity::{self, Job, Phase, Standing};
 use crate::app::Ctx;
 use crate::composer::provider_name;
@@ -320,7 +320,7 @@ pub fn Providers(ctx: Ctx, open: Callback<(HostId, AccountId)>) -> impl IntoView
                 view! {
                     <section class="page-section provider" data-provider=provider.as_str().to_owned()>
                         <div class="section-head">
-                            <h2 class="section-heading">{format!("{name} · {count}")}</h2>
+                            <h2 class="section-heading">{name.clone()}<span class="count">{count}</span></h2>
                             {add}
                         </div>
                         <ul class="sessions card">{rows}</ul>
@@ -1010,12 +1010,12 @@ pub fn AccountPage(
                 .usage
                 .iter()
                 .map(|w| {
-                    let left = (100.0 - w.used_percent).clamp(0.0, 100.0);
+                    let used = w.used_percent.clamp(0.0, 100.0);
                     view! {
                         <div class="kv-row usage">
-                            <span class="kv-label">{w.window.clone()}</span>
-                            <meter min="0" max="100" value=left.to_string()></meter>
-                            <span class="secondary-text">{format!("{}% left", left.round())}</span>
+                            <span class="kv-label">{window_label(&w.window)}</span>
+                            <meter min="0" max="100" value=used.to_string()></meter>
+                            <span class="secondary-text">{accounts::used(used)}</span>
                         </div>
                     }
                 })

@@ -347,11 +347,7 @@ async fn a_person_starts_a_session_answers_it_and_sees_its_reply_stream() {
     click(&root, "button[data-action=new-session]").await;
     click(&root, "button[data-target=\"chat:browser-host\"]").await;
     click(&root, "button[data-action=model-menu]").await;
-    let account = find(&root, "select#picker-account").await;
-    account
-        .unchecked_ref::<HtmlSelectElement>()
-        .set_value("account-2");
-    fire(&account, "change");
+    click(&root, ".picker-panel button[data-account=\"account-2\"]").await;
     type_into(&find(&root, "textarea.prompt").await, "Run the tests.");
     // Send is enabled once the page has the prompt.
     click(&root, "button.send[data-action=send]:enabled").await;
@@ -1191,7 +1187,7 @@ async fn a_person_starts_a_session_in_a_browsed_folder_with_a_skill_and_sorts_th
     // The draft is in the new project, on the account whose script this test follows.
     find_text(&root, ".draft-heading", "web on browser-test").await;
     click(&root, "button[data-action=model-menu]").await;
-    select(&root, "select#picker-account", "account-5").await;
+    click(&root, ".picker-panel button[data-account=\"account-5\"]").await;
 
     // `$` offers the machine's skills; the one picked goes in as a mention.
     let prompt = find(&root, "textarea.prompt").await;

@@ -156,9 +156,54 @@ pub fn for_draft(machine: &Machine, account: Option<&AccountId>) -> Vec<SessionS
     library.chain(own).collect()
 }
 
+/// A model's id in words, for a model the catalog doesn't name: `claude-opus-5-5` is
+/// "Claude Opus 5.5", `gpt-5-codex` "GPT-5 Codex"; another id stays as it is.
+pub fn model_words(id: &str) -> String {
+    let mut words: Vec<String> = Vec::new();
+    let (mut parts, lead) = if let Some(rest) = id.strip_prefix("claude-") {
+        (rest.split('-').collect::<Vec<_>>(), "Claude".to_owned())
+    } else if let Some(rest) = id.strip_prefix("gpt-") {
+        let mut parts = rest.split('-');
+        let version = parts.next().unwrap_or_default();
+        (parts.collect(), format!("GPT-{version}"))
+    } else {
+        return id.to_owned();
+    };
+    words.push(lead);
+    parts.retain(|part| !part.is_empty());
+    let mut version: Vec<&str> = Vec::new();
+    for part in parts {
+        if part.chars().all(|c| c.is_ascii_digit()) {
+            version.push(part);
+            continue;
+        }
+        if !version.is_empty() {
+            words.push(version.join("."));
+            version.clear();
+        }
+        let mut chars = part.chars();
+        words.push(chars.next().map_or_else(String::new, |first| {
+            first.to_uppercase().chain(chars).collect()
+        }));
+    }
+    if !version.is_empty() {
+        words.push(version.join("."));
+    }
+    words.join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_model_id_reads_as_its_name() {
+        assert_eq!(model_words("claude-opus-5-5"), "Claude Opus 5.5");
+        assert_eq!(model_words("claude-haiku-5"), "Claude Haiku 5");
+        assert_eq!(model_words("gpt-5-codex"), "GPT-5 Codex");
+        assert_eq!(model_words("gpt-5"), "GPT-5");
+        assert_eq!(model_words("auto"), "auto");
+    }
 
     fn entry(name: &str, is_dir: bool, is_repo: bool) -> DirectoryEntry {
         DirectoryEntry {

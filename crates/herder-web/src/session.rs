@@ -809,6 +809,72 @@ pub fn mode_label(mode: PermissionMode) -> &'static str {
     }
 }
 
+/// Why an image of `size` bytes stays off a prompt that carries at most `limit`, calmly:
+/// "raw.png is 7.4 MB; images can be up to 5 MB."
+pub fn too_large(name: &str, size: f64, limit: usize) -> String {
+    const MB: f64 = 1024.0 * 1024.0;
+    // Bytes of a file fit an f64 exactly for any size a browser hands over.
+    let limit = limit as f64 / MB;
+    format!(
+        "{name} is {:.1} MB; images can be up to {limit:.0} MB.",
+        size / MB
+    )
+}
+
+/// A question's choice as its card shows it: the label, what it means, whether it is the
+/// recommended one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub label: String,
+    pub detail: Option<String>,
+    pub recommended: bool,
+}
+
+/// A question as its card shows it, as the Mac's `QuestionText`: the Claude adapter writes
+/// each choice's description into the text as a `- **label**: description` line; those lines
+/// move under their choice, and a label's " (Recommended)" becomes a note.
+pub fn question_text(text: &str, labels: &[String]) -> (String, Vec<Choice>) {
+    let mut details = std::collections::HashMap::new();
+    let mut lines = Vec::new();
+    for line in text.lines() {
+        let described = line
+            .strip_prefix("- **")
+            .and_then(|rest| rest.split_once("**: "))
+            .filter(|(label, _)| labels.iter().any(|l| l == label));
+        match described {
+            Some((label, detail)) => {
+                details.insert(label, detail);
+            }
+            None => lines.push(line),
+        }
+    }
+    let choices = labels
+        .iter()
+        .map(|label| {
+            let bare = label.strip_suffix(" (Recommended)");
+            Choice {
+                label: bare.unwrap_or(label).to_owned(),
+                detail: details.get(label.as_str()).map(|d| (*d).to_owned()),
+                recommended: bare.is_some(),
+            }
+        })
+        .collect();
+    (lines.join("\n").trim().to_owned(), choices)
+}
+
+/// A tool call's row: its name and [`tool_summary`]; a call that asks the person questions
+/// reads as that, since its card shows the questions, never as its raw input.
+pub fn tool_line(name: &str, input: &serde_json::Value) -> (String, String) {
+    match input.get("questions").and_then(serde_json::Value::as_array) {
+        Some(questions) if questions.len() > 1 => (
+            format!("Asked {} questions", questions.len()),
+            String::new(),
+        ),
+        Some(_) => ("Asked a question".to_owned(), String::new()),
+        None => (name.to_owned(), tool_summary(input)),
+    }
+}
+
 /// A tool call as one line: what it runs or touches, else its input, shortened.
 pub fn tool_summary(input: &serde_json::Value) -> String {
     const KEYS: [&str; 8] = [
@@ -1162,6 +1228,57 @@ pub mod tests {
                 "mode set to auto_edit",
                 "switched to this machine (from laptop)",
             ]
+        );
+    }
+
+    #[test]
+    fn a_question_lists_its_choices_once_with_what_each_means() {
+        let labels = ["WebKit (Recommended)".to_owned(), "Firefox".to_owned()];
+        let text = "Which browsers?\n\n- **WebKit (Recommended)**: Safari's engine\n- **Firefox**: Desktop Firefox";
+        let (body, choices) = question_text(text, &labels);
+        assert_eq!(body, "Which browsers?");
+        assert_eq!(
+            choices,
+            vec![
+                Choice {
+                    label: "WebKit".to_owned(),
+                    detail: Some("Safari's engine".to_owned()),
+                    recommended: true,
+                },
+                Choice {
+                    label: "Firefox".to_owned(),
+                    detail: Some("Desktop Firefox".to_owned()),
+                    recommended: false,
+                },
+            ]
+        );
+        // A line about something that isn't a choice stays in the text.
+        let (body, _) = question_text("Pick one\n- **Other**: no", &labels);
+        assert_eq!(body, "Pick one\n- **Other**: no");
+    }
+
+    #[test]
+    fn a_large_image_is_said_calmly_with_its_size_and_the_limit() {
+        let size = 7.4 * 1024.0 * 1024.0;
+        assert_eq!(
+            too_large("raw.png", size, 5 * 1024 * 1024),
+            "raw.png is 7.4 MB; images can be up to 5 MB."
+        );
+    }
+
+    #[test]
+    fn a_question_call_reads_as_asking_never_as_its_input() {
+        let one = serde_json::json!({"questions": [{"header": "Browsers", "options": []}]});
+        assert_eq!(
+            tool_line("AskUserQuestion", &one),
+            ("Asked a question".to_owned(), String::new())
+        );
+        let two = serde_json::json!({"questions": [{}, {}]});
+        assert_eq!(tool_line("AskUserQuestion", &two).0, "Asked 2 questions");
+        let bash = serde_json::json!({"command": "ls"});
+        assert_eq!(
+            tool_line("Bash", &bash),
+            ("Bash".to_owned(), "ls".to_owned())
         );
     }
 

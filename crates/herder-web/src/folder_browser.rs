@@ -319,7 +319,11 @@ pub fn FolderBrowser(ctx: Ctx, host_id: HostId, picked: RwSignal<String>) -> imp
                 </Show>
             </div>
             {move || match listing.with(|l| l.error.clone()) {
-                Some(why) => view! { <p class="folder-error error">{why}</p> }.into_any(),
+                // The demo has no folders to list: said in the list's place, calmly.
+                Some(why) if why == herder_client_core::Error::Demo.to_string() => {
+                    view! { <p class="folder-error notice">"Folders aren’t in the demo."</p> }.into_any()
+                }
+                Some(why) => view! { <p class="folder-error notice"><Icon name="info" />{why}</p> }.into_any(),
                 None => view! { <ul class="folder-list">{rows}</ul> }.into_any(),
             }}
         </div>

@@ -35,7 +35,7 @@ use crate::passage_view::PassageComment;
 use crate::secrets::{SecretRequestCard, SecretStoreAsk};
 use crate::session::{
     Artifact, Entry, PendingApproval, PendingQuestion, Session, ToolApproval, duration, first_line,
-    reason_text, tool_summary,
+    question_text, reason_text, tool_line,
 };
 use crate::session_parts::{
     ActsFor, AgentsReported, CheckpointRail, ChildrenCard, FailureCard, FindBar, HelperCards,
@@ -953,7 +953,8 @@ fn EntryRow(here: Here, at: usize) -> impl IntoView {
             }
             ItemBody::ToolCall { name, input } => {
                 let tool = live.tool(&item.id);
-                view! { <ToolRow at=at name=name summary=tool_summary(&input) tool=tool /> }.into_any()
+                let (name, summary) = tool_line(&name, &input);
+                view! { <ToolRow at=at name=name summary=summary tool=tool /> }.into_any()
             }
             // Shown in its call's row.
             ItemBody::ToolResult { .. } | ItemBody::Unknown => ().into_any(),
@@ -1053,7 +1054,9 @@ fn Streaming(here: Here) -> impl IntoView {
                 items.retain(|item| session.streaming_view(item) == AgentView::Shown);
             });
         }
-        let working = items.is_empty() && running.get();
+        // An open question or approval says the session needs the person, not that it works.
+        let asks = live.questions.with(|q| !q.is_empty()) || live.approvals.with(|a| !a.is_empty());
+        let working = items.is_empty() && running.get() && !asks;
         let rows = items
             .into_iter()
             .map(|item| match item.body {
@@ -1065,14 +1068,17 @@ fn Streaming(here: Here) -> impl IntoView {
                     <div class="entry reasoning streaming">{first_line(&text).to_owned()}</div>
                 }
                 .into_any(),
-                ItemBody::ToolCall { name, input } => view! {
-                    <div class="entry tool streaming">
-                        <span class="tool-state running" aria-hidden="true"></span>
-                        <span class="tool-name">{name}</span>
-                        <span class="tool-summary mono">{tool_summary(&input)}</span>
-                    </div>
+                ItemBody::ToolCall { name, input } => {
+                    let (name, summary) = tool_line(&name, &input);
+                    view! {
+                        <div class="entry tool streaming">
+                            <span class="tool-state running" aria-hidden="true"></span>
+                            <span class="tool-name">{name}</span>
+                            <span class="tool-summary mono">{summary}</span>
+                        </div>
+                    }
+                    .into_any()
                 }
-                .into_any(),
                 _ => ().into_any(),
             })
             .collect_view();
@@ -1203,9 +1209,9 @@ fn QuestionCard(
         }
     };
     let multi = question.multi_select;
-    let choices = question
-        .choices
-        .iter()
+    let (body, shown) = question_text(&question.text, &question.choices);
+    let choices = shown
+        .into_iter()
         .enumerate()
         .map(|(at, choice)| {
             let index = u32::try_from(at).unwrap_or(u32::MAX);
@@ -1227,8 +1233,14 @@ fn QuestionCard(
                     data-choice=at
                     on:click=on_click
                 >
-                    <span class="choice-number">{at + 1}</span>
-                    <span class="choice-text">{choice.clone()}</span>
+                    <kbd class="choice-number">{at + 1}</kbd>
+                    <span class="choice-text">
+                        <span class="choice-label">
+                            {choice.label}
+                            {choice.recommended.then(|| view! { <span class="choice-note">"Recommended"</span> })}
+                        </span>
+                        {choice.detail.map(|detail| view! { <span class="choice-detail">{detail}</span> })}
+                    </span>
                 </button>
             }
         })
@@ -1241,7 +1253,7 @@ fn QuestionCard(
                 prop:disabled=move || picked.with(Vec::is_empty)
                 on:click=move |_| answer(Answer::Choices { indices: picked.get_untracked() })
             >
-                "Answer"
+                "Submit"
             </button>
         }
     });
@@ -1260,12 +1272,12 @@ fn QuestionCard(
                 <span class="request-kind">"Question"</span>
                 {more}
             </header>
-            <div class="request-text markdown" inner_html=markdown::html(&question.text)></div>
+            <div class="request-text markdown" inner_html=markdown::html(&body)></div>
             {why}
             <div class="choices">{choices}</div>
             {send_picked}
             <p class="request-why secondary-text">
-                {if free { "Type your answer below." } else { "Or type an answer below." }}
+                {if free { "Type your answer below." } else { "Or type your own answer below." }}
             </p>
         </section>
     }
@@ -1406,7 +1418,7 @@ fn SessionComposer(
         } else if own.get() && !working.get() {
             herder_agent_line::placeholder(&agent.name.get().unwrap_or_default())
         } else {
-            "Message".to_owned()
+            "Ask for changes, or describe what to build".to_owned()
         }
     });
     let accounts = Signal::derive(move || {

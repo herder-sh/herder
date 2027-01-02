@@ -140,7 +140,7 @@ pub fn next_words(job: &ScheduleSummary, now: Timestamp) -> String {
 pub fn outcome(state: RunState) -> (&'static str, &'static str) {
     match state {
         RunState::Pending => ("Waiting for a machine", "idle"),
-        RunState::Running => ("Running", "running"),
+        RunState::Running => ("Working", "running"),
         RunState::Done => ("Done", "done"),
         RunState::Failed => ("Failed", "failed"),
         RunState::Skipped => ("Skipped: the previous run was still going", "needs-you"),

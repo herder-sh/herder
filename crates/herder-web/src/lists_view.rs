@@ -13,6 +13,7 @@ use crate::board::TaskRow;
 use crate::icon::Icon;
 use crate::lists::{self, Listed, Sort};
 use crate::session_view::Opened;
+use crate::shell::NeedsYouCount;
 
 /// Where the Board's sort is kept in this browser, and a project's list's and Chats'.
 pub const BOARD_SORT: &str = "herder.boardSort";
@@ -152,6 +153,12 @@ pub fn Tasks(
             .sections
             .into_iter()
             .map(|section| {
+                // Needs you carries its count: the attention dot, then the number.
+                let count = if section.waiting {
+                    section.tasks.len()
+                } else {
+                    0
+                };
                 let rows = section
                     .tasks
                     .into_iter()
@@ -161,6 +168,7 @@ pub fn Tasks(
                     view! {
                         <h2 class="section-heading">
                             {section.heading}
+                            <NeedsYouCount count=count />
                         </h2>
                     }
                 });

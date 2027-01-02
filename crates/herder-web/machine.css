@@ -338,9 +338,30 @@ select {
   overflow-wrap: anywhere;
 }
 
+/* A usage bar: grey, filled as far as the window is used. */
 .kv-row.usage meter {
   flex: 1;
   min-width: 80px;
+  height: 6px;
+  appearance: none;
+  border-radius: var(--radius-xs);
+  background: var(--raised);
+}
+
+.kv-row.usage meter::-webkit-meter-bar {
+  border: none;
+  border-radius: var(--radius-xs);
+  background: var(--raised);
+}
+
+.kv-row.usage meter::-webkit-meter-optimum-value {
+  border-radius: var(--radius-xs);
+  background: var(--text-secondary);
+}
+
+.kv-row.usage meter::-moz-meter-bar {
+  border-radius: var(--radius-xs);
+  background: var(--text-secondary);
 }
 
 .setup-login {

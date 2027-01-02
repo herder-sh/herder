@@ -6,7 +6,7 @@ use leptos::prelude::*;
 
 use crate::icon::Icon;
 use crate::markdown;
-use crate::session::{Entry, duration, mode_label, tool_summary};
+use crate::session::{Entry, duration, mode_label, tool_line};
 use crate::session_parts::AgentReports;
 use crate::session_view::Here;
 use crate::transcript::{self, Moment, Outcome};
@@ -118,7 +118,7 @@ fn Activity(here: Here) -> impl IntoView {
                     })
                     .collect();
                 if at == newest && running.get() {
-                    lines.push(("Running".to_owned(), "running"));
+                    lines.push(("Working".to_owned(), "running"));
                 }
                 let lines = lines
                     .into_iter()
@@ -347,14 +347,17 @@ pub fn AgentPage(here: Here) -> impl IntoView {
                             ItemBody::AssistantMessage { text } | ItemBody::UserMessage { text, .. } => {
                                 view! { <div class="entry assistant markdown" inner_html=markdown::html(&text)></div> }.into_any()
                             }
-                            ItemBody::ToolCall { name, input } => view! {
-                                <div class="entry tool">
-                                    <span class="tool-name">{name}</span>
-                                    " "
-                                    <span class="tool-summary mono">{tool_summary(&input)}</span>
-                                </div>
+                            ItemBody::ToolCall { name, input } => {
+                                let (name, summary) = tool_line(&name, &input);
+                                view! {
+                                    <div class="entry tool">
+                                        <span class="tool-name">{name}</span>
+                                        " "
+                                        <span class="tool-summary mono">{summary}</span>
+                                    </div>
+                                }
+                                .into_any()
                             }
-                            .into_any(),
                             ItemBody::ToolResult { output, .. } => view! { <pre class="tool-output">{output}</pre> }.into_any(),
                             ItemBody::Reasoning { text } => view! { <p class="entry reasoning secondary-text">{text}</p> }.into_any(),
                             ItemBody::Unknown => ().into_any(),

@@ -325,8 +325,8 @@ impl Progress {
     pub fn label(self) -> &'static str {
         match self {
             Self::NeedsYou => "Needs you",
-            Self::Running => "Running",
-            Self::Waiting => "Waiting for a free slot",
+            Self::Running => "Working",
+            Self::Waiting => "Waiting for its turn",
             Self::Failed => "Failed",
             Self::Done => "Done",
             Self::Idle => "Idle",
@@ -666,7 +666,7 @@ impl SubAgent {
     pub fn state(&self) -> (&'static str, &'static str) {
         match (self.outcome, self.background) {
             (Outcome::Running, true) => ("Background", "Running in the background"),
-            (Outcome::Running, false) => ("Running", "Working"),
+            (Outcome::Running, false) => ("Working", "Working"),
             (Outcome::Ok, _) => ("Completed", "Completed"),
             (Outcome::Failed, _) => ("Failed", "Failed"),
             (Outcome::Unknown, true) => ("Background", "In the background"),
