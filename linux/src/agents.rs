@@ -215,7 +215,7 @@ impl Agent {
     pub fn badge(&self) -> (&'static str, &'static str) {
         match (self.outcome, self.launched) {
             (Outcome::Running, true) => ("Background", "state-running"),
-            (Outcome::Running, false) => ("Running", "state-running"),
+            (Outcome::Running, false) => ("Working", "state-running"),
             (Outcome::Ok, _) => ("Completed", "state-done"),
             (Outcome::Failed, _) => ("Failed", "state-error"),
             (Outcome::Unknown, true) => ("Background", "state-waiting"),

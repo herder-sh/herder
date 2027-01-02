@@ -42,8 +42,8 @@ impl Progress {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Running => "Running",
-            Self::Waiting => "Waiting for a free slot",
+            Self::Running => "Working",
+            Self::Waiting => "Waiting for its turn",
             Self::NeedsYou => "Needs you",
             Self::Idle => "Idle",
             Self::Done => "Done",
@@ -65,7 +65,7 @@ impl Progress {
     }
 }
 
-/// The children's states together, the most pressing first: "1 needs you · 2 running".
+/// The children's states together, the most pressing first: "1 needs you · 2 working".
 pub fn summary(progress: &[Progress]) -> String {
     use Progress::*;
     [
@@ -499,7 +499,7 @@ mod tests {
                 Progress::NeedsYou,
                 Progress::Running
             ]),
-            "1 needs you · 2 running · 1 done"
+            "1 needs you · 2 working · 1 done"
         );
     }
 

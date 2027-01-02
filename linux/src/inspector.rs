@@ -489,7 +489,7 @@ fn group_card(group: &Group, running: bool, session: &Session) -> gtk::Box {
         card.append(&line(
             "content-loading-symbolic",
             "state-running",
-            "Running",
+            "Working",
             "state-running",
         ));
     }

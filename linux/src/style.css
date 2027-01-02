@@ -1,4 +1,11 @@
-/* The app's rules, in the tokens of theme.rs. Spacing is on a 6 px grid. */
+/* The app's rules, in the tokens of theme.rs, on libadwaita's own widgets and classes.
+   Spacing: the 4 px grid (4, 8, 12, 16, 24); 2 and 6 only between an icon and its label.
+   Radii: xs 4, s 6, m 8, l 10, xl 14, and libadwaita's pill for buttons. GTK before 4.16 reads
+   no CSS variables, so the values are written out.
+   Type, in px: figure 10, caption 11, body 13, title 13 semibold, heading 15 bold, page 20 bold.
+   Colour: grey surfaces and text; the accent only for what is clicked; the attention colour only
+   on the small glyph of what needs you; danger only for a failure or what cannot be undone.
+   No tinted fills, stripes, coloured borders or chips. */
 
 .muted {
   color: @herder_text_muted;
@@ -34,23 +41,23 @@ button.tool-header label.tool-label {
   font-weight: 600;
 }
 
-/* States: a glyph plus a colour, as in the TUI. */
+/* States in words: needs you is the one coloured state; a failure is danger; the rest grey. */
 .state-attention { color: @herder_attention; }
 .state-error { color: @herder_error; }
-.state-done { color: @herder_info; }
-.state-running { color: @herder_running; }
-.state-waiting { color: @herder_secondary; }
+.state-done { color: @herder_text_secondary; }
+.state-running { color: @herder_text_secondary; }
+.state-waiting { color: @herder_text_secondary; }
 .state-idle { color: @herder_text_muted; }
-.state-archived { color: @herder_idle; }
+.state-archived { color: @herder_text_muted; }
 
 /* The transcript. */
 .transcript {
-  padding: 18px 24px 12px 24px;
+  padding: 16px 24px 12px 24px;
 }
 
 .transcript > * {
-  margin-top: 3px;
-  margin-bottom: 3px;
+  margin-top: 4px;
+  margin-bottom: 4px;
 }
 
 .transcript > .block {
@@ -69,14 +76,11 @@ button.tool-header label.tool-label {
   opacity: 0.6;
 }
 
-.badge {
-  font-size: 0.8em;
-  font-weight: bold;
-  letter-spacing: 0.04em;
-  padding: 1px 6px;
-  border-radius: 4px;
-  color: @herder_warning;
-  background-color: alpha(@herder_warning, 0.14);
+/* A queued message's word: secondary text, no fill. */
+.user-message .badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: @herder_text_secondary;
 }
 
 .assistant {
@@ -85,7 +89,7 @@ button.tool-header label.tool-label {
 
 /* A heading a step above the prose, semibold, as the Mac and iPhone set it. */
 .assistant label.heading-1,
-.assistant label.heading-2 { font-size: 1.15em; font-weight: 600; }
+.assistant label.heading-2 { font-size: 15px; font-weight: 600; }
 .assistant label.heading-3 { font-weight: 600; }
 
 .assistant .quote {
@@ -125,10 +129,9 @@ button.tool-header label.tool-label {
   min-width: 1.2em;
 }
 
-.tool-line.pending .tool-glyph,
-.tool-line.pending .tool-label,
-.tool-line.pending .tool-args {
-  color: @herder_warning;
+/* A call that waits on the person: its glyph in the attention colour, its words plain. */
+.tool-line.pending .tool-glyph {
+  color: @herder_attention;
 }
 
 .tool-line.failed .tool-glyph,
@@ -201,15 +204,17 @@ button.tool-header label.tool-label {
   font-size: 0.9em;
 }
 
+/* A routine notice stays secondary text, whatever it says. */
 .notice.attention {
-  color: @herder_attention;
+  color: @herder_text_secondary;
 }
 
+/* A failure: a plain card; danger only on its title. */
 .failure {
   background-color: @card_bg_color;
-  box-shadow: inset 3px 0 @herder_error;
-  border-radius: 6px;
-  padding: 10px 14px 10px 16px;
+  border: 1px solid @herder_stroke;
+  border-radius: 8px;
+  padding: 12px 16px;
 }
 
 .failure .failure-title {
@@ -219,58 +224,48 @@ button.tool-header label.tool-label {
 
 /* The bottom of the session view: what waits on the user, or the composer. */
 .bottom {
-  padding: 6px 24px 18px 24px;
+  padding: 8px 24px 16px 24px;
 }
 
 .status-line {
-  padding: 0 6px 6px 6px;
-  font-size: 0.9em;
+  padding: 0 8px 8px 8px;
+  font-size: 12px;
+  color: @herder_text_secondary;
 }
 
+/* A request card (a question, an approval, a secret): the card surface and a hairline, as the
+   Mac's RequestCard; the attention colour only on its small glyph. */
 .request {
   background-color: @card_bg_color;
-  box-shadow: inset 3px 0 @herder_attention;
-  border-radius: 12px;
-  padding: 14px 16px 14px 18px;
+  border: 1px solid @herder_stroke;
+  border-radius: 10px;
+  padding: 16px;
 }
 
 .request-kind {
-  color: @herder_attention;
-  font-weight: bold;
+  color: @herder_text;
+  font-weight: 600;
 }
 
-/* A secret's card is plain, as the other requests: its key glyph carries the colour. */
-.request.secret-request {
-  box-shadow: none;
-}
-
+/* The command, once, in mono. */
 .request .command {
-  background-color: alpha(currentColor, 0.06);
+  background-color: @herder_raised;
   border-radius: 6px;
-  padding: 8px 10px;
+  padding: 8px 12px;
 }
 
 .request .choice {
-  padding: 6px 10px;
+  padding: 8px 12px;
 }
 
-.question-card {
-  box-shadow: none;
-  padding: 14px 16px;
-}
-
-.question-card .question-text {
-  font-size: 1.05em;
-}
-
-/* The choice given before Back brought its question again. */
+/* The choice given before Back brought its question again: the grey of a selected row. */
 .request .choice.chosen {
-  background-color: alpha(@herder_primary, 0.12);
+  background-color: @herder_selected;
   border-radius: 6px;
 }
 
 .request .choice.chosen image {
-  color: @herder_primary;
+  color: @herder_text;
 }
 
 /* A secret hint's step number, in a small circle. */
@@ -278,15 +273,21 @@ button.tool-header label.tool-label {
   min-width: 18px;
   min-height: 18px;
   border-radius: 9px;
-  background-color: alpha(currentColor, 0.1);
-  font-size: 0.8em;
+  background-color: @herder_raised;
+  font-size: 11px;
   font-weight: bold;
 }
 
+/* A choice's number key, as a keycap. */
 .request .choice-number {
-  color: @herder_primary;
-  font-weight: bold;
-  font-family: monospace;
+  color: @herder_text_secondary;
+  font-size: 11px;
+  font-weight: 600;
+  font-feature-settings: "tnum";
+  min-width: 18px;
+  min-height: 18px;
+  border: 1px solid @herder_stroke_strong;
+  border-radius: 4px;
 }
 
 .composer textview,
@@ -298,6 +299,12 @@ button.tool-header label.tool-label {
 .composer .placeholder {
   padding: 6px 8px;
   color: @herder_text_muted;
+}
+
+/* Send, grey until there is something to send; then the accent. */
+.composer button.circular:not(.suggested-action) {
+  background-color: @herder_raised;
+  color: @herder_text_secondary;
 }
 
 /* Its menus' labels: quiet text that lights while hovered or open. */
@@ -314,7 +321,7 @@ button.tool-header label.tool-label {
 
 .composer menubutton.control > button:hover,
 .composer menubutton.control > button:checked {
-  background-color: @herder_raised;
+  background-color: @herder_hover;
   color: @herder_text;
 }
 
@@ -347,14 +354,14 @@ button.tool-header label.tool-label {
 }
 
 .usage {
-  font-family: monospace;
-  font-size: 0.9em;
-  color: @herder_text_muted;
+  font-size: 11px;
+  font-feature-settings: "tnum";
+  color: @herder_text_secondary;
 }
 
 /* Tool calls: one row each, how long and how it went at the end, a chevron for a body. */
 .tool-took {
-  font-size: 0.9em;
+  font-size: 11px;
   font-feature-settings: "tnum";
   color: @herder_text_muted;
 }
@@ -363,7 +370,9 @@ button.tool-header label.tool-label {
   min-width: 1.2em;
 }
 
-.tool-status.pending { color: @herder_warning; }
+.tool-status.pending { color: @herder_attention; }
+/* Its words stay secondary: the colour is on the glyph alone. */
+label.tool-status.pending { color: @herder_text_secondary; }
 .tool-status.failed { color: @herder_error; }
 
 /* Start-aligned as the status is, on the first line of a wrapped row. */
@@ -433,15 +442,13 @@ spinner.tool-status {
 }
 
 .pr-meta {
-  font-size: 11.5px;
+  font-size: 11px;
 }
 
-/* A PR's state: a quiet outline capsule; colour stays on the checks' marks. */
+/* A PR's state: secondary words; colour stays on the checks' marks. */
 .pr-state {
   font-size: 11px;
-  padding: 0 6px;
-  border-radius: 99px;
-  border: 1px solid @herder_stroke_strong;
+  color: @herder_text_secondary;
 }
 
 .pr-check.ok { color: @herder_success; }
@@ -529,8 +536,8 @@ button.remove-image:hover {
 }
 
 .composer.dropping {
-  border: 1px dashed @herder_primary;
-  background-color: alpha(@herder_primary, 0.06);
+  border: 1px dashed @herder_stroke_strong;
+  background-color: @herder_hover;
 }
 
 .viewer-page {
@@ -561,10 +568,9 @@ headerbar {
 }
 
 .brand {
-  font-weight: 800;
+  font-weight: 700;
   font-size: 15px;
-  letter-spacing: 0.02em;
-  margin-left: 6px;
+  margin-left: 8px;
 }
 
 .navigation-sidebar {
@@ -573,14 +579,19 @@ headerbar {
 }
 
 .navigation-sidebar > row {
-  min-height: 34px;
-  padding: 0 10px;
-  border-radius: 8px;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: 6px;
   margin: 1px 0;
 }
 
+.navigation-sidebar > row:hover {
+  background-color: @herder_hover;
+}
+
+/* Selected rows are grey, never the accent. */
 .navigation-sidebar > row:selected {
-  background-color: @herder_raised;
+  background-color: @herder_selected;
   color: @herder_text;
 }
 
@@ -592,15 +603,11 @@ headerbar {
   font-size: 13px;
   font-weight: 600;
   color: @herder_text_secondary;
-  margin: 18px 18px 6px 18px;
+  margin: 16px 16px 8px 16px;
 }
 
 .task-list .section-heading {
   margin: 16px 4px 8px 4px;
-}
-
-.section-heading.attention {
-  color: @herder_attention;
 }
 
 button.section-toggle {
@@ -613,70 +620,56 @@ button.section-toggle .section-heading {
   margin: 16px 4px 8px 4px;
 }
 
-.badge {
-  font-size: 11px;
-  font-weight: 700;
-  min-width: 18px;
-  padding: 1px 6px;
-  border-radius: 9px;
-  letter-spacing: 0;
-}
-
-.badge.waiting {
-  color: #161618;
-  background-color: @herder_attention;
-}
-
-.badge.running {
-  color: @herder_running;
-  background: none;
-}
-
-.badge.error {
-  color: #ffffff;
-  background-color: @herder_error;
-}
-
+/* A project's tile: its initial on a neutral fill, the same for every project. */
 .tile {
   font-size: 10px;
-  font-weight: 800;
-  color: #ffffff;
+  font-weight: 700;
+  color: @herder_text_secondary;
+  background-color: @herder_raised;
   min-width: 18px;
   min-height: 18px;
-  border-radius: 5px;
+  border-radius: 4px;
 }
 
 .task-row .tile {
-  font-size: 9px;
+  font-size: 10px;
   min-width: 14px;
   min-height: 14px;
   border-radius: 4px;
 }
 
 .machines-footer {
-  margin: 6px 8px 10px 8px;
-  padding: 6px 10px;
+  margin: 8px 8px 12px 8px;
+  padding: 4px 8px;
   border-radius: 8px;
 }
 
+/* A machine's connection: a neutral glyph, never red or amber. Connected is a filled grey dot;
+   connecting a dotted ring; offline a dashed ring, in the tertiary grey. */
 .dot {
   min-width: 8px;
   min-height: 8px;
-  border-radius: 4px;
-  background-color: @herder_idle;
+  border-radius: 999px;
+  background-color: @herder_text_muted;
 }
 
-.dot.connected { background-color: @herder_success; }
-.dot.connecting { background-color: @herder_attention; }
-.dot.offline { background-color: @herder_error; }
+.dot.connected { background-color: @herder_text_secondary; }
+.dot.connecting,
+.dot.offline {
+  min-width: 5px;
+  min-height: 5px;
+  background-color: transparent;
+  border: 1.5px dotted @herder_text_muted;
+}
+.dot.offline { border-style: dashed; }
 
 .page-title {
   font-size: 20px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .meta {
-  font-size: 11.5px;
+  font-size: 11px;
   color: @herder_text_muted;
 }
 
@@ -694,9 +687,9 @@ button.header-action {
 }
 
 searchbar entry {
-  margin: 4px 16px 6px 16px;
-  min-height: 34px;
-  border-radius: 9px;
+  margin: 4px 16px 8px 16px;
+  min-height: 32px;
+  border-radius: 8px;
   background-color: @herder_card;
 }
 
@@ -709,8 +702,8 @@ searchbar entry {
   padding: 0 16px 24px 16px;
 }
 
-/* Request cards: libadwaita's card with an amber mark, as everything that waits on the user;
-   their answers are the design system's buttons, the one that lets the agent go on primary. */
+/* Request cards: libadwaita's card, the attention colour only on its small mark; their
+   answers are the design system's buttons, the one that lets the agent go on primary. */
 .request-card {
   padding: 12px;
   margin-bottom: 12px;
@@ -749,7 +742,7 @@ button.request-session {
 /* Task rows, a card a day. */
 .task-card {
   background-color: @herder_card;
-  border-radius: 12px;
+  border-radius: 10px;
 }
 
 .task-card > row {
@@ -762,11 +755,11 @@ button.request-session {
 }
 
 .task-card > row:hover {
-  background-color: alpha(@herder_raised, 0.6);
+  background-color: @herder_hover;
 }
 
 .task-card > row.open {
-  background-color: @herder_raised;
+  background-color: @herder_selected;
 }
 
 .task-card.archived {
@@ -777,7 +770,7 @@ button.request-session {
 .agent-line {
   min-height: 36px;
   padding-right: 8px;
-  border-top: 1px solid @borders;
+  border-top: 1px solid @herder_stroke;
   background-color: @headerbar_bg_color;
 }
 
@@ -800,22 +793,22 @@ button.request-session {
 
 /* The chat that rises from it. */
 .agent-chat {
-  border-radius: 12px;
-  border: 1px solid @borders;
+  border-radius: 14px;
+  border: 1px solid @herder_stroke;
   background-color: @window_bg_color;
   box-shadow: 0 8px 28px alpha(black, 0.35);
 }
 
-.agent-chat .transcript { padding: 12px 14px; }
-.agent-chat .bottom { padding: 6px 10px 10px; }
+.agent-chat .transcript { padding: 12px 16px; }
+.agent-chat .bottom { padding: 8px 12px 12px; }
 
 /* The page on screen, which the next message tells the agent of. */
 .agent-about {
   margin: 4px 6px 0;
   padding-left: 8px;
   border-radius: 6px;
-  background-color: alpha(@herder_primary, 0.14);
-  font-size: 0.9em;
+  background-color: @herder_selected;
+  font-size: 12px;
 }
 
 .agent-about button {
@@ -824,17 +817,17 @@ button.request-session {
   padding: 0;
 }
 
-/* Its mark: filled, where a session's own state is an outline. */
+/* Its mark: a neutral monogram, as a person's. */
 .agent-face {
-  background-color: @herder_primary;
-  color: @accent_fg_color;
+  background-color: @herder_raised;
+  color: @herder_text;
   border-radius: 9999px;
-  font-size: 0.95em;
+  font-size: 13px;
   font-weight: 700;
 }
 
 .agent-face.large {
-  font-size: 1.1em;
+  font-size: 15px;
 }
 
 /* An overlay names its children by their corner, and `.bottom` is a session's foot. */
@@ -843,18 +836,21 @@ button.request-session {
 }
 
 .agent-state {
-  min-width: 13px;
-  min-height: 13px;
+  min-width: 12px;
+  min-height: 12px;
   transform: translate(3px, 3px);
   border-radius: 9999px;
   background-color: @herder_card;
-  font-size: 0.72em;
+  font-size: 10px;
 }
 
+/* Needs you: the attention dot alone, its mark's text unseen. */
 .agent-state.agent-needs {
+  min-width: 8px;
+  min-height: 8px;
   background-color: @herder_attention;
-  color: black;
-  font-weight: 800;
+  color: transparent;
+  box-shadow: 0 0 0 2px @headerbar_bg_color;
 }
 
 .agent-state.agent-failed {
@@ -863,19 +859,15 @@ button.request-session {
   font-weight: 800;
 }
 
-/* Its chat's header, apart from a session's. */
-headerbar.personal-agent-header {
-  background-color: mix(@headerbar_bg_color, @herder_primary, 0.1);
-  box-shadow: inset 0 -1px alpha(@herder_primary, 0.5);
-}
+/* Its chat's header is plain, as every page's. */
 
 /* A session's summary, under its title. */
 .task-row .summary {
-  font-size: 0.92em;
+  font-size: 12px;
 }
 
 .task-row {
-  padding: 10px 14px;
+  padding: 8px 12px;
 }
 
 .task-row.child {
@@ -883,8 +875,8 @@ headerbar.personal-agent-header {
 }
 
 .row-title {
-  font-weight: 700;
-  font-size: 13.5px;
+  font-weight: 600;
+  font-size: 13px;
 }
 
 .task-row.child .row-title {
@@ -893,12 +885,8 @@ headerbar.personal-agent-header {
 }
 
 .activity {
-  font-size: 12.5px;
+  font-size: 12px;
   color: @herder_text_secondary;
-}
-
-.activity.attention {
-  color: @herder_attention;
 }
 
 .branch {
@@ -909,69 +897,76 @@ headerbar.personal-agent-header {
 }
 
 .agents-row {
-  padding: 6px 14px 8px 40px;
+  padding: 4px 12px 8px 40px;
 }
 
 .agents-state {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
+  color: @herder_text_secondary;
 }
 
-.agents-state.attention { color: @herder_attention; }
-.agents-state.running { color: @herder_running; }
-.agents-state.done { color: @herder_success; }
-
-/* A state glyph: a mark plus a colour, never a colour alone. */
+/* A state glyph, drawn small: the attention dot for needs you, the one coloured state; an arc
+   for working; a ring for idle; neutral all but a failure's danger circle. */
 .glyph {
   min-width: 14px;
   min-height: 14px;
-  border-radius: 7px;
+  border-radius: 999px;
   font-size: 10px;
-  font-weight: 900;
+  font-weight: 800;
   margin-top: 2px;
 }
 
+/* The drawn glyphs hold no text: a tiny font keeps the label from a line's height. */
+.glyph.needs,
+.glyph.running,
+.glyph.capacity,
+.glyph.idle,
+.glyph.moved,
+.glyph.archived {
+  font-size: 1px;
+}
+
 .glyph.needs {
+  min-width: 8px;
+  min-height: 8px;
+  margin: 5px 3px 0 3px;
   background-color: @herder_attention;
-  color: #161618;
 }
 
 .glyph.running {
-  min-width: 10px;
-  min-height: 10px;
+  min-width: 7px;
+  min-height: 7px;
   margin: 4px 2px 0 2px;
-  border-radius: 5px;
-  background-color: @herder_running;
+  border: 1.5px solid @herder_text_secondary;
+  border-top-color: transparent;
 }
 
 .glyph.capacity {
-  min-width: 8px;
-  min-height: 8px;
+  min-width: 7px;
+  min-height: 7px;
   margin: 4px 2px 0 2px;
-  border: 1.5px dashed @herder_running;
+  border: 1.5px dotted @herder_text_secondary;
 }
 
-.glyph.idle {
-  min-width: 9px;
-  min-height: 9px;
+.glyph.idle,
+.glyph.moved {
+  min-width: 7px;
+  min-height: 7px;
   margin: 4px 2px 0 2px;
   border: 1.5px solid @herder_text_muted;
 }
 
 .glyph.archived {
-  min-width: 10px;
-  min-height: 10px;
-  margin: 4px 2px 0 2px;
-  background-color: @herder_idle;
+  min-width: 8px;
+  min-height: 8px;
+  margin: 5px 3px 0 3px;
+  background-color: @herder_text_muted;
 }
 
 .glyph.error {
   background-color: @herder_error;
   color: #ffffff;
-}
-
-.glyph.moved {
-  color: @herder_text_muted;
 }
 
 /* Hub: the machines that sync to a hub are set in under it. */
@@ -992,12 +987,10 @@ headerbar.personal-agent-header {
   padding: 16px 24px 24px 24px;
 }
 
+/* A fact beside a name: secondary words, no pill. */
 .chip {
   font-size: 11px;
   color: @herder_text_secondary;
-  background-color: @herder_raised;
-  border-radius: 6px;
-  padding: 1px 7px;
 }
 
 .new-prompt-frame {
@@ -1017,7 +1010,7 @@ statuspage.compact > scrolledwindow > viewport > box {
 /* An integration's tile: its logo in white on its brand's colour, in light and dark alike,
    with an edge so the darkest brands still read on the dark canvas. */
 .logo-tile {
-  border-radius: 9px;
+  border-radius: 8px;
   background-color: @herder_raised;
   box-shadow: inset 0 0 0 1px alpha(white, 0.12);
   color: white;
@@ -1041,12 +1034,12 @@ statuspage.compact > scrolledwindow > viewport > box {
 }
 
 .connection-card {
-  padding: 12px 14px;
+  padding: 12px 16px;
 }
 
 .addresses,
 .link-health {
-  padding: 12px 14px;
+  padding: 12px 16px;
 }
 
 .trip {
@@ -1083,8 +1076,8 @@ textview.ds-text-area > text { background-color: @herder_card; }
   padding: 0;
   min-height: 0;
   background: none;
-  font-size: smaller;
-  color: alpha(currentColor, 0.7);
+  font-size: 11px;
+  color: @herder_text_secondary;
 }
 .link-small.accent { color: @accent_color; }
 /* The queue over the composer: its messages in the order they run. */
@@ -1116,10 +1109,10 @@ textview.ds-text-area > text { background-color: @herder_card; }
 }
 
 button.pill-small {
-  padding: 2px 10px;
+  padding: 2px 12px;
   min-height: 24px;
   border-radius: 999px;
-  font-size: 0.9em;
+  font-size: 12px;
 }
 
 /* Find in the transcript, and the blocks it matches. */
@@ -1175,7 +1168,7 @@ button.pill-small {
 }
 
 .child-dot {
-  font-size: 0.8em;
+  font-size: 10px;
 }
 
 /* A standing failure, with its fixes: a `ds-callout`, its glyph warning or danger. Its text
@@ -1193,7 +1186,7 @@ button.pill-small {
 .failure-details {
   background-color: @window_bg_color;
   border-radius: 8px;
-  padding: 10px;
+  padding: 12px;
 }
 
 .failure-line {
@@ -1226,7 +1219,7 @@ button.pill-small {
 }
 
 .artifact-text {
-  padding: 8px 10px;
+  padding: 8px 12px;
   border: 1px solid alpha(currentColor, 0.12);
   border-radius: 8px;
 }
@@ -1236,7 +1229,7 @@ button.pill-small {
 }
 
 .artifact-caption label.caption {
-  font-size: 0.85em;
+  font-size: 11px;
 }
 
 .artifact-caption label.artifact-details {
@@ -1278,38 +1271,32 @@ button.artifact-line {
 /* A sub-agent: its card in the thread, and its page. */
 button.agent-card {
   background-color: @card_bg_color;
-  border: 1px solid alpha(currentColor, 0.1);
+  border: 1px solid @herder_stroke;
   border-radius: 10px;
-  padding: 12px 14px;
+  padding: 12px 16px;
   margin: 4px 0;
   font-weight: normal;
 }
 
 .agent-header {
-  padding: 16px 20px 18px 20px;
+  padding: 16px 20px;
 }
 
 .agent-page {
   padding: 20px;
 }
 
+/* A sub-agent's state: words, no pill. */
 .agent-badge {
-  border-radius: 999px;
-  padding: 2px 8px;
-  font-size: 0.85em;
-  font-weight: bold;
-  background-color: alpha(currentColor, 0.14);
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .agent-box {
   background-color: @card_bg_color;
-  border: 1px solid alpha(currentColor, 0.1);
+  border: 1px solid @herder_stroke;
   border-radius: 10px;
-  padding: 14px;
-}
-
-.agent-box.failed {
-  border-color: alpha(@herder_error, 0.5);
+  padding: 16px;
 }
 
 .agent-box.pending-result {
@@ -1324,17 +1311,17 @@ button.agent-card {
 /* The `$` skill mentions offered above the prompt, the first one Return picks. */
 .skill-picker {
   background: none;
-  border-bottom: 1px solid alpha(currentColor, 0.1);
+  border-bottom: 1px solid @herder_stroke;
   margin-bottom: 4px;
 }
 
 .skill-option {
-  padding: 5px 8px;
+  padding: 4px 8px;
   border-radius: 6px;
 }
 
 .skill-option.first {
-  background-color: alpha(currentColor, 0.08);
+  background-color: @herder_selected;
 }
 
 /* A new session's empty chat: its question over the prompt, and what it runs on under it. */
@@ -1384,7 +1371,7 @@ button.agent-card {
 }
 
 .folder-list row.picked {
-  background-color: @herder_raised;
+  background-color: @herder_selected;
 }
 
 /* ---- The design system (DS.1, apple/HerderKit/DESIGN.md), built by design.rs. ----
@@ -1405,8 +1392,8 @@ button.ds-waiting:disabled { filter: none; opacity: 1; }
   color: @herder_text_secondary;
 }
 .ds-badge image { -gtk-icon-size: 11px; color: @herder_text_secondary; }
-image.info { color: @herder_primary; }
-image.success { color: @herder_success; }
+image.info { color: @herder_text_secondary; }
+image.success { color: @herder_text_secondary; }
 image.warning { color: @herder_attention; }
 image.danger { color: @herder_danger; }
 
@@ -1419,22 +1406,21 @@ row.machine-row { min-height: 58px; }
 row.machine-row.warned label.subtitle { opacity: 1; }
 .workload-warning, .sparkline.workload-warning, .workload-figure.workload-warning { color: @herder_warning; }
 
-/* A state: a dot and a word. */
+/* A state: a dot and a word. Only needs you (warning) and a failure (danger) have a colour. */
 .ds-dot { min-width: 7px; min-height: 7px; border-radius: 4px; background-color: @herder_text_muted; }
-.ds-dot.info { background-color: @herder_primary; }
-.ds-dot.success { background-color: @herder_success; }
+.ds-dot.info,
+.ds-dot.success,
+.ds-dot.current { background-color: @herder_text_secondary; }
 .ds-dot.warning { background-color: @herder_attention; }
 .ds-dot.danger { background-color: @herder_danger; }
 .ds-status { font-size: 12px; color: @herder_text_secondary; }
 
-/* A usage meter: neutral, amber from 70%, red from 90%. */
+/* A usage meter: neutral however full; a limit reached is a wait, not a failure. */
 .ds-track { background-color: @herder_raised; border-radius: 2px; }
 .ds-fill { background-color: @herder_text_secondary; border-radius: 2px; }
-.ds-fill.high { background-color: @herder_attention; }
-.ds-fill.full { background-color: @herder_error; }
 
 /* A row's leading mark: a glyph or an initial on a round neutral tile. */
-.ds-mark { border-radius: 16px; background-color: @herder_raised; color: @herder_text_secondary; }
+.ds-mark { border-radius: 999px; background-color: @herder_raised; color: @herder_text_secondary; }
 .ds-initial { font-weight: 700; font-size: 13px; }
 
 /* A data row's own title and subtitle, as libadwaita draws a row's. */
@@ -1456,36 +1442,25 @@ row.machine-row.warned label.subtitle { opacity: 1; }
 }
 
 /* ---- Tasks, as a board (P43.6; the v3 mockup). Flat cards on the window's background, a
-   hairline and no fill or shadow; colour only in a dot or a glyph, and the red count of
-   Needs you. ---- */
-.ds-dot.checking { background-color: @purple_3; }
-image.checking { color: @purple_3; }
+   hairline and no fill or shadow; stages in plain words, and Needs you's count the attention
+   dot, then the number. ---- */
 .ds-dot.later { opacity: 0.5; }
 .tasks-area-bar { padding: 0 16px 8px 16px; }
 .tasks-column-head { padding: 0 4px 2px 4px; }
 .tasks-lane-head {
   border-top: 1px solid @herder_stroke;
-  padding: 10px 4px 2px 4px;
-  margin-top: 6px;
-}
-.tasks-badge {
-  background-color: @destructive_bg_color;
-  color: @destructive_fg_color;
-  border-radius: 8px;
-  min-width: 16px;
-  min-height: 16px;
-  padding: 0 4px;
-  font-size: 10.5px;
-  font-weight: 600;
+  padding: 8px 4px 4px 4px;
+  margin-top: 8px;
 }
 .tasks-card {
   background-color: @herder_card;
   border: 1px solid @herder_stroke;
   border-radius: 10px;
-  padding: 10px;
+  padding: 12px;
 }
-.tasks-card:hover { border-color: alpha(currentColor, 0.25); }
-.tasks-card.selected,
+.tasks-card:hover { border-color: @herder_stroke_strong; }
+/* Selected is grey; the accent ring is the keyboard's focus alone. */
+.tasks-card.selected { background-color: mix(@herder_card, white, 0.05); border-color: @herder_stroke_strong; }
 .tasks-card:focus-visible { border-color: @accent_bg_color; outline: none; }
 .tasks-card-title { font-size: 13px; font-weight: 500; }
 .tasks-meta { font-size: 11px; color: @herder_text_secondary; }
@@ -1502,7 +1477,7 @@ image.checking { color: @purple_3; }
   border-radius: 4px;
   min-width: 14px;
   min-height: 14px;
-  font-size: 8.5px;
+  font-size: 9px;
   font-weight: 600;
   color: @herder_text_secondary;
 }
@@ -1525,7 +1500,7 @@ button.tasks-chip:checked {
   font-weight: 500;
 }
 button.tasks-link { font-size: 12px; font-weight: normal; min-height: 24px; padding: 0 6px; }
-.tasks-lanes > button { font-size: 12px; font-weight: normal; min-height: 24px; padding: 0 10px; }
+.tasks-lanes > button { font-size: 12px; font-weight: normal; min-height: 24px; padding: 0 12px; }
 .tasks-panel {
   background-color: @window_bg_color;
   border-left: 1px solid @herder_stroke;

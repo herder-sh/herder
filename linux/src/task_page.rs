@@ -14,7 +14,7 @@ use herder_protocol::{
     LedgerRefTarget, LedgerWriteBackState, ProjectArea, SessionId, Timestamp, Tracker, TrackerTask,
 };
 
-use crate::task_board::{Action, Card, STAGES, passed_words, stage_dot, stage_word};
+use crate::task_board::{Action, Card, STAGES, passed_words, stage_word};
 
 /// What the page's buttons do.
 #[derive(Clone)]
@@ -177,11 +177,8 @@ pub fn stepper(at: TaskStage) -> gtk::Box {
             tick.add_css_class("dim-label");
             step.append(&tick);
         } else {
-            let mark = dot(if i == current {
-                stage_dot(*stage)
-            } else {
-                "neutral"
-            });
+            // The stage it is at in the text's colour, those ahead dimmed: no stage has a colour.
+            let mark = dot(if i == current { "current" } else { "neutral" });
             if i > current {
                 mark.add_css_class("later");
             }

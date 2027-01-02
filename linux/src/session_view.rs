@@ -40,6 +40,7 @@ use crate::failures::{Asked, Situation};
 use crate::find::FindBar;
 use crate::images::{self, Attached, Gallery, Thumb};
 use crate::inspector::Inspector;
+use crate::integrations::model_name;
 use crate::lists::SessionKey;
 use crate::queue::QueueTray;
 use crate::session::{
@@ -82,7 +83,6 @@ pub struct SessionView {
     header: adw::HeaderBar,
     /// The personal agent's mark, beside its name; empty for any other session.
     mark: gtk::Box,
-    status: gtk::Label,
     /// The header's buttons at its end: the menu, and the inspector's.
     menu_button: gtk::MenuButton,
     inspect: gtk::ToggleButton,
@@ -150,13 +150,14 @@ struct Composer {
     attach: gtk::Button,
     /// In its place in the personal agent's chat, where the page behind it can be added too.
     attach_menu: gtk::MenuButton,
+    /// Send and Stop share one place: Stop while a turn runs and nothing is typed, else Send.
     send: gtk::Button,
     stop: gtk::Button,
-    account: gtk::MenuButton,
-    account_label: gtk::Label,
-    accounts: gtk::Box,
+    /// The one menu for what the session runs on: its account, model and permission mode.
     model: gtk::MenuButton,
     model_label: gtk::Label,
+    accounts: gtk::Box,
+    /// Searches the models; Enter picks the one it leaves, or the name typed.
     model_entry: gtk::Entry,
     models: gtk::ListBox,
     /// The permission modes, under the models in the model's popover: set once and left, they
@@ -353,6 +354,8 @@ struct State {
     key: Option<SessionKey>,
     session: Session,
     machine_name: String,
+    /// The name of the session's project, as its header says it; empty when it has none.
+    project_name: String,
     /// Whether the machine that runs the session is connected; out of reach, what it said
     /// last, such as a wait for a free slot, no longer holds.
     reached: bool,
@@ -370,6 +373,12 @@ struct State {
     activity: bool,
     /// Models the app's sessions of the same provider use, for the model picker.
     recent: Vec<String>,
+    /// The models the session's provider offers on its machine, as (id, name).
+    offered: Vec<(String, String)>,
+    /// The model menu's rows, in order, as (id, name).
+    model_ids: Vec<(String, String)>,
+    /// Whether a turn runs that the person sees, so the composer's circle can stop it.
+    turn_running: bool,
     /// What each entry was drawn from, by entry, with its widget.
     drawn: Vec<(String, Option<gtk::Widget>)>,
     expanded: Rc<RefCell<HashSet<ItemId>>>,
@@ -448,7 +457,6 @@ impl State {
 impl SessionView {
     pub fn new() -> Self {
         let title = adw::WindowTitle::new("", "");
-        let status = gtk::Label::new(None);
         let mark = hbox(0);
         mark.set_visible(false);
         let heading = hbox(10);
@@ -458,13 +466,14 @@ impl SessionView {
         let menu = gio::Menu::new();
         menu.append(Some("Find in transcript"), Some("session.find"));
         menu.append(Some("Link pull request…"), Some("session.link-pr"));
+        // Stop also here: the composer's circle sends instead once something is typed.
+        menu.append(Some("Stop the turn"), Some("session.stop"));
         let menu_button = gtk::MenuButton::builder()
             .icon_name("view-more-symbolic")
             .menu_model(&menu)
             .tooltip_text("Session")
             .build();
         header.pack_end(&menu_button);
-        header.pack_end(&status);
         let actions = gio::SimpleActionGroup::new();
         let prs = vbox(0);
         prs.add_css_class("pr-strip");
@@ -549,6 +558,7 @@ impl SessionView {
                 key: None,
                 session: Session::default(),
                 machine_name: String::new(),
+                project_name: String::new(),
                 reached: true,
                 agent_name: None,
                 own_agent: false,
@@ -558,6 +568,9 @@ impl SessionView {
                 status: SessionStatus::Unknown,
                 activity: false,
                 recent: Vec::new(),
+                offered: Vec::new(),
+                model_ids: Vec::new(),
+                turn_running: false,
                 drawn: Vec::new(),
                 expanded: Rc::default(),
                 full: Rc::default(),
@@ -719,7 +732,6 @@ impl SessionView {
             title,
             header,
             mark,
-            status,
             menu_button,
             inspect,
             find_keys: gtk::ShortcutController::new(),
@@ -1114,6 +1126,11 @@ impl SessionView {
                 }
             };
             state.machine_name.clone_from(&machine.name);
+            state.project_name = head
+                .and_then(|head| head.project_id.as_ref())
+                .and_then(|id| machine.projects.iter().find(|p| &p.project_id == id))
+                .map(|project| project.name.clone())
+                .unwrap_or_default();
             state.reached = !matches!(
                 machine.connection,
                 herder_client_core::ConnectionState::Disconnected { .. }
@@ -1122,6 +1139,14 @@ impl SessionView {
             state.skills = crate::skill_picker::of_session(machine, &key.session_id);
             state.accounts.clone_from(&machine.accounts);
             state.recent = recent;
+            state.offered = session
+                .provider
+                .as_ref()
+                .map(|provider| herder_client_core::offered_models(machine, provider))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|model| (model.id, model.name))
+                .collect();
             // Prompts that joined the transcript are no longer pending.
             for entry in &session.entries[state.session.entries.len().min(session.entries.len())..]
             {
@@ -1673,11 +1698,10 @@ impl SessionView {
 
     // screen: request-card
     fn approval_card(&self, approval: &PendingApproval) -> gtk::Box {
-        let (tool, command, more) = {
+        let (command, more) = {
             let state = self.state.borrow();
             let session = &state.session;
             let call = session.tool_call(&approval.tool_call_id);
-            let tool = call.map_or_else(|| "tool".to_owned(), |(name, _)| name.to_owned());
             let command = call
                 .map(|(name, input)| {
                     let (label, args) = crate::tools::summary(name, input, None, &session.worktree);
@@ -1695,11 +1719,9 @@ impl SessionView {
                 })
                 .filter(|command| !command.is_empty())
                 .unwrap_or_else(|| approval.summary.clone());
-            (tool, command, session.approvals.len() - 1)
+            (command, session.approvals.len() - 1)
         };
-        // herder's own tools by their name alone: `store_secret`.
-        let tool = tool.strip_prefix("mcp__herder__").unwrap_or(&tool);
-        let card = self.card("△ approval", tool, approval.since, more);
+        let card = self.card("security-high-symbolic", "Approval", approval.since, more);
         // An agent's `store_secret`: Allow stores the value on the hub, in the set picked.
         let store = match (&approval.secret, self.asked(&approval.id)) {
             (Some(secret), Some(asked)) => {
@@ -1708,7 +1730,9 @@ impl SessionView {
                 Some(allow)
             }
             _ => {
-                if command != approval.summary && !approval.summary.is_empty() {
+                // The command once, in mono: the summary only when it says more than it.
+                let bare = command.strip_prefix("$ ").unwrap_or(&command);
+                if !approval.summary.is_empty() && !approval.summary.contains(bare.trim()) {
                     card.append(&wrapped(&approval.summary, true));
                 }
                 card.append(&command_view(&command));
@@ -1852,7 +1876,9 @@ impl SessionView {
             )
         };
         let (card, back) = self.question_frame(question.since, more, step, earlier);
-        card.append(&question_text(&question.text));
+        // Each choice once: the lines of the text that describe a choice go under it instead.
+        let (body, parsed) = question_parts(&question.text, &question.choices);
+        card.append(&question_text(&body));
         why(
             &card,
             question.routed_to,
@@ -1880,7 +1906,7 @@ impl SessionView {
                 .selection_mode(gtk::SelectionMode::None)
                 .css_classes(["boxed-list"])
                 .build();
-            for (at, choice) in question.choices.iter().enumerate() {
+            for (at, choice) in parsed.iter().enumerate() {
                 let row = hbox(12);
                 row.add_css_class("choice");
                 let number = gtk::Label::builder()
@@ -1889,7 +1915,7 @@ impl SessionView {
                     .css_classes(["choice-number"])
                     .build();
                 row.append(&number);
-                row.append(&line_label(choice));
+                row.append(&choice_label(choice));
                 // The choice given before Back brought the question again.
                 if matches!(given, Some(Answer::Choice { index }) if usize::try_from(index).ok() == Some(at))
                 {
@@ -2079,31 +2105,21 @@ impl SessionView {
         self.redraw_bottom();
     }
 
-    /// A request card's frame and header: its kind, what it is about, and its age.
-    fn card(&self, kind: &str, about: &str, since: Timestamp, more: usize) -> gtk::Box {
+    /// A request card's frame and header: its glyph, the one coloured mark, its kind, and its
+    /// age.
+    fn card(&self, icon: &str, kind: &str, since: Timestamp, more: usize) -> gtk::Box {
         let card = vbox(12);
         card.add_css_class("request");
         let header = hbox(8);
+        let mark = gtk::Image::from_icon_name(icon);
+        mark.add_css_class("request-mark");
+        header.append(&mark);
         header.append(
             &gtk::Label::builder()
                 .label(kind)
-                .css_classes(["request-kind"])
+                .css_classes(["heading"])
                 .build(),
         );
-        if !about.is_empty() {
-            header.append(
-                &gtk::Label::builder()
-                    .label("·")
-                    .css_classes(["muted"])
-                    .build(),
-            );
-            header.append(
-                &gtk::Label::builder()
-                    .label(about)
-                    .css_classes(["heading"])
-                    .build(),
-            );
-        }
         let age = gtk::Label::builder()
             .label(age(since))
             .hexpand(true)
@@ -2170,7 +2186,7 @@ impl SessionView {
             SessionStatus::Running if unseen => SessionStatus::Idle,
             status => status,
         };
-        let (glyph, word, class) = state_mark(status, session, state.reached);
+        let word = state_mark(status, session, state.reached);
         while let Some(child) = self.mark.first_child() {
             self.mark.remove(&child);
         }
@@ -2183,68 +2199,49 @@ impl SessionView {
         } else {
             self.header.remove_css_class("personal-agent-header");
         }
-        self.status.set_label(&format!("{glyph} {word}"));
-        self.status.set_css_classes(&[class, "caption-heading"]);
-        // Narrow, the header has no room for the state beside the title: the subtitle says
-        // it, with the model, which the composer then shows only as an icon.
+        // The state in words under the title, no chip: then the project and the machine,
+        // or narrow the model by its name. The session's folder is in the inspector.
         let subtitle = if state.own_agent {
             // It works on every machine; the one it runs on is in the inspector. Over another
             // page it says its state only when that is for the person to see to.
             let calm = matches!(status, SessionStatus::Idle | SessionStatus::Running);
             if state.compact && !(state.in_chat && calm) {
-                format!("{glyph} {word} · {}", crate::personal_agent::SCOPE)
+                format!("{word} · {}", crate::personal_agent::SCOPE)
             } else {
                 format!("Your agent · {}", crate::personal_agent::SCOPE)
             }
         } else if state.compact {
-            [format!("{glyph} {word}"), session.model.clone()]
-                .into_iter()
-                .filter(|part| !part.is_empty())
-                .collect::<Vec<_>>()
-                .join(" · ")
+            [word.to_owned(), model_title(session)].join(" · ")
         } else {
-            [state.machine_name.as_str(), session.repo.as_str()]
-                .into_iter()
-                .filter(|part| !part.is_empty())
-                .collect::<Vec<_>>()
-                .join(" · ")
+            [
+                word,
+                state.project_name.as_str(),
+                state.machine_name.as_str(),
+            ]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ")
         };
         self.title.set_subtitle(&subtitle);
-        self.status.set_visible(!state.compact);
 
         let c = &self.composer;
-        c.account_label.set_label(if account.is_empty() {
-            "account"
-        } else {
-            &account
-        });
-        c.model_label.set_label(if session.model.is_empty() {
-            "default model"
-        } else {
-            &session.model
-        });
+        // The model by its name, never its id; with none set, the provider's default.
+        let model = model_title(session);
+        c.model_label.set_label(&model);
         c.model.set_tooltip_text(Some(&format!(
-            "Model: {}\nPermission mode: {}",
-            session.model,
+            "Account: {account}\nModel: {model}\nPermission mode: {}",
             mode_description(session.permission_mode)
         )));
-        c.account
-            .set_tooltip_text(Some(&format!("Account: {account}")));
-        // Narrow, the account is an icon; the model's name stays, as it is what the row is for.
-        c.account_label.set_visible(!state.compact);
-        if let Some(image) = c.account.child().and_then(|b| b.first_child()) {
-            image.set_visible(state.compact);
-        }
         let running = session.running() && !unseen;
-        c.stop.set_visible(running);
         c.placeholder.set_label(&if running {
             "Queue a prompt for after this turn".to_owned()
         } else if state.own_agent {
             herder_agent_line::placeholder(&title)
         } else {
-            "Write a prompt".to_owned()
+            "Ask for changes, or describe what to build".to_owned()
         });
-        self.fill_pickers(&state);
+        let model_ids = self.fill_pickers(&state);
 
         // The account's busiest window, as the TUI's status line shows it.
         let usage = state
@@ -2257,7 +2254,7 @@ impl SessionView {
                     .max_by(|x, y| x.used_percent.total_cmp(&y.used_percent))
                     .map(|w| {
                         format!(
-                            "{} {} {:.0}%",
+                            "{} · {} {:.0}% used",
                             a.account_id,
                             window_label(&w.window),
                             w.used_percent
@@ -2270,6 +2267,37 @@ impl SessionView {
         self.spinner.set_spinning(running);
         self.spinner.set_visible(running);
         self.working.set_visible(running);
+        drop(state);
+        {
+            let mut state = self.state.borrow_mut();
+            state.turn_running = running;
+            state.model_ids = model_ids;
+        }
+        self.filter_models(&self.composer.model_entry.text());
+        self.sync_send();
+    }
+
+    /// Send or Stop in the composer's one circle: Stop while a turn runs and nothing is typed
+    /// or attached, else Send, in the accent once there is something to send.
+    fn sync_send(&self) {
+        let c = &self.composer;
+        let empty = c.text.buffer().char_count() == 0 && c.images.first_child().is_none();
+        let running = self.state.borrow().turn_running;
+        if let Some(action) = self
+            .actions
+            .lookup_action("stop")
+            .and_downcast::<gio::SimpleAction>()
+        {
+            action.set_enabled(running);
+        }
+        let stop = running && empty;
+        c.stop.set_visible(stop);
+        c.send.set_visible(!stop);
+        if empty {
+            c.send.remove_css_class("suggested-action");
+        } else {
+            c.send.add_css_class("suggested-action");
+        }
     }
 
     /// The session's PRs over the transcript, redrawn when they change; none, no list.
@@ -2335,7 +2363,7 @@ impl SessionView {
         if let Some(started) = state.session.turn_started {
             let seconds = Timestamp::now().as_second() - started.as_second();
             self.working
-                .set_label(&format!("working · {}", duration(seconds)));
+                .set_label(&format!("Working · {}", duration(seconds)));
         }
         for (label, since) in &state.ages {
             label.set_label(&age(*since));
@@ -2344,7 +2372,8 @@ impl SessionView {
 
     /// The account, model and mode pickers' rows.
     // screen: model-picker
-    fn fill_pickers(&self, state: &State) {
+    /// Returns the model rows, which the caller keeps once it lets the state go.
+    fn fill_pickers(&self, state: &State) -> Vec<(String, String)> {
         let c = &self.composer;
         let session = &state.session;
         while let Some(child) = c.accounts.first_child() {
@@ -2410,17 +2439,21 @@ impl SessionView {
             }
         }
 
-        if !c.model_entry.has_focus() {
-            c.model_entry.set_text(&session.model);
+        // The models by name: those the provider offers, then others its sessions use.
+        let mut models = state.offered.clone();
+        for id in state.recent.iter().chain([&session.model]) {
+            if !id.is_empty() && !models.iter().any(|(offered, _)| offered == id) {
+                models.push((id.clone(), model_name(session.provider.as_ref(), id)));
+            }
         }
         while let Some(row) = c.models.first_child() {
             c.models.remove(&row);
         }
-        for model in &state.recent {
-            c.models
-                .append(&picker_row(model, "", *model == session.model));
+        for (id, name) in &models {
+            c.models.append(&picker_row(name, "", *id == session.model));
         }
-        c.models.set_visible(!state.recent.is_empty());
+        c.models.set_visible(!models.is_empty());
+        let ids = models;
 
         let mut row = c.modes.first_child();
         let mut at = 0;
@@ -2435,6 +2468,7 @@ impl SessionView {
             at += 1;
             row = widget.next_sibling();
         }
+        ids
     }
 
     /// A list of `accounts` to switch to, the current one checked, each with its busiest
@@ -2498,7 +2532,7 @@ impl SessionView {
     }
 
     fn switch_account(&self, account: &Account) {
-        self.composer.account.popdown();
+        self.composer.model.popdown();
         let (key, same, current) = {
             let state = self.state.borrow();
             (
@@ -2525,8 +2559,59 @@ impl SessionView {
         });
     }
 
+    /// Shows the model rows whose name or id holds `query`, all of them for none.
+    fn filter_models(&self, query: &str) {
+        let query = query.trim().to_lowercase();
+        let state = self.state.borrow();
+        let mut row = self.composer.models.first_child();
+        let mut at = 0;
+        while let Some(widget) = row {
+            let (id, name) = state
+                .model_ids
+                .get(at)
+                .map_or(("", ""), |(id, name)| (id.as_str(), name.as_str()));
+            widget.set_visible(
+                query.is_empty()
+                    || id.to_lowercase().contains(&query)
+                    || name.to_lowercase().contains(&query),
+            );
+            at += 1;
+            row = widget.next_sibling();
+        }
+    }
+
+    /// What Enter in the model search picks: the model with the name or id typed, else the
+    /// text as typed, a model in the provider's naming (an alias such as `sonnet` stays one).
+    fn searched_model(&self, typed: &str) -> String {
+        let typed = typed.trim();
+        let lower = typed.to_lowercase();
+        self.state
+            .borrow()
+            .model_ids
+            .iter()
+            .find(|(id, name)| *id == typed || name.to_lowercase() == lower)
+            .map_or_else(|| typed.to_owned(), |(id, _)| id.clone())
+    }
+
+    /// Enter in the model search, as a test types it.
+    #[cfg(test)]
+    pub fn search_model(&self, typed: &str) -> Vec<String> {
+        self.composer.model_entry.set_text(typed);
+        let mut shown = Vec::new();
+        let mut row = self.composer.models.first_child();
+        while let Some(widget) = row {
+            if widget.get_visible() {
+                shown.extend(transcript::texts(&widget).into_iter().take(1));
+            }
+            row = widget.next_sibling();
+        }
+        self.composer.model_entry.emit_activate();
+        shown
+    }
+
     fn set_model(&self, model: &str) {
         self.composer.model.popdown();
+        self.composer.model_entry.set_text("");
         let model = model.trim();
         let Some(key) = self.key() else { return };
         if model.is_empty() || model == self.state.borrow().session.model {
@@ -2823,6 +2908,7 @@ impl SessionView {
             c.images.append(&overlay);
         }
         c.images_row.set_visible(!attached.is_empty());
+        self.sync_send();
     }
 
     fn toast(&self, message: &str) {
@@ -2985,6 +3071,11 @@ impl SessionView {
         let view = self.clone();
         link.connect_activate(move |_, _| view.link_pr());
         self.actions.add_action(&link);
+        let stop = gio::SimpleAction::new("stop", None);
+        stop.set_enabled(false);
+        let view = self.clone();
+        stop.connect_activate(move |_, _| view.interrupt());
+        self.actions.add_action(&stop);
         let view = self.clone();
         self.inspector_pane
             .connect_show_sidebar_notify(move |_| view.redraw_inspector());
@@ -3055,8 +3146,10 @@ impl SessionView {
         });
         c.text.add_controller(keys);
         let placeholder = c.placeholder.clone();
+        let view = self.clone();
         c.text.buffer().connect_changed(move |buffer| {
             placeholder.set_visible(buffer.char_count() == 0);
+            view.sync_send();
         });
         let view = self.clone();
         c.send.connect_clicked(move |_| view.send_prompt());
@@ -3112,16 +3205,21 @@ impl SessionView {
         self.toasts.add_controller(drop);
 
         let view = self.clone();
+        c.model_entry.connect_activate(move |entry| {
+            let model = view.searched_model(&entry.text());
+            view.set_model(&model);
+        });
+        let view = self.clone();
         c.model_entry
-            .connect_activate(move |entry| view.set_model(&entry.text()));
+            .connect_changed(move |entry| view.filter_models(&entry.text()));
         let view = self.clone();
         c.models.connect_row_activated(move |_, row| {
             let model = view
                 .state
                 .borrow()
-                .recent
+                .model_ids
                 .get(usize::try_from(row.index()).unwrap_or(usize::MAX))
-                .cloned();
+                .map(|(id, _)| id.clone());
             if let Some(model) = model {
                 view.set_model(&model);
             }
@@ -3564,14 +3662,13 @@ impl SessionView {
         self.earlier.is_visible()
     }
 
-    /// The header's texts: its mark, title, subtitle and state, and whether it is an agent's.
+    /// The header's texts: its mark, title and subtitle, and whether it is an agent's.
     #[cfg(test)]
     pub fn header_for_test(&self) -> (Vec<String>, bool) {
         let mut texts = transcript::texts(self.mark.upcast_ref());
         texts.extend([
             self.title.title().to_string(),
             self.title.subtitle().to_string(),
-            self.status.label().to_string(),
         ]);
         (texts, self.header.has_css_class("personal-agent-header"))
     }
@@ -3805,8 +3902,22 @@ impl SessionView {
     #[cfg(test)]
     pub fn controls(&self) -> (String, String, String) {
         let c = &self.composer;
+        let account = {
+            let state = self.state.borrow();
+            state
+                .session
+                .account_id
+                .as_ref()
+                .map_or_else(String::new, |id| {
+                    state
+                        .accounts
+                        .iter()
+                        .find(|a| a.account_id == *id)
+                        .map_or_else(|| id.to_string(), |a| a.label.clone())
+                })
+        };
         (
-            c.account_label.label().into(),
+            account,
             c.model_label.label().into(),
             crate::integrations::mode_label(self.state.borrow().session.permission_mode).into(),
         )
@@ -3858,7 +3969,6 @@ impl Composer {
             .can_target(false)
             .css_classes(["placeholder"])
             .build();
-        let (account, account_label) = control("avatar-default-symbolic");
         let (model, model_label) = control("system-run-symbolic");
         model_label.set_ellipsize(pango::EllipsizeMode::Middle);
         model_label.set_max_width_chars(24);
@@ -3903,7 +4013,7 @@ impl Composer {
         let send = gtk::Button::builder()
             .icon_name("go-up-symbolic")
             .tooltip_text("Send (Enter)")
-            .css_classes(["circular", "suggested-action"])
+            .css_classes(["circular"])
             .valign(gtk::Align::Center)
             .build();
         let stop = gtk::Button::builder()
@@ -3911,14 +4021,14 @@ impl Composer {
             .tooltip_text("Stop the turn")
             .css_classes(["circular"])
             .valign(gtk::Align::Center)
+            .visible(false)
             .build();
 
         let accounts = vbox(0);
-        accounts.add_css_class("picker");
-        account.set_popover(Some(&gtk::Popover::builder().child(&accounts).build()));
 
         let model_entry = gtk::Entry::builder()
-            .placeholder_text("Model, in the provider's naming")
+            .placeholder_text("Search models")
+            .primary_icon_name("system-search-symbolic")
             .margin_start(12)
             .margin_end(12)
             .build();
@@ -3926,8 +4036,10 @@ impl Composer {
             .selection_mode(gtk::SelectionMode::None)
             .css_classes(["navigation-sidebar"])
             .build();
+        // One menu: the account, then the model, then the permission mode.
         let model_box = vbox(6);
         model_box.add_css_class("picker");
+        model_box.append(&accounts);
         model_box.append(
             &gtk::Label::builder()
                 .label("Model")
@@ -3936,21 +4048,7 @@ impl Composer {
                 .build(),
         );
         model_box.append(&model_entry);
-        model_box.append(
-            &gtk::Label::builder()
-                .label("Recent")
-                .xalign(0.0)
-                .css_classes(["picker-heading"])
-                .build(),
-        );
         model_box.append(&models);
-        let recent_heading = model_box.last_child().and_then(|w| w.prev_sibling());
-        if let Some(heading) = recent_heading {
-            models
-                .bind_property("visible", &heading, "visible")
-                .sync_create()
-                .build();
-        }
         let modes = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::None)
             .css_classes(["navigation-sidebar"])
@@ -3970,7 +4068,14 @@ impl Composer {
                 .build(),
         );
         model_box.append(&modes);
-        model.set_popover(Some(&gtk::Popover::builder().child(&model_box).build()));
+        let menu = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .propagate_natural_width(true)
+            .max_content_height(560)
+            .child(&model_box)
+            .build();
+        model.set_popover(Some(&gtk::Popover::builder().child(&menu).build()));
 
         let mut composer = Self {
             frame: vbox(4),
@@ -3985,11 +4090,9 @@ impl Composer {
             attach_menu,
             send,
             stop,
-            account,
-            account_label,
-            accounts,
             model,
             model_label,
+            accounts,
             model_entry,
             models,
             modes,
@@ -4035,7 +4138,6 @@ impl Composer {
         let controls = hbox(2);
         controls.append(&self.attach);
         controls.append(&self.attach_menu);
-        controls.append(&self.account);
         controls.append(&self.model);
         let spacer = gtk::Box::builder().hexpand(true).build();
         controls.append(&spacer);
@@ -4062,6 +4164,23 @@ fn find<W: IsA<gtk::Widget>>(widget: &gtk::Widget) -> Option<W> {
         child = widget.next_sibling();
     }
     None
+}
+
+/// The session's model as its menu says it: its name, never its id; with none set, the
+/// provider's default.
+fn model_title(session: &Session) -> String {
+    if session.model.is_empty() {
+        return session.provider.as_ref().map_or_else(
+            || "Default model".to_owned(),
+            |provider| {
+                format!(
+                    "{} default",
+                    crate::provider_versions::provider_name(provider)
+                )
+            },
+        );
+    }
+    model_name(session.provider.as_ref(), &session.model)
 }
 
 /// A composer control: a flat menu button with a label, and an icon shown in its place when
@@ -4206,49 +4325,116 @@ fn age(since: Timestamp) -> String {
     )
 }
 
-/// A limit window's short name, as the TUI's.
+/// A limit window's name, as every app says it: "Session", "Weekly".
 fn window_label(window: &str) -> String {
     match window {
-        "five_hour" => "5h".to_owned(),
-        "seven_day" | "weekly" => "week".to_owned(),
-        "daily" => "day".to_owned(),
+        "five_hour" => "Session".to_owned(),
+        "seven_day" | "weekly" => "Weekly".to_owned(),
+        "daily" => "Daily".to_owned(),
         other => other.replace('_', " "),
     }
 }
 
-/// A session's state as docs/tui-design.md §3.2 marks it: glyph, words and colour. With its
-/// machine out of reach (`reached` false), "offline" over what the machine said last, which no
-/// longer holds. A request for the person, a sign-in, and an archived or moved session still
-/// stand.
-pub fn state_mark(
-    status: SessionStatus,
-    session: &Session,
-    reached: bool,
-) -> (&'static str, &'static str, &'static str) {
+/// A session's state in the words every app says it (the status vocabulary). With its machine
+/// out of reach (`reached` false), "Offline" over what the machine said last, which no longer
+/// holds. A request for the person, a sign-in, and an archived or moved session still stand.
+pub fn state_mark(status: SessionStatus, session: &Session, reached: bool) -> &'static str {
     let waiting_on_you = session.approvals.iter().any(|a| a.routed_to == Route::User)
         || session.questions.iter().any(|q| q.routed_to == Route::User);
     match status {
-        SessionStatus::NeedsYou => ("◉", "needs you", "state-attention"),
-        _ if waiting_on_you && status == SessionStatus::Running => {
-            ("◉", "needs you", "state-attention")
-        }
+        SessionStatus::NeedsYou => "Needs you",
+        _ if waiting_on_you && status == SessionStatus::Running => "Needs you",
         _ if !reached
             && !matches!(
                 status,
                 SessionStatus::NeedsLogin | SessionStatus::Archived | SessionStatus::Moved
             ) =>
         {
-            ("○", "offline", "state-idle")
+            "Offline"
         }
-        SessionStatus::Error => ("✗", "error", "state-error"),
-        SessionStatus::NeedsLogin => ("⚿", "needs login", "state-error"),
-        SessionStatus::Running => ("●", "running", "state-running"),
-        SessionStatus::WaitingForCapacity => ("◌", "waiting", "state-waiting"),
-        SessionStatus::Idle => ("○", "idle", "state-idle"),
-        SessionStatus::Archived => ("▪", "archived", "state-idle"),
-        SessionStatus::Moved => ("→", "moved", "state-waiting"),
-        SessionStatus::Unknown => ("·", "unknown", "state-idle"),
+        SessionStatus::Error => "Failed",
+        SessionStatus::NeedsLogin => "Needs a sign-in",
+        SessionStatus::Running => "Working",
+        SessionStatus::WaitingForCapacity => "Waiting for its turn",
+        SessionStatus::Idle => "Idle",
+        SessionStatus::Archived => "Archived",
+        SessionStatus::Moved => "Moved",
+        SessionStatus::Unknown => "Idle",
     }
+}
+
+/// A question's choice as its card lists it: the label without "(Recommended)", which becomes
+/// a note beside it, and what the question's text says the choice means, under it.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Choice {
+    pub label: String,
+    pub detail: Option<String>,
+    pub recommended: bool,
+}
+
+/// A question's text without its lines that describe a choice (`- **label**: what it means`,
+/// as the Claude adapter writes them), and its choices with those descriptions, as the Mac's
+/// `QuestionText` reads them: each choice is said once.
+pub fn question_parts(text: &str, choices: &[String]) -> (String, Vec<Choice>) {
+    let mut details: Vec<Option<String>> = vec![None; choices.len()];
+    let mut body = Vec::new();
+    for line in text.lines() {
+        let described = line
+            .strip_prefix("- **")
+            .and_then(|rest| rest.split_once("**: "))
+            .and_then(|(label, detail)| {
+                let at = choices.iter().position(|choice| choice == label)?;
+                Some((at, detail.trim()))
+            });
+        match described {
+            Some((at, detail)) if details[at].is_none() => {
+                details[at] = Some(detail.to_owned());
+            }
+            _ => body.push(line),
+        }
+    }
+    let choices = choices
+        .iter()
+        .zip(details)
+        .map(|(choice, detail)| {
+            let label = choice.trim();
+            let (label, recommended) = match label.strip_suffix("(Recommended)") {
+                Some(label) => (label.trim_end(), true),
+                None => (label, false),
+            };
+            Choice {
+                label: label.to_owned(),
+                detail: detail.filter(|detail| !detail.is_empty()),
+                recommended,
+            }
+        })
+        .collect();
+    (body.join("\n").trim_end().to_owned(), choices)
+}
+
+/// A choice's label, "Recommended" beside it in secondary text, and what it means under it.
+fn choice_label(choice: &Choice) -> gtk::Box {
+    let texts = vbox(2);
+    texts.set_hexpand(true);
+    let top = hbox(8);
+    top.append(&line_label(&choice.label));
+    if choice.recommended {
+        top.append(
+            &gtk::Label::builder()
+                .label("Recommended")
+                .valign(gtk::Align::Center)
+                .css_classes(["caption", "dim-label", "choice-note"])
+                .build(),
+        );
+    }
+    texts.append(&top);
+    if let Some(detail) = &choice.detail {
+        let detail = line_label(detail);
+        detail.add_css_class("caption");
+        detail.add_css_class("dim-label");
+        texts.append(&detail);
+    }
+    texts
 }
 
 /// The most of a pinned question's text the card shows before it scrolls, so the choices and
@@ -4306,4 +4492,52 @@ fn failure_signature(cx: &Context, at: usize) -> String {
             ))
             .collect::<Vec<_>>(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_choice_takes_its_description_from_the_text() {
+        let text = "How should icons be set?\n\n\
+                    - **Upload any image (Recommended)**: Pick one on the Mac or phone.\n\
+                    - **Pick a file**: Choose one in the clone.\n\
+                    - **Elsewhere**: not a choice, so it stays.";
+        let choices = ["Upload any image (Recommended)", "Pick a file", "Both"].map(str::to_owned);
+        let (body, choices) = question_parts(text, &choices);
+        assert_eq!(
+            body,
+            "How should icons be set?\n\n- **Elsewhere**: not a choice, so it stays."
+        );
+        assert_eq!(
+            choices,
+            [
+                Choice {
+                    label: "Upload any image".to_owned(),
+                    detail: Some("Pick one on the Mac or phone.".to_owned()),
+                    recommended: true,
+                },
+                Choice {
+                    label: "Pick a file".to_owned(),
+                    detail: Some("Choose one in the clone.".to_owned()),
+                    recommended: false,
+                },
+                Choice {
+                    label: "Both".to_owned(),
+                    ..Choice::default()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_plain_question_is_left_as_it_is() {
+        let (body, choices) = question_parts("Proceed?", &["Yes".to_owned(), "No".to_owned()]);
+        assert_eq!(body, "Proceed?");
+        assert_eq!(
+            choices.iter().map(|c| c.label.as_str()).collect::<Vec<_>>(),
+            ["Yes", "No"]
+        );
+    }
 }

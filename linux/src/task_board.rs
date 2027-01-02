@@ -87,16 +87,6 @@ impl Column {
     }
 }
 
-/// A stage's dot: the `ds-dot` class that colours it.
-pub fn stage_dot(stage: TaskStage) -> &'static str {
-    match stage {
-        TaskStage::ToDo => "neutral",
-        TaskStage::Working => "info",
-        TaskStage::Checking => "checking",
-        TaskStage::Done => "success",
-    }
-}
-
 /// A stage's word, as the stepper and the counts say it.
 pub fn stage_word(stage: TaskStage) -> &'static str {
     match stage {
@@ -878,22 +868,14 @@ pub fn where_words(
     parts.join(" · ")
 }
 
-/// The counts under the title: "3 working · 2 checking · 6 done today".
-pub fn counts_words(counts: &[usize; 5]) -> Vec<(&'static str, String)> {
-    vec![
-        (
-            "info",
-            format!("{} working", counts[Column::Working.index()]),
-        ),
-        (
-            "checking",
-            format!("{} checking", counts[Column::Checking.index()]),
-        ),
-        (
-            "success",
-            format!("{} done today", counts[Column::Done.index()]),
-        ),
-    ]
+/// The counts under the title, in plain words: "3 working · 2 checking · 6 done today".
+pub fn counts_words(counts: &[usize; 5]) -> String {
+    format!(
+        "{} working · {} checking · {} done today",
+        counts[Column::Working.index()],
+        counts[Column::Checking.index()],
+        counts[Column::Done.index()]
+    )
 }
 
 /// "3 of 4 passed".

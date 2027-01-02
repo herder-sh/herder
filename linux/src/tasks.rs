@@ -1204,13 +1204,12 @@ impl TasksPage {
             self.counts.remove(&child);
         }
         if drawn.mode == Mode::Board {
-            for (dot, words) in task_board::counts_words(&drawn.board.counts) {
-                self.counts.append(&design::status(&words, Tone::Neutral));
-                if let Some(mark) = self.counts.last_child().and_then(|c| c.first_child()) {
-                    mark.remove_css_class("neutral");
-                    mark.add_css_class(dot);
-                }
-            }
+            let counts = text(
+                &task_board::counts_words(&drawn.board.counts),
+                &["ds-status"],
+            );
+            counts.set_wrap(false);
+            self.counts.append(&counts);
         }
         let mut names = vec!["All projects".to_owned()];
         names.extend(drawn.projects.iter().map(|(_, name)| name.clone()));
@@ -1627,7 +1626,7 @@ impl TasksPage {
             } else {
                 "utilities-terminal-symbolic"
             });
-            icon.add_css_class(if live.checker { "checking" } else { "info" });
+            icon.add_css_class("dim-label");
             icon.add_css_class("tasks-glyph");
             line.append(&icon);
             let words = text(&live.text, &["tasks-live"]);
@@ -1655,13 +1654,16 @@ impl TasksPage {
             } else {
                 "security-high-symbolic"
             });
-            icon.add_css_class(if all { "success" } else { "dim-label" });
+            icon.add_css_class("dim-label");
             icon.add_css_class("tasks-glyph");
             checks.append(&icon);
-            checks.append(&text(
+            // Counts and PR numbers keep to one line; the title wraps instead.
+            let count = text(
                 &format!("{}/{}", card.checks.passed, card.checks.total),
                 &["tasks-meta", "numeric"],
-            ));
+            );
+            count.set_wrap(false);
+            checks.append(&count);
             checks.set_tooltip_text(Some(&task_board::passed_words(card.checks)));
             footer.append(&checks);
         }
@@ -1671,7 +1673,9 @@ impl TasksPage {
             icon.add_css_class("dim-label");
             icon.add_css_class("tasks-glyph");
             mark.append(&icon);
-            mark.append(&text(&pr.label(), &["tasks-meta"]));
+            let number = text(&pr.label(), &["tasks-meta"]);
+            number.set_wrap(false);
+            mark.append(&number);
             if let Some((dot, word)) = pr.state {
                 let state = gtk::Box::new(gtk::Orientation::Horizontal, 0);
                 state.add_css_class("ds-dot");
@@ -2019,33 +2023,25 @@ fn link_button(icon: &str, words: &str) -> gtk::Button {
     button
 }
 
-/// A column's head: its dot, title and count; Needs you has a red badge instead.
+/// A column's head: its title and count in plain words; Needs you's count is the attention
+/// dot, then the number.
 fn column_head(column: Column, count: usize) -> gtk::Box {
     let head = gtk::Box::new(gtk::Orientation::Horizontal, 6);
     head.add_css_class("tasks-column-head");
-    if column != Column::NeedsYou {
+    head.append(&text(column.title(), &["heading"]));
+    if column == Column::NeedsYou && count > 0 {
         let dot = gtk::Box::new(gtk::Orientation::Horizontal, 0);
         dot.add_css_class("ds-dot");
-        dot.add_css_class(match column {
-            Column::ToDo => "neutral",
-            Column::Working => "info",
-            Column::Checking => "checking",
-            _ => "success",
-        });
+        dot.add_css_class("warning");
         dot.set_valign(gtk::Align::Center);
         head.append(&dot);
     }
-    head.append(&text(column.title(), &["heading"]));
     let n = gtk::Label::new(Some(&count.to_string()));
     n.set_valign(gtk::Align::Center);
-    if column == Column::NeedsYou {
-        n.add_css_class("tasks-badge");
-        n.set_visible(count > 0);
-    } else {
-        n.add_css_class("dim-label");
-        n.add_css_class("caption");
-        n.add_css_class("numeric");
-    }
+    n.add_css_class("dim-label");
+    n.add_css_class("caption");
+    n.add_css_class("numeric");
+    n.set_visible(column != Column::NeedsYou || count > 0);
     head.append(&n);
     head
 }
