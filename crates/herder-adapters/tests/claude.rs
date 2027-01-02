@@ -625,6 +625,7 @@ async fn a_seed_becomes_context_before_the_first_prompt() {
             body: ItemBody::UserMessage {
                 text: "My favourite colour is teal.".into(),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         },
         Item {

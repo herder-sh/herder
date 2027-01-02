@@ -298,6 +298,47 @@ pub enum CommandBody {
         /// [`crate::MAX_PROMPT_ATTACHMENT_BYTES`] together.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         files: Vec<PromptFile>,
+        /// Comments on the session's artifacts, at most [`crate::MAX_ARTIFACT_COMMENTS`],
+        /// each within the limits [`crate::ArtifactComment::check`] applies: the daemon
+        /// renders them into the text the agent gets, ahead of `text`, and journals them on
+        /// the prompt's `user_message`. A region comment's client-made crop goes in `images`,
+        /// and its `crop` names it. Each must be on a version of an artifact the session
+        /// published. `text` may be empty when there are comments. Refused with `bad_request`
+        /// otherwise.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        artifact_comments: Vec<crate::ArtifactComment>,
+    },
+    /// Resolve a comment sent on one of the session's artifacts, or reopen it: anyone who may
+    /// send the session prompts may. Journals `artifact_comment_resolved`, `by` the caller,
+    /// even when it changes nothing; answered with `applied`. Refused with `not_found` for a
+    /// comment no `user_message` of the session carried.
+    ResolveArtifactComment {
+        /// The session whose prompt carried the comment.
+        session_id: SessionId,
+        /// The comment.
+        comment_id: crate::ArtifactCommentId,
+        /// `true` to resolve it, `false` to reopen it.
+        resolved: bool,
+    },
+    /// Publish a person's own edit of one of the session's artifacts as its next version,
+    /// as the session's agent would: anyone who may send the session prompts may. The session's
+    /// host publishes it to its hub under the same head check, and journals
+    /// `artifact_published` `by` the caller. The next prompt the agent gets in the session
+    /// starts by telling it, with a unified diff from `base_version_id`. Answered with
+    /// `artifact_version_published`. Refused with `conflict` when `base_version_id` is not
+    /// the artifact's latest version (reload the newer one and edit that), `not_found` for an
+    /// artifact the session did not publish with a version, `bad_request` for a file name or
+    /// size a prompt's file may not have, `unavailable` while the hub cannot take it, and
+    /// `forbidden` when the hub refuses it.
+    PublishArtifactVersion {
+        /// The session that published the artifact.
+        session_id: SessionId,
+        /// The artifact.
+        artifact_id: crate::ArtifactId,
+        /// The version the edit was made on, which must still be the artifact's latest.
+        base_version_id: crate::ArtifactVersionId,
+        /// The edited file; its name's extension tells its type, as for `publish`.
+        file: PromptFile,
     },
     /// Fetch the bytes of an image or file a prompt of the session carried; answered with
     /// `attachment`. It changes nothing, so a resend is answered afresh.

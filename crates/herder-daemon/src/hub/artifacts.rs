@@ -33,6 +33,19 @@ pub(crate) struct Upload {
     pub(super) answer: oneshot::Sender<Result<String, Refusal>>,
 }
 
+#[cfg(test)]
+impl Upload {
+    /// The version asked for.
+    pub(crate) fn version(&self) -> &ArtifactVersion {
+        &self.version
+    }
+
+    /// Answers as the hub would.
+    pub(crate) fn settle(self, result: Result<String, Refusal>) {
+        let _ = self.answer.send(result);
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct HostPublications {
     connection: watch::Sender<Option<mpsc::Sender<Upload>>>,
@@ -48,7 +61,7 @@ impl HostPublications {
             .is_some_and(|sender| !sender.is_closed())
     }
 
-    pub(super) fn connect(&self) -> mpsc::Receiver<Upload> {
+    pub(crate) fn connect(&self) -> mpsc::Receiver<Upload> {
         let (sender, receiver) = mpsc::channel(4);
         self.connection.send_replace(Some(sender));
         receiver
@@ -63,15 +76,36 @@ impl HostPublications {
         file: AttachmentData,
         edit: Option<ArtifactEditId>,
     ) -> Result<Option<String>, String> {
+        let editing = edit.is_some();
+        match self.publish_version(version, title, file, edit).await {
+            Ok(None) if editing => {
+                Err("the hub is not connected; publish again in a minute".to_owned())
+            }
+            Ok(url) => Ok(url),
+            Err(Failure::Refused(Refusal::Conflict)) if editing => Err(
+                "another edit of this artifact landed first; stop here: the person who asked \
+                 can retry on the latest version"
+                    .to_owned(),
+            ),
+            Err(Failure::Refused(reason)) => Err(refused(reason).to_owned()),
+            Err(Failure::Unanswered(why)) => Err(why.to_owned()),
+        }
+    }
+
+    /// Publishes `version` through the hub as [`Self::publish`] does, telling why it failed
+    /// apart: `None` when the hub is not connected.
+    pub(crate) async fn publish_version(
+        &self,
+        version: ArtifactVersion,
+        title: String,
+        file: AttachmentData,
+        edit: Option<ArtifactEditId>,
+    ) -> Result<Option<String>, Failure> {
         let connection = self.connection.borrow().clone();
         let Some(connection) = connection.filter(|sender| !sender.is_closed()) else {
-            if edit.is_some() {
-                return Err("the hub is not connected; publish again in a minute".to_owned());
-            }
             return Ok(None);
         };
         let (answer, response) = oneshot::channel();
-        let editing = edit.is_some();
         connection
             .try_send(Upload {
                 version,
@@ -80,18 +114,24 @@ impl HostPublications {
                 file,
                 answer,
             })
-            .map_err(|_| "the hub publication connection is busy or closed".to_owned())?;
+            .map_err(|_| Failure::Unanswered("the hub publication connection is busy or closed"))?;
         match tokio::time::timeout(Duration::from_secs(30), response).await {
             Ok(Ok(Ok(url))) => Ok(Some(url)),
-            Ok(Ok(Err(Refusal::Conflict))) if editing => Err(
-                "another edit of this artifact landed first; stop here: the person who asked \
-                 can retry on the latest version"
-                    .to_owned(),
-            ),
-            Ok(Ok(Err(reason))) => Err(refused(reason).to_owned()),
-            _ => Err("the hub did not acknowledge the artifact".to_owned()),
+            Ok(Ok(Err(reason))) => Err(Failure::Refused(reason)),
+            _ => Err(Failure::Unanswered(
+                "the hub did not acknowledge the artifact",
+            )),
         }
     }
+}
+
+/// Why the hub did not publish a version.
+#[derive(Debug)]
+pub(crate) enum Failure {
+    /// The hub refused it.
+    Refused(Refusal),
+    /// The hub could not be asked, or did not answer in time.
+    Unanswered(&'static str),
 }
 
 /// What an agent should do about the hub refusing its artifact.

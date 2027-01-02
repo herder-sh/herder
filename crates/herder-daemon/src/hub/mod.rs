@@ -1814,6 +1814,7 @@ mod tests {
                     html: None,
                     path: Some("report.html".into()),
                     artifact: None,
+                    comments: Vec::new(),
                 },
             )
         };
@@ -2110,6 +2111,7 @@ mod tests {
                             html: Some(html.into()),
                             path: None,
                             artifact: None,
+                            comments: Vec::new(),
                         },
                     )
                     .await
@@ -2146,6 +2148,7 @@ mod tests {
                     html: Some("<p>Draft</p>".into()),
                     path: None,
                     artifact: result.artifact.clone(),
+                    comments: Vec::new(),
                 },
             )
             .await
@@ -2162,6 +2165,7 @@ mod tests {
                     html: Some(revised.into()),
                     path: None,
                     artifact: Some(first_url.clone()),
+                    comments: Vec::new(),
                 },
             )
             .await
@@ -2177,6 +2181,7 @@ mod tests {
                     html: Some(revised.into()),
                     path: None,
                     artifact: Some(ulid::Ulid::generate().to_string()),
+                    comments: Vec::new(),
                 },
             )
             .await
@@ -2192,6 +2197,7 @@ mod tests {
                     html: Some("<p>Private</p>".into()),
                     path: None,
                     artifact: None,
+                    comments: Vec::new(),
                 },
             )
             .await

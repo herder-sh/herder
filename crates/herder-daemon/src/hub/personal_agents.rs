@@ -2620,6 +2620,7 @@ mod tests {
                 body: ItemBody::UserMessage {
                     text: text.into(),
                     attachments: Vec::new(),
+                    artifact_comments: Vec::new(),
                 },
             },
         };
@@ -3008,6 +3009,7 @@ mod tests {
             ItemBody::UserMessage {
                 text,
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             },
             None,
         )
@@ -3024,6 +3026,7 @@ mod tests {
         let body = ItemBody::UserMessage {
             text: "[herder] a note".into(),
             attachments: Vec::new(),
+            artifact_comments: Vec::new(),
         };
         item("n", body, Some(message))
     }
@@ -3225,6 +3228,7 @@ mod tests {
             let body = ItemBody::UserMessage {
                 text,
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             };
             item("r", body, Some(message))
         };

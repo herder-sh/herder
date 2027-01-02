@@ -812,6 +812,7 @@ impl Daemon {
             text: text.into(),
             images: Vec::new(),
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         };
         self.sessions
             .handle(UserId::new(by.as_str()), prompt)
@@ -1076,6 +1077,7 @@ async fn the_agent_runs_big_and_small_work_and_moves_to_another_machine() {
         text: "Make it blue too.".into(),
         images: Vec::new(),
         files: Vec::new(),
+        artifact_comments: Vec::new(),
     };
     daemon
         .sessions
@@ -1817,6 +1819,7 @@ async fn write(daemon: &Daemon, alice: &PersonId, session: &SessionId, text: &st
         text: text.into(),
         images: Vec::new(),
         files: Vec::new(),
+        artifact_comments: Vec::new(),
     };
     daemon
         .sessions

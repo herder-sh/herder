@@ -506,6 +506,7 @@ async fn seed_goes_in_front_of_the_first_prompt() {
             body: ItemBody::UserMessage {
                 text: "what is 2+2?".into(),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         },
         Item {

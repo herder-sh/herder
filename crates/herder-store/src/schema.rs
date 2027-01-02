@@ -7,7 +7,7 @@ use crate::{Error, Result};
 /// Migration `i` takes the schema from version `i` to `i + 1`. Append only; never edit a shipped entry.
 const MIGRATIONS: &[&str] = &[
     V1, V2, V3, V4, V5, V6, V7, V8, V9, V10, V11, V12, V13, V14, V15, V16, V17, V18, V19, V20, V21,
-    V22, V23, V24,
+    V22, V23, V24, V25,
 ];
 
 /// Schema version this build writes.
@@ -303,6 +303,11 @@ const V23: &str = "ALTER TABLE sessions ADD COLUMN personal_agent TEXT;";
 /// Scheduled runs: the job and run a session is the session of, as JSON; none for sessions
 /// before.
 const V24: &str = "ALTER TABLE sessions ADD COLUMN schedule_run TEXT;";
+
+/// Artifact comments: the comments a queued prompt carries, as a JSON array; none for prompts
+/// queued before.
+const V25: &str =
+    "ALTER TABLE queued_prompts ADD COLUMN artifact_comments TEXT NOT NULL DEFAULT '[]';";
 
 /// Brings the schema up to [`VERSION`] in one transaction, refusing a database from a newer build.
 pub(crate) fn migrate(conn: &mut Connection) -> Result<()> {

@@ -236,6 +236,7 @@ async fn run(sessions: &SessionManager, session_id: &SessionId, command: &str) -
         text: command.into(),
         images: Vec::new(),
         files: Vec::new(),
+        artifact_comments: Vec::new(),
     };
     sessions.handle(alice(), prompt).await.unwrap();
     let deadline = tokio::time::Instant::now() + TIMEOUT;

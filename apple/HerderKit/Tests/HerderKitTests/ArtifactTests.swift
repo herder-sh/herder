@@ -52,7 +52,7 @@ struct ArtifactTests {
             ("app.ts", .text),
         ]
         for (name, kind) in kinds {
-            guard case .artifactPublished(let title, let attachment, _, let url, let expiresAt) = published(name) else { continue }
+            guard case .artifactPublished(let title, let attachment, _, let url, let expiresAt, _) = published(name) else { continue }
             let artifact = Artifact(id: 1, title: title, attachment: attachment, url: url, expiresAt: expiresAt)
             #expect(artifact.kind == kind, "\(name)")
             #expect(artifact.rendered == ["Card.tsx", "chart.JSX", "notes.md", "plan.markdown"].contains(name), "\(name)")

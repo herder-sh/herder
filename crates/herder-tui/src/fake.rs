@@ -903,6 +903,7 @@ pub fn chat() -> App {
                     ItemBody::UserMessage {
                         text: "Add a health endpoint and test it.".into(),
                         attachments: Vec::new(),
+                        artifact_comments: Vec::new(),
                     },
                 ),
             ],
@@ -1032,6 +1033,7 @@ pub fn chat() -> App {
                     ItemBody::UserMessage {
                         text: "Good. Now remove the old target directory.".into(),
                         attachments: Vec::new(),
+                        artifact_comments: Vec::new(),
                     },
                 ),
             ],
@@ -1327,6 +1329,7 @@ pub fn live() -> App {
             ItemBody::UserMessage {
                 text: prompt.to_owned(),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         );
         feed(
@@ -2239,6 +2242,7 @@ pub fn personal_agent() -> App {
             ItemBody::UserMessage {
                 text: "The settings page's padding is off on narrow windows.".into(),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         ),
         EventBody::ChildSpawned {

@@ -354,6 +354,7 @@ impl HostDaemon {
             text: text.into(),
             images,
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         })
         .await
     }
@@ -1212,9 +1213,9 @@ async fn a_session_handed_off_mid_turn_runs_its_prompt_again_on_the_fork() {
         .iter()
         .find_map(|event| match &event.body {
             EventBody::ItemAdded { item } => match &item.body {
-                ItemBody::UserMessage { text, attachments } => {
-                    Some((item.turn_id.as_str(), &event.by, text.as_str(), attachments))
-                }
+                ItemBody::UserMessage {
+                    text, attachments, ..
+                } => Some((item.turn_id.as_str(), &event.by, text.as_str(), attachments)),
                 _ => None,
             },
             _ => None,

@@ -720,6 +720,7 @@ async fn seed_transcript_is_context_for_the_first_turn() {
             ItemBody::UserMessage {
                 text: "My favourite colour is teal.".into(),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         ),
         item("seed-2", assistant("Noted.")),

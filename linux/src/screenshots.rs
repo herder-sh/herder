@@ -228,7 +228,7 @@ fn first_turn() -> Vec<(i64, Option<&'static str>, EventBody)> {
         (290, None, EventBody::TurnStarted { turn_id: TurnId::new("t1") }),
         (290, Some("dev"), item("u1", "t1", ItemBody::UserMessage {
             text: "Add a health endpoint and test it.".to_owned(),
-            attachments: Vec::new(),
+            attachments: Vec::new(), artifact_comments: Vec::new()
         })),
         (288, None, item("r1", "t1", ItemBody::Reasoning {
             text: "Where the router lives: src/api.rs builds it with Router::new.\nA GET /health returning the build version is enough for the load balancer.".to_owned(),
@@ -364,6 +364,7 @@ pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
                     ItemBody::UserMessage {
                         text: "Good. Now document the endpoint in the README.".to_owned(),
                         attachments: Vec::new(),
+                        artifact_comments: Vec::new(),
                     },
                 ),
             ));
@@ -396,6 +397,7 @@ pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
                     ItemBody::UserMessage {
                         text: "Good. Now document the endpoint in the README.".to_owned(),
                         attachments: Vec::new(),
+                        artifact_comments: Vec::new(),
                     },
                 ),
             ));
@@ -431,6 +433,7 @@ pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
                     ItemBody::UserMessage {
                         text: "Show me the inspector's stats and the test run.".to_owned(),
                         attachments: Vec::new(),
+                        artifact_comments: Vec::new(),
                     },
                 ),
             ));
@@ -449,6 +452,7 @@ pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
                     version: None,
                     url: Some("https://herder.sh/a/art_7f3k2".to_owned()),
                     expires_at: None,
+                    comment_replies: Vec::new(),
                 },
             ));
             bodies.push((
@@ -460,6 +464,7 @@ pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
                     version: None,
                     url: None,
                     expires_at: None,
+                    comment_replies: Vec::new(),
                 },
             ));
             bodies.push((
@@ -501,6 +506,7 @@ pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
                     ItemBody::UserMessage {
                         text: "Redesign the sign-up flow and show me the screens.".to_owned(),
                         attachments: Vec::new(),
+                        artifact_comments: Vec::new(),
                     },
                 ),
             ));
@@ -521,6 +527,7 @@ pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
                         }),
                         url: Some("https://herder.sh/a/screens".to_owned()),
                         expires_at: None,
+                        comment_replies: Vec::new(),
                     }
                 };
             let screens = "Sign-up screens: desktop, phone and form";
@@ -624,7 +631,7 @@ pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
             bodies.push((90, Some("dev"), item("u2", "t2", ItemBody::UserMessage {
                 text: "Find where health checks are routed, and what the load balancer expects."
                     .to_owned(),
-                attachments: Vec::new(),
+                attachments: Vec::new(), artifact_comments: Vec::new()
             })));
             bodies.push((
                 88,
@@ -715,6 +722,7 @@ pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
                     ItemBody::UserMessage {
                         text: "Good. Now remove the old target directory.".to_owned(),
                         attachments: Vec::new(),
+                        artifact_comments: Vec::new(),
                     },
                 ),
             ));
@@ -755,6 +763,7 @@ pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
                     ItemBody::UserMessage {
                         text: "Document the endpoint too.".to_owned(),
                         attachments: Vec::new(),
+                        artifact_comments: Vec::new(),
                     },
                 ),
             ));
@@ -869,6 +878,7 @@ pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
                             attachment(IMAGE_NARROW, "image/png"),
                             attachment(IMAGE_GONE, "image/jpeg"),
                         ],
+                        artifact_comments: Vec::new(),
                     },
                 ),
             ));
@@ -3946,6 +3956,7 @@ pub fn agent_fleet() -> (Vec<Machine>, Vec<(SessionKey, SessionUpdate)>) {
                         ItemBody::UserMessage {
                             text: "The settings page's padding is off on narrow windows.".into(),
                             attachments: Vec::new(),
+                            artifact_comments: Vec::new(),
                         },
                     ),
                     EventBody::ChildSpawned {

@@ -387,6 +387,7 @@ impl SessionManager {
             text: message.text.clone(),
             images: Vec::new(),
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         };
         if let Err(error) = crate::auth::authorize(role, &prompt) {
             return refuse(SessionMessageRefusal::NotAllowed, error.message);

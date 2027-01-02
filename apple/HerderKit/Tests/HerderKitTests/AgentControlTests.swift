@@ -135,7 +135,7 @@ import Testing
 
     var kept: String? { drafts.load(PromptDrafts.agentKey)?.text }
     var prompts: [String] {
-        sent.compactMap { if case .sendPrompt(_, let text, _, _) = $0 { text } else { nil } }
+        sent.compactMap { if case .sendPrompt(_, let text, _, _, _) = $0 { text } else { nil } }
     }
 
     private var script = {

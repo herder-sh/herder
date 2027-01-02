@@ -546,6 +546,7 @@ impl Cli {
             text,
             images: Vec::new(),
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         })
         .await?;
         let deadline = Instant::now() + CONNECT_TIMEOUT;
@@ -842,6 +843,7 @@ impl View {
             | EventBody::SummaryChanged { .. }
             | EventBody::SessionForked { .. }
             | EventBody::ArtifactPublished { .. }
+            | EventBody::ArtifactCommentResolved { .. }
             | EventBody::ThreadLinked { .. }
             | EventBody::Unknown => {}
         }

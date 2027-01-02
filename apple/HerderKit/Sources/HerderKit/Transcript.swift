@@ -284,7 +284,7 @@ enum Transcript {
             case .toolResult:
                 // Its call took it from `results` already, wherever it arrived.
                 break
-            case .userMessage(let text, let attachments):
+            case .userMessage(let text, let attachments, _):
                 flushCalls(); flushChildren(); flushAgents()
                 append(.user(id: id, text: text, attachments: attachments, outgoing: nil, agentMessage: item.agentMessage,
                              followUp: item.followUp), turn: item.turnId)

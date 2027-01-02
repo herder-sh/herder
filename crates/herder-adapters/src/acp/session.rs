@@ -222,7 +222,9 @@ fn render_seed(seed: &[Item]) -> Option<String> {
     let entries: Vec<String> = seed
         .iter()
         .filter_map(|item| match &item.body {
-            ItemBody::UserMessage { text, attachments } => Some(format!(
+            ItemBody::UserMessage {
+                text, attachments, ..
+            } => Some(format!(
                 "[user]\n{}",
                 crate::seed_user_text(
                     &crate::agent_prompt(
@@ -968,6 +970,7 @@ mod tests {
                         size: 2048,
                         name: None,
                     }],
+                    artifact_comments: Vec::new(),
                 },
             ),
             item("2", ItemBody::Reasoning { text: "hmm".into() }),
@@ -1018,6 +1021,7 @@ mod tests {
             body: ItemBody::UserMessage {
                 text: "Review this".into(),
                 attachments: vec![],
+                artifact_comments: Vec::new(),
             },
         };
         let rendered = render_seed(&[item]).unwrap();

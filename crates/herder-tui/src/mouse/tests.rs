@@ -185,6 +185,7 @@ fn the_wheel_scrolls_the_view_under_the_pointer() {
                     ItemBody::UserMessage {
                         text: format!("message {at}"),
                         attachments: Vec::new(),
+                        artifact_comments: Vec::new(),
                     },
                 )
             })

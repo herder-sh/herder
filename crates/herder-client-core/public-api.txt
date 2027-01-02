@@ -548,6 +548,27 @@ pub fn agent_turn_after(turn: Option<AgentTurn>, event: &Event) -> Option<AgentT
 
 pub fn note_line(item: &Item) -> String {}
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ArtifactCommentStatus {
+    Sent,
+    Addressed,
+    Open,
+    Resolved,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArtifactCommentState {
+    pub comment: ArtifactComment,
+    pub sent_by: Option<UserId>,
+    pub sent_at: Timestamp,
+    pub status: ArtifactCommentStatus,
+    pub reply: Option<ArtifactCommentReply>,
+    pub replied_in: Option<ArtifactVersionId>,
+    pub edited_in: Option<ArtifactVersionId>,
+}
+
+pub fn artifact_comment_states(events: &[Event]) -> Vec<ArtifactCommentState> {}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CatalogModel {
     pub id: &'static str,

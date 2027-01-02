@@ -329,7 +329,8 @@ pub enum EventBody {
         /// The host that session ran on.
         from_host: HostId,
     },
-    /// The agent published an artifact with herder's `publish` tool: a screenshot, recording,
+    /// The agent published an artifact with herder's `publish` tool, or a person published
+    /// their own edit of one with `publish_artifact_version`, `by` them: a screenshot, recording,
     /// page, log or any other file showing its work. Clients render it in the thread from the
     /// bytes `get_attachment` fetches, and offer `url` to open or share it anywhere.
     ArtifactPublished {
@@ -349,6 +350,21 @@ pub enum EventBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[schemars(with = "Option<crate::TimestampSchema>")]
         expires_at: Option<Timestamp>,
+        /// The agent's answers to the comments it was sent on this artifact, from its
+        /// `publish` call's `comments`; empty for a version a person published, and from
+        /// daemons before comments.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        comment_replies: Vec<crate::ArtifactCommentReply>,
+    },
+    /// A person resolved a comment on an artifact, or reopened it, `by` that person. The
+    /// latest such event for a comment decides whether it is resolved.
+    ArtifactCommentResolved {
+        /// The comment, as a `user_message`'s `artifact_comments` names it.
+        comment_id: crate::ArtifactCommentId,
+        /// The artifact it is on.
+        artifact_id: ArtifactId,
+        /// Whether it is resolved now; `false` reopens it.
+        resolved: bool,
     },
     /// A chat thread was linked to the session, `by` the user who linked it; absent when a
     /// bot did, for a thread a message in its chat started or continued. The thread's messages
@@ -533,6 +549,11 @@ pub enum ItemBody {
         /// bytes.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<Attachment>,
+        /// Comments on artifacts sent with the prompt, in order, as `send_prompt` carried
+        /// them; a region comment's `crop` indexes the images among `attachments`. The text
+        /// the agent got renders them; `text` is only what the person typed.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        artifact_comments: Vec<crate::ArtifactComment>,
     },
     /// Text the agent wrote to the user.
     AssistantMessage {

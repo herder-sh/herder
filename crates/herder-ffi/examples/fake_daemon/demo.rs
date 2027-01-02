@@ -1119,6 +1119,7 @@ impl Scenario<'_> {
                 text: prompt.into(),
                 images: Vec::new(),
                 files: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         ] {
             daemon
@@ -1169,6 +1170,7 @@ impl Scenario<'_> {
                 text: prompt.into(),
                 images: Vec::new(),
                 files: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         ] {
             daemon
@@ -1189,6 +1191,7 @@ impl Scenario<'_> {
                     text: text.into(),
                     images: Vec::new(),
                     files: Vec::new(),
+                    artifact_comments: Vec::new(),
                 },
             )
             .await?;

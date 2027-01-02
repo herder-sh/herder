@@ -741,6 +741,14 @@ pub enum CommandResult {
         /// The new session.
         session_id: SessionId,
     },
+    /// A person's edit is the artifact's next version, answering
+    /// `publish_artifact_version`; the session journals its `artifact_published`.
+    ArtifactVersionPublished {
+        /// The new version, based on the version the edit was made on.
+        version: crate::ArtifactVersion,
+        /// Its public link.
+        url: String,
+    },
     /// A terminal was opened, by `open_terminal`, `add_account`, `install_provider`
     /// or `log_in_account`, and this connection attached to it.
     TerminalOpened {

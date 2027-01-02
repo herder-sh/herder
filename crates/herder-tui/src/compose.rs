@@ -948,6 +948,7 @@ impl App {
             text: prompt.clone(),
             images,
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         };
         vec![self.send_about(&key, command, Origin::Prompt(key.clone(), prompt))]
     }
@@ -1203,6 +1204,7 @@ mod tests {
                 text: text.into(),
                 images,
                 files: Vec::new(),
+                artifact_comments: Vec::new(),
             },
             Origin::Prompt(key("h1", "s2"), text.into()),
         )
@@ -1323,6 +1325,7 @@ mod tests {
                 text: "other".into(),
                 images: vec![image(2)],
                 files: Vec::new(),
+                artifact_comments: Vec::new()
             }
         );
     }
@@ -1683,6 +1686,7 @@ mod tests {
                 ItemBody::UserMessage {
                     text: "this".into(),
                     attachments,
+                    artifact_comments: Vec::new(),
                 },
             )
         };
@@ -1781,6 +1785,7 @@ mod tests {
                     text: prompt.clone(),
                     images: Vec::new(),
                     files: Vec::new(),
+                    artifact_comments: Vec::new()
                 },
                 Origin::Prompt(key("h1", "s2"), prompt.clone()),
             )]
@@ -1801,6 +1806,7 @@ mod tests {
             ItemBody::UserMessage {
                 text: prompt,
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         );
         fake::feed(&mut app, "h1", "s2", update("s2", 4, vec![message], vec![]));
@@ -1880,6 +1886,7 @@ mod tests {
         let body = ItemBody::UserMessage {
             text: "hello".into(),
             attachments: Vec::new(),
+            artifact_comments: Vec::new(),
         };
         added(id, body)
     }

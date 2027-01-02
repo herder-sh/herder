@@ -120,6 +120,7 @@ pub fn transcript(items: Vec<Item>, budget: usize) -> Vec<Item> {
         body: ItemBody::UserMessage {
             text: NOTE.into(),
             attachments: Vec::new(),
+            artifact_comments: Vec::new(),
         },
     };
     total += cost(&note);

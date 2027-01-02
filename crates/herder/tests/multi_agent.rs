@@ -528,6 +528,7 @@ async fn a_primary_answers_one_child_and_the_user_answers_the_other() {
             text: "Plan.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         })
         .await;
     client

@@ -1196,7 +1196,9 @@ fn seed_items(seed: &[Item]) -> Vec<Value> {
     let message = |role: &str, kind: &str, text: &str| json!({"type": "message", "role": role, "content": [{"type": kind, "text": text}]});
     seed.iter()
         .filter_map(|item| match &item.body {
-            ItemBody::UserMessage { text, attachments } => Some(message(
+            ItemBody::UserMessage {
+                text, attachments, ..
+            } => Some(message(
                 "user",
                 "input_text",
                 &crate::seed_user_text(
@@ -1290,6 +1292,7 @@ mod tests {
                     size: 2048,
                     name: None,
                 }],
+                artifact_comments: Vec::new(),
             }),
             item(ItemBody::Reasoning { text: "hmm".into() }),
             item(ItemBody::AssistantMessage {
@@ -1332,6 +1335,7 @@ mod tests {
             body: ItemBody::UserMessage {
                 text: "Review this".into(),
                 attachments: vec![],
+                artifact_comments: Vec::new(),
             },
         };
         let rendered = serde_json::to_string(&seed_items(&[item])).unwrap();

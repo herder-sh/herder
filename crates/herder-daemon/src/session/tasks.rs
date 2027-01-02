@@ -1217,6 +1217,7 @@ mod tests {
             body: ItemBody::UserMessage {
                 text: "Go.".into(),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         };
         event(by, EventBody::ItemAdded { item })

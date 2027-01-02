@@ -24,11 +24,11 @@ pub use tools::{
     AnswerArgs, AnswerInput, AnswerOutput, CheckAction, CheckInput, CheckOutput, ChildStatus,
     CommandInput, EscalateArgs, EscalateInput, EscalateOutput, ForgetInput, ForgetOutput,
     HistoryMatch, LedgerAction, LedgerInput, LedgerOutput, MemoryAction, MemoryFact, MemoryInput,
-    MemoryOutput, OverviewInput, OverviewOutput, PromoteInput, PublishInput, PublishOutput,
-    RememberInput, RememberOutput, Request, RequestRef, RequestSecretInput, RequestSecretOutcome,
-    RequestSecretOutput, ScheduleAction, ScheduleInput, ScheduleOutput, SearchHistoryInput,
-    SearchHistoryOutput, SecretEntry, SecretsInput, SecretsOutput, SendInput, SendOutput,
-    SendSessionInput, SendSessionOutput, SpawnInput, SpawnOutput, StartSessionInput,
+    MemoryOutput, OverviewInput, OverviewOutput, PromoteInput, PublishComment, PublishInput,
+    PublishOutput, RememberInput, RememberOutput, Request, RequestRef, RequestSecretInput,
+    RequestSecretOutcome, RequestSecretOutput, ScheduleAction, ScheduleInput, ScheduleOutput,
+    SearchHistoryInput, SearchHistoryOutput, SecretEntry, SecretsInput, SecretsOutput, SendInput,
+    SendOutput, SendSessionInput, SendSessionOutput, SpawnInput, SpawnOutput, StartSessionInput,
     StartSessionOutput, StatusInput, StatusOutput, StoreSecretInput, StoreSecretOutput,
     WaitForInput, WaitForOutput,
 };
@@ -270,7 +270,10 @@ impl Tool {
                  Publish one artifact per subject. When you publish again about a subject you \
                  already published in this session, pass the returned `artifact` (or `url`) \
                  as `artifact`: the link stays the same, shows the new version and keeps \
-                 the earlier ones. Put related pieces of one subject, such as a strategy and \
+                 the earlier ones. When the user sent comments on an artifact (`[c1]`, \
+                 `[c2]`, …), publish its revised version with `artifact` and answer every one \
+                 of them in `comments`: `{id, changed, note}`, saying whether you changed \
+                 that part and how, or why not. Put related pieces of one subject, such as a strategy and \
                  its mockup or a before and an after, in one artifact: as sections or pages of \
                  one HTML or React document, or as one combined image. Publish a new artifact \
                  only for a different subject. Pass \
