@@ -399,6 +399,7 @@ async fn a_session_hands_off_to_another_machine_through_the_client() {
                 text: "First.".into(),
                 images: vec![image.clone()],
                 files: Vec::new(),
+                reply_to: None,
             },
         )
         .await
@@ -571,6 +572,7 @@ async fn a_session_of_an_offline_machine_hands_off_through_a_hub_the_client_reac
                 text: "First.".into(),
                 images: vec![image.clone()],
                 files: Vec::new(),
+                reply_to: None,
             },
         )
         .await

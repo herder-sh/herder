@@ -30,7 +30,7 @@ use herder_client_core::{
     WireGuardTunnel,
 };
 use herder_protocol::{
-    AccountId, CommandBody, CommandResult, ErrorInfo, Event, HostId, Item, LedgerEntry,
+    AccountId, CommandBody, CommandResult, ErrorInfo, Event, HostId, Item, ItemId, LedgerEntry,
     PasskeyAssertion, PasskeyChallenge, PasskeyCreation, PushRegistration, SessionAnswerBody,
     SessionId, SignIn, SignInRefusal, TerminalId,
 };
@@ -318,6 +318,13 @@ pub fn agent_turn_view(turn: AgentTurn) -> AgentView {
 #[uniffi::export]
 pub fn agent_item_view(turn: AgentTurn, item: Item) -> AgentView {
     turn.item_view(&item)
+}
+
+/// The agent's replies to each message of a personal agent's chat among `items`, by the
+/// message's id, in order: the "N replies" under a message of the person's.
+#[uniffi::export]
+pub fn replies_to(items: Vec<Item>) -> HashMap<ItemId, Vec<ItemId>> {
+    client_core::replies_to(&items)
 }
 
 /// The Tasks board's stage column for `entry`; none for a dropped task, which it hides.

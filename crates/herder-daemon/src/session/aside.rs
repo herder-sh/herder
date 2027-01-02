@@ -164,6 +164,7 @@ mod tests {
                     agent_message,
                     follow_up: None,
                     parent_call_id: None,
+                    reply_to: None,
                     id: herder_protocol::ItemId::new("p"),
                     turn_id: TurnId::new("t"),
                     body: ItemBody::UserMessage {

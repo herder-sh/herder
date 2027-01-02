@@ -261,6 +261,7 @@ mod merge;
 mod personal_agent;
 pub mod publish;
 pub mod remote_children;
+mod replies;
 mod request_secret;
 mod routing;
 mod schedule;
@@ -980,16 +981,24 @@ impl SessionManager {
                 text,
                 images,
                 files,
-            } => (
-                session_id,
-                Request::SendPrompt {
-                    text,
-                    images,
-                    files,
-                    queued: None,
-                    prompt_id: None,
-                },
-            ),
+                reply_to,
+            } => {
+                let reply = match reply_to {
+                    Some(reply_to) => Some(self.reply_of(&session_id, reply_to).await?),
+                    None => None,
+                };
+                (
+                    session_id,
+                    Request::SendPrompt {
+                        text,
+                        images,
+                        files,
+                        queued: None,
+                        prompt_id: None,
+                        reply,
+                    },
+                )
+            }
             CommandBody::GetAttachment {
                 session_id,
                 attachment_id,

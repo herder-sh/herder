@@ -512,6 +512,12 @@ pub struct Item {
     /// None identifies the main conversation. This ancestry survives journal replay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_call_id: Option<ItemId>,
+    /// The message of the main conversation this `user_message` or `assistant_message`
+    /// answers, with the words of it that it quotes. Only the daemon sets it: on a person's
+    /// prompt sent with `reply_to`, and on a personal agent's `reply`. A peer from before it
+    /// ignores it and shows the message without a quote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<Box<ReplyTo>>,
     /// The item. A `user_message` of the main conversation has the id of the queued prompt it
     /// journals.
     pub id: ItemId,
@@ -519,6 +525,29 @@ pub struct Item {
     pub turn_id: TurnId,
     /// The item's content.
     pub body: ItemBody,
+}
+
+/// Most characters of the quote a reply carries ([`ReplyTo::quote`]).
+pub const MAX_REPLY_QUOTE_CHARS: usize = 200;
+
+/// The message a message answers, and what of it it quotes (`docs/specs/personal-agent.md`,
+/// Decided in #1782).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct ReplyTo {
+    /// The message answered: a `user_message` or `assistant_message` item of the same session's
+    /// main conversation.
+    pub item_id: ItemId,
+    /// The words of it the reply quotes, on one line, at most [`MAX_REPLY_QUOTE_CHARS`]
+    /// characters. On an item, the daemon's: part of the message's text, else the start of
+    /// its first line. On `send_prompt`, what the client asks to quote, which the daemon keeps
+    /// only when the message holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quote: Option<String>,
+    /// The person's task the reply is about, the daemon's: on a personal agent's `reply` to
+    /// one, and on the person's answer to such a reply, whose prompt joins the task's `from`.
+    /// What a client sends here is ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<crate::LedgerEntryId>,
 }
 
 /// Content of a transcript item.

@@ -72,10 +72,10 @@ use herder_protocol::{
     EventBody, HostId, HubMessage, ItemBody, JournalRecord, LedgerEntry, LedgerSession,
     LedgerStatus, NoteAbout, NoteRequest, NoteWithdrawal, PermissionMode, PersonId,
     PersonalAgentNamed, PersonalAgentStart, PersonalFact, PlacedSessionOutcome,
-    PlacedSessionResult, PlacementId, PromptId, QuestionId, ResolvedRequests, Route, RunState,
-    Schedule, ScheduleRun, SessionId, SessionMessage, SessionMessageOutcome, SessionMessageRefusal,
-    SessionMessageResult, SessionStatus, SessionSummary, TaskReply, TaskReplyOutcome,
-    TaskReplyResult, ThreadLink, UserId,
+    PlacedSessionResult, PlacementId, PromptId, QuestionId, ReplyTo, ResolvedRequests, Route,
+    RunState, Schedule, ScheduleRun, SessionId, SessionMessage, SessionMessageOutcome,
+    SessionMessageRefusal, SessionMessageResult, SessionStatus, SessionSummary, TaskReply,
+    TaskReplyOutcome, TaskReplyResult, ThreadLink, UserId,
 };
 use herder_protocol::{CommandResult, ErrorCode, ErrorInfo, LedgerWait};
 use tokio::sync::{Notify, mpsc, oneshot};
@@ -141,8 +141,9 @@ struct Followed {
 
 /// What a journal record says about an agent's turns, for its tasks.
 enum Seen {
-    /// A person's message started a turn: the message as kept, and its author.
-    Started(KeptPrompt, Option<String>),
+    /// A person's message started a turn: the message as kept, its author, and what it
+    /// answers when it was sent as a reply.
+    Started(KeptPrompt, Option<String>, Option<ReplyTo>),
     /// A turn ended; `stopped` when someone stopped it.
     Ended { stopped: bool },
     /// The turn that runs was set aside then: its messages wait for the turn that goes on with it.
@@ -253,9 +254,12 @@ struct Chat {
     question: Option<(QuestionId, Thread)>,
     /// What started each turn set aside for a message of its person's, by what the turn that
     /// goes on with it names ([`aside::resumed`]), and what it said last.
-    aside: HashMap<String, (Source, Option<String>)>,
+    aside: HashMap<String, (Source, Option<String>, bool)>,
     /// Whether its thread heard that what runs failed: it is tried again, maybe many times.
     failed: bool,
+    /// Whether the current turn posted a `reply` in its prompt's thread, which ended the
+    /// thread's wait for an answer.
+    replied: bool,
 }
 
 /// What started an agent's turn.
@@ -1665,9 +1669,17 @@ impl PersonalAgents {
                 continue;
             }
             let result = match seen {
-                Seen::Started(typed, by) => {
+                Seen::Started(typed, by, reply_to) => {
                     let session = session.clone();
                     blocking(&self.store, move |store| {
+                        if let (Some(by), Some(reply_to)) = (&by, &reply_to) {
+                            joins_task(
+                                store,
+                                &UserId::new(by.as_str()),
+                                &typed.prompt_id,
+                                reply_to,
+                            )?;
+                        }
                         store.agent_prompt_started(&session, &typed, by.as_deref(), seq)
                     })
                     .await
@@ -1890,18 +1902,22 @@ impl Chats {
             EventBody::ItemAdded { item } if aside::set_aside(&item).is_some() => {
                 let of = aside::set_aside(&item).unwrap_or_default().to_owned();
                 let source = std::mem::take(&mut chat.source);
-                chat.aside.insert(of, (source, chat.message.take()));
+                let replied = std::mem::take(&mut chat.replied);
+                chat.aside
+                    .insert(of, (source, chat.message.take(), replied));
                 None
             }
             EventBody::ItemAdded { item } if item.parent_call_id.is_none() => match item.body {
                 ItemBody::UserMessage { .. } => {
                     chat.message = None;
                     chat.failed = false;
+                    chat.replied = false;
                     let of = item.agent_message.as_ref().and_then(aside::resumed);
                     if let Some(of) = of {
                         // Not known after a restart of the hub: it posts nothing then, rather
                         // than in a thread that did not ask.
-                        (chat.source, chat.message) = chat.aside.remove(of).unwrap_or_default();
+                        (chat.source, chat.message, chat.replied) =
+                            chat.aside.remove(of).unwrap_or_default();
                         return None;
                     }
                     chat.source = match item.agent_message {
@@ -1915,6 +1931,28 @@ impl Chats {
                         },
                     };
                     None
+                }
+                // A reply is posted as it comes, where the turn's answer goes; the first in its
+                // prompt's thread answers it.
+                ItemBody::AssistantMessage { text } if item.reply_to.is_some() => {
+                    if text.trim().is_empty() || text.trim() == QUIET {
+                        return None;
+                    }
+                    let (thread, reply) = match &chat.source {
+                        Source::Thread(thread) => (thread, !chat.replied),
+                        Source::Note(about) => (
+                            self.work
+                                .get(about)
+                                .or_else(|| self.last_thread.get(person))?,
+                            false,
+                        ),
+                        Source::Person => return None,
+                    };
+                    if reply {
+                        chat.replied = true;
+                    }
+                    let quote = item.reply_to.and_then(|reply_to| reply_to.quote);
+                    Some((thread.clone(), reply_post(quote.as_deref(), &text), reply))
                 }
                 ItemBody::AssistantMessage { text } => {
                     // A thread that waits for an answer gets what was said before it.
@@ -1959,7 +1997,10 @@ impl Chats {
                 chat.question = None;
                 let message = chat.message.take();
                 let message = message.filter(|message| message.trim() != QUIET);
+                let replied = std::mem::take(&mut chat.replied);
                 match std::mem::take(&mut chat.source) {
+                    // Its replies answered the thread already.
+                    Source::Thread(thread) if replied => Some((thread, message?, false)),
                     Source::Thread(thread) => {
                         Some((thread, message.unwrap_or_else(|| "Done.".into()), true))
                     }
@@ -1977,9 +2018,12 @@ impl Chats {
                 chat.message = None;
                 chat.question = None;
                 // One tried again, or set aside until it is, still answers whom it did.
-                let source = match retried(&error) {
-                    true => chat.source.clone(),
-                    false => std::mem::take(&mut chat.source),
+                let (source, replied) = match retried(&error) {
+                    true => (chat.source.clone(), chat.replied),
+                    false => (
+                        std::mem::take(&mut chat.source),
+                        std::mem::take(&mut chat.replied),
+                    ),
                 };
                 let told = std::mem::replace(&mut chat.failed, true);
                 let Source::Thread(thread) = source else {
@@ -1992,18 +2036,28 @@ impl Chats {
                     "Your personal agent stopped on an error: {}",
                     quote(&error.message)
                 );
-                Some((thread, text, true))
+                Some((thread, text, !replied))
             }
             EventBody::TurnInterrupted { .. } => {
                 chat.message = None;
                 chat.question = None;
+                let replied = std::mem::take(&mut chat.replied);
                 let Source::Thread(thread) = std::mem::take(&mut chat.source) else {
                     return None;
                 };
-                Some((thread, "Stopped.".into(), true))
+                Some((thread, "Stopped.".into(), !replied))
             }
             _ => None,
         }
+    }
+}
+
+/// A `reply` of the agent's as a chat shows it: the words it answers quoted on the line before
+/// it.
+fn reply_post(quote: Option<&str>, text: &str) -> String {
+    match quote.map(str::trim).filter(|quote| !quote.is_empty()) {
+        Some(quote) => format!("> {quote}\n\n{}", text.trim()),
+        None => text.trim().to_owned(),
     }
 }
 
@@ -2444,6 +2498,35 @@ fn reply_from(entry: &mut LedgerEntry, prompt_id: PromptId) -> bool {
     true
 }
 
+/// A person's message `prompt`, sent as a reply to `reply_to`, joins the `from` of the task it
+/// is about: the one the reply names, else the only one that came from the message it answers.
+/// The task's reminders go on as they were, as for `reply_to_task`.
+fn joins_task(
+    store: &mut HubStore,
+    person: &UserId,
+    prompt: &PromptId,
+    reply_to: &ReplyTo,
+) -> super::store::Result<()> {
+    let answered = PromptId::new(reply_to.item_id.as_str());
+    let mut ledger = store.ledger(person)?.into_iter();
+    let entry = match &reply_to.task {
+        Some(task) => ledger.find(|entry| entry.entry_id == *task),
+        None => {
+            let mut from = ledger.filter(|entry| entry.spec.from.contains(&answered));
+            match (from.next(), from.next()) {
+                (Some(entry), None) => Some(entry),
+                _ => None,
+            }
+        }
+    };
+    if let Some(mut entry) = entry
+        && reply_from(&mut entry, prompt.clone())
+    {
+        store.put_ledger_entry(person, &entry)?;
+    }
+    Ok(())
+}
+
 /// What `events` of `session` say about its turns and questions, for the tasks.
 fn seen(session: &SessionId, events: &[JournalRecord]) -> Vec<(u64, Seen)> {
     events
@@ -2477,7 +2560,7 @@ fn seen(session: &SessionId, events: &[JournalRecord]) -> Vec<(u64, Seen)> {
                         record.at,
                     );
                     let by = record.by.as_ref().map(|by| by.as_str().to_owned());
-                    Seen::Started(typed, by)
+                    Seen::Started(typed, by, item.reply_to.clone().map(|reply_to| *reply_to))
                 }
                 // A turn its session retries, failed over to another account or waiting for its
                 // limit to reset, goes on: the message it runs has not had its answer yet.
@@ -2615,6 +2698,7 @@ mod tests {
                 agent_message: None,
                 follow_up: None,
                 parent_call_id: None,
+                reply_to: None,
                 id: ItemId::new(id),
                 turn_id: TurnId::new(id),
                 body: ItemBody::UserMessage {
@@ -2993,6 +3077,7 @@ mod tests {
                 agent_message,
                 follow_up: None,
                 parent_call_id: None,
+                reply_to: None,
                 id: herder_protocol::ItemId::new(id),
                 turn_id: herder_protocol::TurnId::new("t"),
                 body,
@@ -3355,6 +3440,67 @@ mod tests {
             },
         );
         assert_eq!(open(&chats), None);
+    }
+
+    fn replies(text: &str, quote: Option<&str>) -> EventBody {
+        let mut body = says(text);
+        if let EventBody::ItemAdded { item } = &mut body {
+            item.reply_to = Some(Box::new(herder_protocol::ReplyTo {
+                item_id: herder_protocol::ItemId::new("p1"),
+                quote: quote.map(str::to_owned),
+                task: None,
+            }));
+        }
+        body
+    }
+
+    #[test]
+    fn replies_are_posted_where_the_turn_answers_and_the_first_answers_the_thread() {
+        let (alice, agent) = (PersonId::new("alice"), SessionId::new("agent"));
+        let mut chats = Chats::default();
+        let follow = |chats: &mut Chats, body| chats.follow(&alice, &agent, body);
+        let entry = chats.agents.entry(agent.clone()).or_default();
+        entry.sent.insert("p1".into(), thread("t1"));
+        entry.sent.insert("p2".into(), thread("t2"));
+
+        // Each reply goes at once, quoting what it answers; only the first ends the thread's
+        // wait, and a turn that ends `(quiet)` after them posts nothing more.
+        follow(&mut chats, prompt("p1", "Invites in spam, and Stripe v15"));
+        chats.started_work(&agent, &SessionId::new("stripe"));
+        assert_eq!(
+            follow(&mut chats, replies("On it.", Some("Stripe v15"))),
+            Some((thread("t1"), "> Stripe v15\n\nOn it.".into(), true))
+        );
+        assert_eq!(
+            follow(&mut chats, replies("Looking.", None)),
+            Some((thread("t1"), "Looking.".into(), false))
+        );
+        assert_eq!(follow(&mut chats, says(QUIET)), None);
+        assert_eq!(follow(&mut chats, done()), None);
+
+        // Something said beyond the replies still goes, as what the agent says on its own.
+        follow(&mut chats, prompt("p2", "And the colours"));
+        follow(&mut chats, replies("Will do.", Some("colours")));
+        follow(&mut chats, says("Also: the nightly run failed."));
+        assert_eq!(
+            follow(&mut chats, done()),
+            Some((thread("t2"), "Also: the nightly run failed.".into(), false))
+        );
+
+        // A note's reply goes to the thread its work was started from, and a quiet end with it
+        // posts nothing more.
+        follow(&mut chats, note("stripe"));
+        assert_eq!(
+            follow(&mut chats, replies("Merged #418.", Some("Stripe v15"))),
+            Some((thread("t1"), "> Stripe v15\n\nMerged #418.".into(), false))
+        );
+        follow(&mut chats, says(QUIET));
+        assert_eq!(follow(&mut chats, done()), None);
+
+        // A turn started in the app replies in no chat.
+        follow(&mut chats, prompt("app", "Hi"));
+        assert_eq!(follow(&mut chats, replies("Hello.", None)), None);
+        assert_eq!(follow(&mut chats, done()), None);
     }
 
     #[test]

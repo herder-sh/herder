@@ -108,6 +108,7 @@ impl Daemon {
             text: text.into(),
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         };
         let result = self.manager.handle(alice(), command).await.unwrap();
         assert_eq!(result, CommandResult::Applied);

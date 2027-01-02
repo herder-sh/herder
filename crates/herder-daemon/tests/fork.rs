@@ -354,6 +354,7 @@ impl HostDaemon {
             text: text.into(),
             images,
             files: Vec::new(),
+            reply_to: None,
         })
         .await
     }

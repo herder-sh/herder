@@ -52,6 +52,7 @@ impl Adapter for Echo {
                         agent_message: None,
                         follow_up: None,
                         parent_call_id: None,
+                        reply_to: None,
                         id: ItemId::new(format!("item-{turn_id}")),
                         turn_id: turn_id.clone(),
                         body: ItemBody::AssistantMessage { text },
@@ -88,6 +89,7 @@ impl Adapter for Echo {
                                             }),
                                             follow_up: None,
                                             parent_call_id: None,
+                                            reply_to: None,
                                             id: ItemId::new("provider-echo"),
                                             turn_id: turn_id.clone(),
                                             body: ItemBody::UserMessage {
@@ -130,6 +132,7 @@ impl Adapter for Echo {
                                     agent_message: None,
                                     follow_up: None,
                                     parent_call_id: None,
+                                    reply_to: None,
                                     id: call.clone(),
                                     turn_id: turn_id.clone(),
                                     body: ItemBody::ToolCall {
@@ -374,6 +377,7 @@ impl Daemon {
             text: "Plan.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         };
         self.manager.handle(user_id, prompt).await.unwrap();
         for _ in 0..250 {
@@ -873,6 +877,7 @@ async fn with_one_turn_allowed_a_primary_waiting_for_its_child_lets_the_child_ru
         text: "Hang.".into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     daemon.manager.handle(alice(), prompt).await.unwrap();
     daemon
@@ -1735,6 +1740,7 @@ async fn independent_agent_messages_queue_deduplicate_and_survive_restart() {
             text: "Hang.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         })
         .await;
     daemon
@@ -1814,6 +1820,7 @@ async fn agent_messages_wait_in_the_queue_like_prompts_and_can_be_edited() {
             text: "Hang.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         })
         .await;
     daemon
@@ -1835,6 +1842,7 @@ async fn agent_messages_wait_in_the_queue_like_prompts_and_can_be_edited() {
             text: "Later.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         })
         .await;
     let queue = async || {
@@ -1894,6 +1902,7 @@ async fn agent_messages_wait_in_the_queue_like_prompts_and_can_be_edited() {
             text: "Also.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         })
         .await;
     let ids: Vec<_> = queue()
@@ -2020,6 +2029,7 @@ async fn queued_agent_message_cannot_gain_permissions_after_restart() {
             text: "Hang.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         })
         .await;
     daemon
@@ -2691,6 +2701,7 @@ async fn storing(dir: &Path) -> (Daemon, SessionId) {
         text: "Hang.".into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     daemon.manager.handle(alice(), hang).await.unwrap();
     daemon

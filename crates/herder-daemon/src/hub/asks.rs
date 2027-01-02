@@ -1070,6 +1070,7 @@ mod tests {
                 agent_message: None,
                 follow_up: None,
                 parent_call_id: None,
+                reply_to: None,
                 id: ItemId::new("p1"),
                 turn_id: TurnId::new("t1"),
                 body: ItemBody::UserMessage {

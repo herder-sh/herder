@@ -237,7 +237,7 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument, debug, warn};
 
-pub use agent_chat::{AgentTurn, AgentView, agent_turn_after, note_line};
+pub use agent_chat::{AgentTurn, AgentView, agent_turn_after, note_line, replies_to};
 use auth::DeviceKey;
 pub use catalog::{
     CatalogEntry, CatalogModel, ProviderHint, ProviderHintKind, catalog_entry, next_account_id,
@@ -258,7 +258,7 @@ pub use wireguard::{WireGuardKind, WireGuardTunnel};
 /// The version of this crate's public API, `API.md`. It goes up by one with every change
 /// that can break a client: anything removed, renamed or changed in what is listed there.
 /// Additions keep it.
-pub const CLIENT_API_VERSION: u32 = 37;
+pub const CLIENT_API_VERSION: u32 = 38;
 
 /// An account to add with [`Client::add_account`].
 #[derive(Clone, Debug, PartialEq, Eq)]

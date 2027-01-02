@@ -609,6 +609,7 @@ impl Session {
                         agent_message: None,
                         follow_up: None,
                         parent_call_id: None,
+                        reply_to: None,
                         id,
                         turn_id,
                         body,
@@ -701,6 +702,7 @@ impl Session {
                     agent_message: None,
                     follow_up: None,
                     parent_call_id: Some(parent_call_id.clone()),
+                    reply_to: None,
                 },
             })
             .await;
@@ -766,6 +768,7 @@ impl Session {
                 agent_message: None,
                 follow_up: None,
                 parent_call_id,
+                reply_to: None,
             },
         })
         .await;
@@ -841,6 +844,7 @@ impl Session {
                     agent_message: None,
                     follow_up: None,
                     parent_call_id: parent_call_id.clone(),
+                    reply_to: None,
                 },
             })
             .await;
@@ -1135,6 +1139,7 @@ impl Session {
             agent_message: None,
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id,
             turn_id,
             body,
@@ -1401,6 +1406,7 @@ mod tests {
             agent_message: None,
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: ItemId::new("i"),
             turn_id: TurnId::new("t"),
             body,
@@ -1461,6 +1467,7 @@ mod tests {
             }),
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: ItemId::new("prompt"),
             turn_id: TurnId::new("turn"),
             body: ItemBody::UserMessage {

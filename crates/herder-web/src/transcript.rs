@@ -1159,6 +1159,7 @@ mod tests {
                 agent_message: None,
                 follow_up: None,
                 parent_call_id: Some(ItemId::new(parent)),
+                reply_to: None,
                 id: ItemId::new(id),
                 turn_id: TurnId::new("t1"),
                 body,

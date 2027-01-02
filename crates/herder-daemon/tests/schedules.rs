@@ -2095,6 +2095,7 @@ async fn a_job_an_agent_schedules_runs_on_schedule() {
                 text: PROMPT.into(),
                 images: Vec::new(),
                 files: Vec::new(),
+                reply_to: None,
             };
             sessions.handle(owner.clone(), prompt).await.unwrap();
             // Its turn started its CLI, which got its MCP token, and ended.
