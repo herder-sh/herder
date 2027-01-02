@@ -31,10 +31,12 @@ enum Theme {
     static let sheet = Color(light: 0xF2F2F7, dark: 0x2A2A2A)
     /// A group of rows inside a sheet.
     static let cardInSheet = Color(light: 0xFFFFFF, dark: 0x313131)
-    /// A neutral fill above any group: a selected row, a badge's ground, a code block.
-    static let raised = Color(light: 0xE5E5EA, dark: 0x3A3A3A)
-    /// A row under the pointer, in every list and table alike.
-    static let hover = Color(light: 0xF2F2F7, dark: 0x2F2F2F)
+    /// A neutral fill above any group: a badge's ground, a code block, a monogram's disc.
+    static let raised = Color(light: 0xE5E5EA, dark: 0x2E2E2E)
+    /// A row under the pointer, in every list and table alike: white at 5% over its layer.
+    static let hover = Color(light: 0xF2F2F7, darkWhite: 0.05)
+    /// A selected row, tab or segment: white at 9% over its layer. Grey, never blue.
+    static let selected = Color(light: 0xE5E5EA, darkWhite: 0.09)
     /// A push button's face: a secondary button, a bordered icon button.
     static let control = Color(light: 0xFFFFFF, dark: 0x3A3A3A)
     /// A text field's ground.
@@ -43,18 +45,18 @@ enum Theme {
     // MARK: Borders. One point wide, always.
 
     /// A group's edge and the separators between its rows; where two equal layers meet.
-    static let stroke = Color(light: 0xE5E5EA, dark: 0x363636)
+    static let stroke = Color(light: 0xE5E5EA, darkWhite: 0.08)
     /// A border that must read on its own: a push button's, a text field's.
-    static let strokeStrong = Color(light: 0xD4D4D4, dark: 0x474747)
+    static let strokeStrong = Color(light: 0xD4D4D4, darkWhite: 0.14)
 
     // MARK: Text, three levels.
 
     /// Titles, values, what the user reads first.
-    static let text = Color(light: 0x1D1D1F, dark: 0xECECEC)
+    static let text = Color(light: 0x1D1D1F, dark: 0xF2F2F2)
     /// Descriptions, a row's second line, values beside their labels.
     static let secondary = Color(light: 0x6E6E73, dark: 0x9A9A9A)
     /// Meta: times, counts, hints, placeholders, column headers.
-    static let tertiary = Color(light: 0x8A8A8E, dark: 0x787878)
+    static let tertiary = Color(light: 0x8E8E93, dark: 0x808080)
 
     // MARK: Accent: the system blue.
 
@@ -68,20 +70,23 @@ enum Theme {
     /// The border of a selected choice.
     static let accentBorder = Color(light: 0x99C2FF, dark: 0x2F5A8C)
 
-    // MARK: Status. A dot or glyph beside a word, never colour alone and never a tinted box
-    // (`StatusGlyph`, `Badge`).
+    // MARK: Status. A glyph beside a word, never colour alone and never a tinted box
+    // (`StatusGlyph`, `Badge`). Needs you is the one coloured state, and failed the one red:
+    // everything else (working, waiting, done, idle, offline) is a neutral glyph.
 
     /// Needs you: approvals, questions, anything waiting on the user, and a warning's glyph.
     static let attention = Color(light: 0xB35C00, dark: 0xFF9F0A)
-    /// Done, passing, connected.
-    static let success = Color(light: 0x248A3D, dark: 0x30D158)
-    /// An error, a failed turn, a closed PR, an offline machine: a state, not an action.
+    /// Done, passing, connected: a neutral checkmark, as only what needs a person is coloured.
+    static let success = secondary
+    /// Work that stopped until a person acts: a failed turn, a failing check, a closed PR. A
+    /// state, not an action. Never an offline machine or a routine notice, which are neutral.
     static let failure = Color(light: 0xD70015, dark: 0xFF453A)
-    /// Running.
-    static let running = accent
-    /// Waiting for capacity, and idle.
-    static let waiting = Color(light: 0x8E8E93, dark: 0x8E8E93)
-    static let idle = Color(light: 0xC7C7CC, dark: 0x5A5A5A)
+    /// Working: a grey spinner.
+    static let running = secondary
+    /// Waiting for something that clears itself (a queue, a usage limit), and idle, offline
+    /// and connecting.
+    static let waiting = secondary
+    static let idle = tertiary
     /// A merged PR, a plan limit running low, a child session's mark: neutral, as none needs
     /// an answer; their glyph and word tell them apart.
     static let merged = secondary
@@ -107,20 +112,12 @@ enum Theme {
 
     /// A switch that is off: a clearly visible track under its white knob. On, it is `accent`.
     static let switchOff = Color(light: 0xE3E3E3, dark: 0x3A3A3A)
-    /// The fills of a person's initials (`Avatar`), white on each in both appearances.
-    static let avatars: [Color] = [0x6A5ACD, 0x2F8F83, 0xB5653A, 0x3D7FC1, 0xA8508F, 0x7A8A35]
-        .map { Color(rgb: $0) }
-    /// A project's tile and initial when it has no background of its own (`ProjectIcon`): the
-    /// dark palette's status hues, and greys in light mode.
-    static let projectTints: [Color] = [
-        Color(light: 0x3D3D3B, dark: 0x56B4E9),
-        Color(light: 0x5A5A58, dark: 0x009E73),
-        Color(light: 0x2E7D7A, dark: 0xE69F00),
-        Color(light: 0x4A4A48, dark: 0xD55E00),
-        Color(light: 0x6A6A68, dark: 0xCC79A7),
-        Color(light: 0x2B2B2A, dark: 0xF0E442),
-        Color(light: 0x52524F, dark: 0x0072B2),
-    ]
+    /// A monogram's disc and letters: a person's initials (`Avatar`), a project's initial
+    /// when it has no picture of its own (`ProjectIcon`), the personal agent's mark. Neutral
+    /// for everyone, so colour stays for state.
+    /// A step above any card, a sheet's too, so the disc reads on every layer.
+    static let monogram = Color(light: 0xE5E5EA, dark: 0x3A3A3A)
+    static let onMonogram = Color(light: 0x6E6E73, dark: 0xF2F2F2)
     /// An initial on a light background its project chose, in both appearances.
     static let onLightTile = Color(rgb: 0x1A1A1A)
     /// Each provider's brand colour (`ProviderMark`), tuned to read on both themes; the
@@ -293,13 +290,13 @@ enum Tone: Hashable {
         }
     }
 
-    /// The SF Symbol a callout of this tone leads with.
+    /// The SF Symbol a callout of this tone leads with: line glyphs, never a triangle. A
+    /// warning's callout draws the needs-you dot in its place (`Callout`).
     var symbol: String {
         switch self {
-        case .neutral, .info, .custom: "info.circle.fill"
-        case .success: "checkmark.circle.fill"
-        case .warning: "exclamationmark.triangle.fill"
-        case .danger: "exclamationmark.octagon.fill"
+        case .neutral, .info, .custom: "info.circle"
+        case .success: "checkmark.circle"
+        case .warning, .danger: "exclamationmark.circle"
         }
     }
 }
@@ -431,6 +428,21 @@ extension Color {
         #else
         self.init(nsColor: NSColor(name: nil) { appearance in
             NSColor(rgb: appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light)
+        })
+        #endif
+    }
+
+    /// `light` in light mode, and white at `darkWhite` opacity over its layer in dark mode: the
+    /// dark ramp's hover, selection and strokes.
+    init(light: UInt32, darkWhite: Double) {
+        #if os(iOS)
+        self.init(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: darkWhite) : UIColor(rgb: light)
+        })
+        #else
+        self.init(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                ? NSColor(white: 1, alpha: darkWhite) : NSColor(rgb: light)
         })
         #endif
     }

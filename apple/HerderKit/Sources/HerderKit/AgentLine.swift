@@ -97,7 +97,7 @@ struct AgentLine: Equatable {
 
     /// The line while no agent runs: why, as the hub says it.
     static func absent(waiting: String?) -> AgentLine {
-        waiting.map { AgentLine(text: "Waiting: \($0)", tone: .attention) } ?? AgentLine(text: "Starting…")
+        waiting.map { AgentLine(text: "Waiting: \($0)") } ?? AgentLine(text: "Starting…")
     }
 
     static func following(_ sessions: Int) -> String {
@@ -384,11 +384,11 @@ private struct AgentLineAnswers: View {
             case .choices(let choices):
                 ForEach(Array(choices.enumerated()), id: \.offset) { index, choice in
                     Button(choice) { answer(index) }
-                        .buttonStyle(HerderButtonStyle(index == 0 ? .primary : .secondary))
+                        .buttonStyle(.secondary)
                         .disabled(answering != nil && answering == line.request?.id)
                 }
-            case .answer: Button("Answer", action: open).buttonStyle(.primary)
-            case .review: Button("Review", action: open).buttonStyle(.primary)
+            case .answer: Button("Answer", action: open).buttonStyle(.secondary)
+            case .review: Button("Review", action: open).buttonStyle(.secondary)
             case .ask:
                 if let ask = line.ask {
                     // The agent's own ask is answered in its chat.
@@ -450,7 +450,7 @@ struct AgentPanel: View {
             } else {
                 header(agent)
             }
-            Rectangle().fill(Theme.accent.opacity(0.4)).frame(height: 1)
+            Rectangle().fill(Theme.stroke).frame(height: 1)
             // The oldest ask on the hub's list, while the agent has none of its own.
             if let ask = AgentLine.now(fleet)?.ask, !fleet.isPersonalAgent(fleet.key(of: ask)) {
                 AskRow(fleet: fleet, ask: ask) {
@@ -497,11 +497,16 @@ struct AgentPanel: View {
             VStack(alignment: .leading, spacing: Space.p2) {
                 Text(fleet.agentName).font(Theme.page).foregroundStyle(Theme.text).lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
-                Text(agent.flatMap { agent in state.map { fleet.session(agent.key)?.stateLabel ?? $0.label } }
-                    ?? PersonalAgentText.place(state: nil, compact: false))
-                    .font(Theme.meta)
-                    .foregroundStyle(state == .needsYou ? Theme.attention : state == .error ? Theme.failure : Theme.secondary)
-                    .lineLimit(1)
+                // The state in secondary words after its glyph: the attention dot, a failure's
+                // red exclamation.
+                HStack(spacing: Space.p4) {
+                    if let state { StatusGlyph(state: state, size: 7, pulses: false).frame(width: 10, height: 10) }
+                    Text(agent.flatMap { agent in state.map { fleet.session(agent.key)?.stateLabel ?? $0.label } }
+                        ?? PersonalAgentText.place(state: nil, compact: false))
+                        .font(Theme.meta)
+                        .foregroundStyle(Theme.secondary)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 0)
             if let agent {
@@ -519,7 +524,6 @@ struct AgentPanel: View {
         }
         .padding(.horizontal, Space.p12)
         .padding(.vertical, Space.p8)
-        .background(Theme.accent.opacity(0.09))
     }
 
     /// Opens a session, the agent's own in full or one of its helpers, in place of the chat.

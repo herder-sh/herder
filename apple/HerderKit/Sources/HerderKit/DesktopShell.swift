@@ -782,7 +782,7 @@ private struct SidebarRail: View {
                 .font(Theme.body)
                 .foregroundStyle(selected ? Theme.text : Theme.secondary)
                 .frame(width: SidebarRow.height + Space.p8, height: SidebarRow.height)
-                .background(selected ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.sm))
+                .background(selected ? Theme.selected : .clear, in: .rect(cornerRadius: Radius.sm))
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -824,7 +824,7 @@ private struct SidebarRow: View {
             .font(Theme.body)
             .padding(.horizontal, Sidebar.inset)
             .frame(height: indented ? ControlHeight.md : Self.height)
-            .background(selected ? Theme.raised : hovering ? Theme.hover : .clear,
+            .background(selected ? Theme.selected : hovering ? Theme.hover : .clear,
                         in: .rect(cornerRadius: Radius.sm))
             .contentShape(.rect)
         }
@@ -873,7 +873,7 @@ struct ProjectSessions: View {
                           shows: drafting.shows)
             }
             if !asks.isEmpty {
-                TaskSectionHeading(title: "Needs you", count: asks.count)
+                TaskSectionHeading(title: "Needs you", count: asks.count, needsYou: true)
                 ForEach(asks) { ask in
                     AskListRow(fleet: fleet, ask: ask, open: { openAsk(ask) }).equatable()
                         #if os(iOS)
@@ -974,7 +974,7 @@ struct ProjectSessions: View {
         let waiting = open.filter { $0.state == .waitingForYou }.count
         let working = open.filter { $0.state == .working }.count
         return [
-            waiting > 0 ? "\(waiting) waiting for you" : "",
+            waiting > 0 ? "\(waiting) needs you" : "",
             working > 0 ? "\(working) working" : "",
             noun.count(total),
         ].filter { !$0.isEmpty }.joined(separator: " · ")

@@ -205,15 +205,6 @@ struct SettingsMenuTests {
 
 @MainActor
 struct ProjectIconTests {
-    @Test func theTintIsStableAndSpreadsAcrossThePalette() {
-        // FNV-1a, not Swift's per-launch hash: these hold on every run and device.
-        #expect(ProjectIcon.tintIndex("github.com/acme/demo") == ProjectIcon.tintIndex("github.com/acme/demo"))
-        let offsetBasis: UInt64 = 0xcbf2_9ce4_8422_2325
-        #expect(ProjectIcon.tintIndex("") == Int(offsetBasis % UInt64(ProjectIcon.tints.count)))
-        let indices = Set((0..<50).map { ProjectIcon.tintIndex("github.com/acme/project-\($0)") })
-        #expect(indices.count == ProjectIcon.tints.count)
-    }
-
     @Test func theInitialComesFromTheLastPathComponent() {
         #expect(ProjectIcon.initial("github.com/acme/demo") == "D")
         #expect(ProjectIcon.initial("host:/src/.herder") == "H")

@@ -590,7 +590,7 @@ struct ChildBanner: View {
 }
 
 extension ChildProgress {
-    /// The states of a set of children, most urgent first: "1 needs you · 2 running · 1 done".
+    /// The states of a set of children, most urgent first: "1 needs you · 2 working · 1 done".
     static func summary(_ states: [ChildProgress]) -> String {
         let order: [ChildProgress] = [.needsYou, .running, .waiting, .failed, .done, .idle, .archived, .moved]
         return order.compactMap { state in

@@ -62,7 +62,7 @@ private struct HeaderControlStyle: ViewModifier {
             .foregroundStyle(selected || (hovered && tint == Theme.secondary) ? Theme.text : tint)
             .padding(.horizontal, labelled ? 10 : 0)
             .frame(minWidth: HeaderControl.height, minHeight: HeaderControl.height, maxHeight: HeaderControl.height)
-            .background(selected || hovered ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.md))
+            .background(selected ? Theme.selected : hovered ? Theme.hover : .clear, in: .rect(cornerRadius: Radius.md))
             .fixedSize()
             .onHover { hovered = $0 }
             .hitTarget()

@@ -9,8 +9,8 @@ enum SessionState: Hashable {
 
     var label: String {
         switch self {
-        case .running: "Running"
-        case .waiting: "Waiting for capacity"
+        case .running: "Working"
+        case .waiting: "Waiting for its turn"
         case .needsYou: "Needs you"
         case .idle: "Idle"
         case .done: "Done"
@@ -67,6 +67,14 @@ struct PendingRequest: Hashable, Identifiable {
     enum Kind: Hashable {
         case approval(summary: String)
         case question(text: String, choices: [String], multiSelect: Bool)
+
+        /// What is asked, in a word, for a row under Needs you: "Approval", "Question".
+        var word: String {
+            switch self {
+            case .approval: "Approval"
+            case .question: "Question"
+            }
+        }
     }
 
     /// Which of the questions asked together this is, and of how many.

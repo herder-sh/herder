@@ -222,7 +222,7 @@ struct TerminalPane: View {
                     .foregroundStyle(index == store.selected ? Theme.text : Theme.secondary)
                     .padding(.horizontal, Space.p8)
                     .frame(height: ControlHeight.sm)
-                    .background(index == store.selected ? Theme.raised : .clear, in: .rect(cornerRadius: Radius.sm))
+                    .background(index == store.selected ? Theme.selected : .clear, in: .rect(cornerRadius: Radius.sm))
                     .hitOutset()
                 }
                 .buttonStyle(.plain)

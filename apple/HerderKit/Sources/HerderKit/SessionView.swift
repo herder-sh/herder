@@ -112,7 +112,7 @@ private struct SessionPane: View {
             }
             if !inAgentPanel {
                 header(model, summary, agent: agent != nil)
-                Rectangle().fill(agent == nil ? Theme.stroke : Theme.accent.opacity(0.4)).frame(height: 1)
+                Rectangle().fill(Theme.stroke).frame(height: 1)
             }
             if showsTerminal {
                 TerminalPane(fleet: fleet, key: opened)
@@ -347,8 +347,6 @@ private struct SessionPane: View {
         // of the list pane's title and the sidebar's top bar.
         .padding(.vertical, compact ? Space.p4 : Space.p12)
         .frame(minHeight: compact ? nil : Theme.headerHeight)
-        // Up under the phone's navigation bar too.
-        .background(agent ? Theme.accent.opacity(0.09) : .clear)
     }
 
     /// The title, at most two lines on a Mac and whole on a phone, and the status line under it,

@@ -34,7 +34,7 @@ struct PeopleView: View {
 
     private func row(_ person: Directory.Person, mine: Bool) -> some View {
         DataRow(title: person.name, subtitle: Self.subtitle(directory, person), open: { show(person) }) {
-            Avatar(name: person.name, id: person.id, size: 28)
+            Avatar(name: person.name, size: 28)
         } accessories: {
             if mine {
                 Badge("You")

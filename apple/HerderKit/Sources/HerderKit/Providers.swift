@@ -726,8 +726,7 @@ struct ProvidersPage: View {
     /// Signed-out accounts and failed installs, each a callout with its fix beside it.
     private var attention: some View {
         VStack(alignment: .leading, spacing: Space.p8) {
-            SectionHeader("Needs you", count: overview.needSignIn + overview.failedInstalls.count,
-                          tint: Theme.attention)
+            SectionHeader("Needs you", count: overview.needSignIn + overview.failedInstalls.count, needsYou: true)
                 .frame(minHeight: Theme.sectionHeight)
             ForEach(overview.signedOutOnHub) { login in
                 HubSignedOutCallout(login: login) { actions.signInOnHub(login) }

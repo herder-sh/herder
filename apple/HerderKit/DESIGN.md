@@ -49,7 +49,12 @@ that is not here, add it here first, with its doc comment and a gallery sample, 
 
 ### Colour roles
 
-Every role has a light and a dark value (`Color(light:dark:)`). No view uses a literal colour.
+Every role has a light and a dark value (`Color(light:dark:)`, or `Color(light:darkWhite:)` for
+the dark ramp's translucent whites). No view uses a literal colour. The dark values are the one
+ramp every herder app shares (Mac, iPhone, Linux, web, TUI): canvas #161616 · pane #1C1C1C ·
+card #262626 · raised #2E2E2E · hover white 5% · selected white 9% · stroke white 8% ·
+stroke-strong white 14% · text #F2F2F2 · secondary #9A9A9A · tertiary #808080 · accent #0A84FF ·
+attention #FF9F0A · danger #FF453A. The apps are dark only for now.
 
 Screens use only these roles: no `Color(red:)`, `Color(light:dark:)`, hex literal or
 `.orange`-style system colour outside `Theme.swift`, so that custom themes can later restyle
@@ -62,17 +67,37 @@ down.
 | Role | Tokens | Use |
 |---|---|---|
 | Surfaces | `canvas` (the window) < `pane` (sidebar, list pane) < `card` (a group of rows); `sheet` < `cardInSheet` | Grouped, as iOS and macOS draw it: white groups on grey in light (`canvas` #F2F2F7, `card` #FFFFFF), lighter groups on near-black in dark (`canvas` #161616, `card` #262626). Paint the layer with `.layer(_:)` / `.ground`, a group with `.card` or `surface()`. |
-| Fills | `raised`, `hover`, `control`, `field` | A selected row, a badge's ground, a code block; a row under the pointer (every list alike); a push button's face; a text field's ground. |
+| Fills | `raised`, `hover`, `selected`, `control`, `field` | A badge's ground, a code block; a row under the pointer (every list alike); a selected row, tab or segment (grey, never blue); a push button's face; a text field's ground. |
+| Monograms | `monogram`, `onMonogram` | A person's initials (`Avatar`), a project's initial without a picture (`ProjectIcon`), the personal agent's mark (`AgentMark`): one neutral disc for all, so colour stays for state. A picture the person or project chose replaces it. |
 | Borders | `stroke`, `strokeStrong` | 1 pt. `stroke` for groups and the separators between rows; `strokeStrong` for push buttons, fields and badges. |
 | Text | `text`, `secondary`, `tertiary` | Titles and values; descriptions, a row's second line, values beside labels; meta, hints, column titles. |
 | Accent | `accent`, `onAccent`, `accentSubtle`, `accentBorder` | The system blue: the one default button, links, focus, a switch that is on, a selected choice, a hub's scope glyph. Nothing else is blue. |
-| Status | `attention`, `success`, `failure`, `running`, `waiting`, `idle`; `merged`, `limit`, `child` (neutral) | A dot or glyph beside a word, never a box. `attention` is needs you, and warnings. `failure` is a state (error, offline); `danger` is an action. Merged, a low limit and a child session are neutral: none needs an answer. |
+| Status | `attention`, `failure`; `success`, `running`, `waiting`, `idle`, `merged`, `limit`, `child` (neutral) | A glyph beside a word, never a box. `attention` is needs you, and warnings: the only coloured state. `failure` is work that stopped until a person acts (a failed turn, a failing check); `danger` is an action. Everything else is grey: working, waiting, done, idle, and an offline or connecting machine, which nobody has to act on. See the status words below. |
 | Danger | `danger`, `dangerStrong` | A danger button's red label, destructive menu items, an irreversible removal's glyph; the solid fill of the button that carries out a removal once its name is typed. |
 | Chat | `bubble`, `onBubble`, `onBubbleCode` | The user's messages. |
 
 `Tone` maps a meaning to its dot's or glyph's colour and its symbol (`foreground`, `symbol`):
 `.neutral`, `.info`, `.success`, `.warning`, `.danger`, `.custom(Color)`. A tone never fills a
-box. `Urgency.tone` maps a state.
+box. `Urgency.tone` maps a state. Its symbols are line glyphs and never a triangle; a `.warning`
+`Callout` leads with the attention dot.
+
+### Status words (every app)
+
+| State | Glyph (`StatusGlyph`) | Words |
+|---|---|---|
+| Working | a small grey arc that turns | "Working · 3m" |
+| Needs you | the attention dot, the only coloured state | "Needs you"; a row under a Needs you heading says what is asked: "Question", "Approval" |
+| Waiting (clears itself: a queue, a usage limit) | a clock, grey | "Waiting · until 21:20", "Waiting for its turn" |
+| Done | a checkmark, grey | "Done" |
+| Idle | a hollow circle, tertiary | "Idle" |
+| Offline | a dashed circle, tertiary (`OfflineGlyph`) | "Offline · 13 min ago" |
+| Connecting | a dotted circle, tertiary | "Connecting…" |
+| Failed (work stopped, a person must act) | an exclamation circle in `failure` | one plain sentence and a text action |
+
+Usage is "38% used", never "% left"; its windows are "Session" and "Weekly". A machine waiting
+for a passkey is "Ready to sign in". Routine notices (didn't catch that, microphone blocked,
+file too large, an unpaired machine, a usage limit) are secondary text with a neutral glyph and
+at most one text action: never red, never a triangle, never a banner.
 
 ### Type
 
@@ -147,12 +172,15 @@ kept for state), so hub and machine rows never look alike. `Scope` also gives `p
 - Don't: a badge for a default, a badge as a button, a sentence in a badge.
 - Wrappers: `StatusChip`, `Chip`, `Pill`.
 
-`CountBadge(count:)`: how many things wait on the person, in a small system-red capsule, as iOS
-badges an app (Tasks' Needs you, the sidebar's Tasks). The only red count; every other count is
-tertiary text beside its title.
+`CountBadge(count:)`: how many things wait on the person, as the attention dot, then the
+number in secondary text ("Needs you ● 2"): Tasks' Needs you, the sidebar's Tasks,
+`SectionHeader(needsYou:)`. No capsule, pill, fill or red; every other count is tertiary text
+beside its title.
 
 ### SectionHeader (`SectionHeader.swift`)
-`SectionHeader(title:count:tint:trailing:)` or `SectionHeader("Accounts", count: 3)`.
+`SectionHeader(title:count:tint:needsYou:trailing:)` or `SectionHeader("Accounts", count: 3)`;
+`needsYou: true` over what waits on the person puts its count after the attention dot. The
+heading itself stays in `text`, never orange.
 - Do: sentence case, a count, at most one small trailing action or a `MoreMenu`.
 - Don't: uppercase eyebrow text, subtitles, full-width bands. `SectionHeading` is the older
   name, drawn the same, so every section of a page or sheet has one emphasis.

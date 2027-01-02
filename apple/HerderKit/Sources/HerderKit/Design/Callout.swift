@@ -17,10 +17,15 @@ struct Callout<Actions: View>: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Space.p12) {
-            Image(systemName: tone.symbol)
-                .font(.body)
-                .foregroundStyle(tone.foreground)
-                .frame(height: 18)
+            Group {
+                // Something to look at is the needs-you dot, as on every list; a glyph otherwise.
+                if tone == .warning {
+                    Circle().fill(Theme.attention).frame(width: 8, height: 8)
+                } else {
+                    Image(systemName: tone.symbol).font(.body).foregroundStyle(tone.foreground)
+                }
+            }
+            .frame(minWidth: 18, minHeight: 18)
             VStack(alignment: .leading, spacing: Space.p4) {
                 Text(title).font(Theme.label).foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)

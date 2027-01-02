@@ -430,7 +430,7 @@ struct NeedsYouSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.p8) {
-            SectionHeader("Needs you", count: problems.count)
+            SectionHeader("Needs you", count: problems.count, needsYou: true)
             SettingsGroup {
                 ForEach(Array(problems.enumerated()), id: \.element.id) { index, problem in
                     if index > 0 { RowDivider() }

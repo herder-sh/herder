@@ -346,7 +346,7 @@ struct TasksTests {
 
     @Test func eachStateHasItsWordAndStartWaitsForARunToEnd() {
         let states: [Herder.TaskState] = [.new, .queued, .running, .prOpen, .failed, .closedInTracker]
-        #expect(states.map { TaskWords.state($0).text } == ["New", "Queued", "Running", "PR open", "Failed", "Closed in tracker"])
+        #expect(states.map { TaskWords.state($0).text } == ["New", "Queued", "Working", "PR open", "Failed", "Closed in tracker"])
         #expect(states.filter(TaskWords.startable) == [.new, .prOpen, .failed, .closedInTracker])
         #expect(states.map(TaskBoard.stage) == [.toDo, .working, .working, .working, .toDo, nil])
     }

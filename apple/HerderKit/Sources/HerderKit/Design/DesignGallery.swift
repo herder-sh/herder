@@ -32,7 +32,7 @@ struct DesignGallery: View {
             }
             screen("A session and its composer") {
                 GalleryWindow(title: sessionTitle, selected: "Sessions", height: 600, compact: compact, inline: true) {
-                    if !compact { Badge("Running", tone: .info, dot: true) }
+                    if !compact { Badge("Working", tone: .neutral, dot: true) }
                     MoreMenu(help: "Actions for this session") {
                         Button("Rename…", systemImage: "pencil") {}
                         Divider()
@@ -244,7 +244,7 @@ struct DesignGallery: View {
     private var session: some View {
         VStack(alignment: .leading, spacing: Space.p16) {
             // On the iPhone the state goes under the title, which leads the page.
-            if compact { Badge("Running", tone: .info, dot: true) }
+            if compact { Badge("Working", tone: .neutral, dot: true) }
             HStack {
                 Spacer(minLength: compact ? Space.p32 : Space.p48)
                 Text("The migration test fails about one run in five. Find out why and fix it.")

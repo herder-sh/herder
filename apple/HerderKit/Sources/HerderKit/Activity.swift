@@ -432,7 +432,7 @@ extension JobProgress {
         switch self {
         case .queued: "Queued"
         case .starting: "Starting"
-        case .running: "Waiting for you"
+        case .running: "Needs you"
         case .installing: "Installing"
         case .added: "Added"
         case .signedIn: "Signed in"

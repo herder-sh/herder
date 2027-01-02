@@ -837,8 +837,8 @@ enum ChildProgress: Hashable {
 
     var label: String {
         switch self {
-        case .running: "Running"
-        case .waiting: "Waiting for a free slot"
+        case .running: "Working"
+        case .waiting: "Waiting for its turn"
         case .needsYou: "Needs you"
         case .idle: "Idle"
         case .done: "Done"

@@ -58,9 +58,9 @@ enum TaskWords {
     static func state(_ state: Herder.TaskState) -> (text: String, tone: Tone) {
         switch state {
         case .new: ("New", .neutral)
-        case .queued: ("Queued", .info)
-        case .running: ("Running", .success)
-        case .prOpen: ("PR open", .success)
+        case .queued: ("Queued", .neutral)
+        case .running: ("Working", .neutral)
+        case .prOpen: ("PR open", .neutral)
         case .failed: ("Failed", .danger)
         case .closedInTracker: ("Closed in tracker", .neutral)
         }

@@ -195,19 +195,18 @@ extension ToggleStyle where Self == SettingsSwitchStyle {
     static var settings: SettingsSwitchStyle { SettingsSwitchStyle() }
 }
 
-/// A person's initials on a fill picked from their id, so it stays theirs on every device and
-/// every launch.
+/// A person's initials on the neutral monogram disc, the same for everyone: colour is for
+/// state, and the name beside it says whose it is.
 struct Avatar: View {
     let name: String
-    let id: String
     var size: CGFloat = 28
 
     var body: some View {
         Text(Self.initials(name))
             .font(.system(size: size * 0.43, weight: .semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.onMonogram)
             .frame(width: size, height: size)
-            .background(Theme.avatars[Self.colorIndex(id)], in: .circle)
+            .background(Theme.monogram, in: .circle)
             .accessibilityHidden(true)
     }
 
@@ -216,22 +215,6 @@ struct Avatar: View {
         let words = name.split(whereSeparator: \.isWhitespace)
         let letters = [words.first, words.count > 1 ? words.last : nil].compactMap { $0?.first }
         return letters.isEmpty ? "?" : String(letters).uppercased()
-    }
-
-    /// Which of `Theme.avatars` fills `id`'s circle: FNV-1a of its bytes, which unlike
-    /// `hashValue` is the same on every launch, then mixed so ids that differ in a letter or
-    /// two (U04SAM0001, U04KIM0003) still spread across the fills.
-    nonisolated static func colorIndex(_ id: String) -> Int {
-        var hash: UInt32 = 2_166_136_261
-        for byte in id.utf8 {
-            hash = (hash ^ UInt32(byte)) &* 16_777_619
-        }
-        hash ^= hash >> 16
-        hash = hash &* 0x7FEB_352D
-        hash ^= hash >> 15
-        hash = hash &* 0x846C_A68B
-        hash ^= hash >> 16
-        return Int(hash % UInt32(Theme.avatars.count))
     }
 }
 

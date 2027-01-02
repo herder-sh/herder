@@ -29,9 +29,11 @@ struct SessionRow: View {
                             .help(session.children == 1 ? "1 child session" : "\(session.children) child sessions")
                     }
                     if session.childrenNeedYou > 0 {
-                        Text("\(session.childrenNeedYou) need you")
-                            .font(Theme.caption)
-                            .foregroundStyle(Theme.attention)
+                        HStack(spacing: Space.p4) {
+                            Circle().fill(Theme.attention).frame(width: 6, height: 6)
+                            Text("\(session.childrenNeedYou) need you").foregroundStyle(Theme.secondary)
+                        }
+                        .font(Theme.caption)
                     }
                     Spacer(minLength: 4)
                     CatchingUpMark(catchingUp: session.catchingUp)
@@ -41,7 +43,7 @@ struct SessionRow: View {
                 }
                 Text(session.activity)
                     .font(Theme.body)
-                    .foregroundStyle(session.state == .needsYou ? Theme.attention : Theme.secondary)
+                    .foregroundStyle(Theme.secondary)
                     .lineLimit(1)
                 HStack(spacing: Space.p6) {
                     if showsProject && !session.project.isEmpty {
@@ -69,7 +71,7 @@ struct SessionRow: View {
                     Image(systemName: "server.rack").imageScale(.small).foregroundStyle(Theme.tertiary)
                     Text(session.machineOffline ? "\(session.machine) offline"
                          : session.fromHub ? "\(session.machine) not connected" : session.machine)
-                        .foregroundStyle(session.machineOffline || session.fromHub ? Theme.failure : Theme.tertiary)
+                        .foregroundStyle(Theme.tertiary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }

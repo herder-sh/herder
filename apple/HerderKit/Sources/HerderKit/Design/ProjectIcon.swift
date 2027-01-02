@@ -39,8 +39,7 @@ struct ProjectIconImage: Equatable {
 }
 
 /// A project's small rounded tile: its own icon when there is one, else its initial; on the
-/// background its machine sets, else on a colour that stays the same for the project
-/// everywhere.
+/// background its machine sets, else the neutral monogram fill every project shares.
 struct ProjectIcon: View {
     /// `nil` for sessions whose project is not known yet.
     let projectId: String?
@@ -63,12 +62,11 @@ struct ProjectIcon: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color(rgb: rgb))
             } else if let projectId {
-                let tint = Self.tint(projectId)
                 Text(Self.initial(name ?? projectId))
                     .font(.system(size: size * 0.56, weight: .bold, design: .rounded))
-                    .foregroundStyle(tint)
+                    .foregroundStyle(Theme.onMonogram)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(tint.opacity(0.2))
+                    .background(Theme.monogram)
             } else {
                 SwiftUI.Image(systemName: "questionmark")
                     .font(.system(size: size * 0.5, weight: .bold))
@@ -82,22 +80,6 @@ struct ProjectIcon: View {
         .overlay(shape.strokeBorder(Theme.stroke))
         .accessibilityHidden(true)
     }
-
-    /// The tile colours (`Theme.projectTints`).
-    static let tints = Theme.projectTints
-
-    /// Which tint a project gets: from an FNV-1a hash of its id, so it is the same on every
-    /// launch and device (Swift's own hashes change per launch).
-    static func tintIndex(_ projectId: String) -> Int {
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in projectId.utf8 {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x0000_0100_0000_01b3
-        }
-        return Int(hash % UInt64(tints.count))
-    }
-
-    static func tint(_ projectId: String) -> Color { tints[tintIndex(projectId)] }
 
     /// The first letter or digit of the name's last path component, upper-cased.
     static func initial(_ name: String) -> String {

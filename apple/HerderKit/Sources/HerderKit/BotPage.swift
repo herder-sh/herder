@@ -187,8 +187,8 @@ struct BotPage: View {
         let role = BotRole(user)
         return SummaryRow(title: user.displayName, summary: role == .custom ? user.abilities : "", saved: saves[id],
                           open: { sheet = .person(id) }) {
-            // A linked herder user looks as they do on Hub: their colour comes from their id.
-            Avatar(name: user.displayName, id: user.userId ?? id)
+            // A linked herder user looks as they do on Hub: their initials on the neutral disc.
+            Avatar(name: user.displayName)
         } accessory: {
             ValueMenu(title: "Role of \(user.displayName)", selection: Binding(get: { role }, set: { next in
                 guard next != .custom else {

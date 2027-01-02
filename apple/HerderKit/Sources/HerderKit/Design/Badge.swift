@@ -39,8 +39,9 @@ struct Badge: View {
     }
 }
 
-/// How many things need you, in a small system-red capsule, as iOS badges an app: Tasks' Needs
-/// you column, its row on iPhone and the sidebar's Tasks. The one red count in the apps.
+/// How many things need you: the attention dot, then the number in secondary text ("● 2"),
+/// as every app writes it ("Needs you ● 2"): Tasks' Needs you column, its row on iPhone and the
+/// sidebar's Tasks. No capsule, no fill, no red.
 ///
 /// Do: only for what waits on the person. Don't: counts of anything else (those are tertiary
 /// text beside a title, as `SectionHeader` draws them), or a badge of 0.
@@ -48,13 +49,16 @@ struct CountBadge: View {
     let count: Int
 
     var body: some View {
-        Text("\(count)")
-            .font(Theme.caption.weight(.semibold).monospacedDigit())
-            .foregroundStyle(Theme.onAccent)
-            .padding(.horizontal, Space.p6)
-            .frame(minWidth: 18, minHeight: 18)
-            .background(Theme.failure, in: .capsule)
-            .accessibilityLabel("\(count) need\(count == 1 ? "s" : "") you")
+        HStack(spacing: Space.p4) {
+            Circle().fill(Theme.attention).frame(width: 6, height: 6)
+            Text("\(count)")
+                .font(Theme.caption.weight(.medium).monospacedDigit())
+                .foregroundStyle(Theme.secondary)
+        }
+        .frame(minHeight: 18)
+        .fixedSize()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(count) need\(count == 1 ? "s" : "") you")
     }
 }
 
@@ -154,8 +158,8 @@ extension Urgency {
         switch self {
         case .needsYou: .warning
         case .failing: .danger
-        case .running: .info
-        case .done: .success
+        case .running: .neutral
+        case .done: .neutral
         case .quiet: .neutral
         }
     }

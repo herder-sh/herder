@@ -66,7 +66,7 @@ struct ChildSessionTests {
             script.event(.sessionStatusChanged(status: .waitingForCapacity, retryAt: nil)),
         ], streaming: []))
         #expect(model.progress == .waiting)
-        #expect(model.progress.label == "Waiting for a free slot")
+        #expect(model.progress.label == "Waiting for its turn")
         model.apply(SessionUpdate(events: [
             script.event(.sessionStatusChanged(status: .running, retryAt: nil)), script.event(.turnStarted(turnId: "c1")),
             script.event(.turnCompleted(turnId: "c1", usage: nil)), script.event(.sessionStatusChanged(status: .idle, retryAt: nil)),
@@ -84,7 +84,7 @@ struct ChildSessionTests {
 
     @Test func theSpawnSummaryCountsStatesMostUrgentFirst() {
         #expect(ChildProgress.summary([.done, .running, .needsYou, .running, .failed])
-            == "1 needs you · 2 running · 1 failed · 1 done")
+            == "1 needs you · 2 working · 1 failed · 1 done")
         #expect(ChildProgress.summary([.waiting]) == "1 waiting")
         #expect(ChildProgress.summary([]) == "")
     }
