@@ -245,10 +245,25 @@ struct AsksTests {
 #if os(macOS)
 /// What is typed to an ask and not sent, in the field the surfaces show.
 @MainActor struct AskReplyTests {
-    /// A client whose hub takes every answer, or refuses it.
+    /// A client whose hub takes every answer, or refuses it; with `holds`, once released.
     private final class AnsweringClient: Client, @unchecked Sendable {
         var takes = false
+        var holds = false
+        @MainActor private var waiting: [CheckedContinuation<Void, Never>] = []
+        /// How many answers are under way.
+        @MainActor var held: Int { waiting.count }
+
+        @MainActor func release() {
+            for answer in waiting { answer.resume() }
+            waiting = []
+        }
+
+        @MainActor private func hold() async {
+            await withCheckedContinuation { waiting.append($0) }
+        }
+
         override func answerAsk(hub: HostId, hostId: HostId, sessionId: SessionId, answer: SessionAnswerBody) async throws {
+            if holds { await hold() }
             if !takes { throw CancellationError() }
         }
     }
@@ -261,81 +276,165 @@ struct AsksTests {
         }
     }
 
-    @Test func aTypedReplyOutlastsItsHubsAbsenceUntilItIsTaken() async throws {
-        let profile = temporaryProfile()
-        defer { try? FileManager.default.removeItem(at: profile) }
-        let opened = try Client.open(configDir: profile.path, client: "test")
-        let client = AnsweringClient(unsafeFromHandle: opened.uniffiCloneHandle())
-        let fleet = Fleet(client: client)
-        let host = NSHostingView(rootView: Oldest(fleet: fleet))
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 120),
+    /// The oldest ask's answer in a window, its field typed in and sent from as a person does.
+    @MainActor private final class Shown {
+        let client: AnsweringClient
+        let fleet: Fleet
+        private let profile = temporaryProfile()
+        private let host: NSHostingView<Oldest>
+        private let window: NSWindow
+
+        init() throws {
+            let opened = try Client.open(configDir: profile.path, client: "test")
+            client = AnsweringClient(unsafeFromHandle: opened.uniffiCloneHandle())
+            fleet = Fleet(client: client)
+            host = NSHostingView(rootView: Oldest(fleet: fleet))
+            window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 120),
                               styleMask: [.titled], backing: .buffered, defer: false)
-        window.contentView = host
-        window.makeKeyAndOrderFront(nil)
-        defer { window.orderOut(nil); window.contentView = nil }
+            window.contentView = host
+            window.makeKeyAndOrderFront(nil)
+        }
+
+        func close() {
+            window.orderOut(nil)
+            window.contentView = nil
+            try? FileManager.default.removeItem(at: profile)
+        }
+
         func field(in view: NSView? = nil) -> NSTextField? {
             let view = view ?? host
             if let field = view as? NSTextField, field.isEditable { return field }
-            return view.subviews.lazy.compactMap { field(in: $0) }.first
+            return view.subviews.lazy.compactMap { self.field(in: $0) }.first
         }
-        func shows(_ text: String) async -> Bool { await eventually(within: 5) { field()?.stringValue == text } }
+
+        func shows(_ text: String) async -> Bool { await eventually(within: 5) { self.field()?.stringValue == text } }
+
+        /// Whether the field comes to take typing, or stops taking it, within `seconds`.
+        func becomes(enabled: Bool, within seconds: Double = 5) async -> Bool {
+            await eventually(within: seconds) { self.field()?.isEnabled == enabled }
+        }
+
         func type(_ text: String) throws {
             let field = try #require(field())
             window.makeFirstResponder(field)
             try #require(field.currentEditor() as? NSTextView).insertText(text, replacementRange: NSRange(location: 0, length: 0))
         }
+
+        /// Return, in the field.
+        func submit() throws {
+            window.makeFirstResponder(field())
+            try #require(field()?.currentEditor() as? NSTextView).insertNewline(nil)
+        }
+
         func list(_ asks: PendingAsk...) { fleet.setMachinesForTesting([AskFixtures.hub(asks)]) }
+
         /// The hub goes away, and its asks with it.
         func drop() async {
             fleet.setMachinesForTesting([AskFixtures.hub([], connection: .disconnected(error: "gone"))])
-            #expect(await eventually(within: 5) { field() == nil })
+            #expect(await eventually(within: 5) { self.field() == nil })
         }
+    }
+
+    @Test func aTypedReplyOutlastsItsHubsAbsenceUntilItIsTaken() async throws {
+        let view = try Shown()
+        defer { view.close() }
+        let fleet = view.fleet
         let one = AskFixtures.question("q1", choices: [])
         let two = AskFixtures.question("q2", choices: [])
         // A provider's question ids start over with each of its processes: another question.
         let again = AskFixtures.question("q1", choices: [], asked: .now.addingTimeInterval(60))
 
-        list(one)
-        #expect(await shows(""))
-        try type("Ship it")
-        await drop()
-        list(one)
-        #expect(await shows("Ship it"))
+        view.list(one)
+        #expect(await view.shows(""))
+        try view.type("Ship it")
+        await view.drop()
+        view.list(one)
+        #expect(await view.shows("Ship it"))
 
         // The view reused for another ask shows that ask's own.
-        list(two)
-        #expect(await shows(""))
-        try type("Wait")
-        list(one)
-        #expect(await shows("Ship it"))
-        list(two)
-        #expect(await shows("Wait"))
-        list(one)
-        #expect(await shows("Ship it"))
-        list(again)
-        #expect(await shows(""))
+        view.list(two)
+        #expect(await view.shows(""))
+        try view.type("Wait")
+        view.list(one)
+        #expect(await view.shows("Ship it"))
+        view.list(two)
+        #expect(await view.shows("Wait"))
+        view.list(one)
+        #expect(await view.shows("Ship it"))
+        view.list(again)
+        #expect(await view.shows(""))
 
         // Refused: kept.
         let asked = HubAsk(hub: "h-hub", ask: one)
         await #expect(throws: CancellationError.self) { try await fleet.answerAsk(asked, asked.body(.text(text: "Ship it"))) }
-        await drop()
-        list(one)
-        #expect(await shows("Ship it"))
+        await view.drop()
+        view.list(one)
+        #expect(await view.shows("Ship it"))
 
         // Sent from the field and taken: gone, and the other ask's stays.
-        client.takes = true
-        window.makeFirstResponder(field())
-        try #require(field()?.currentEditor() as? NSTextView).insertNewline(nil)
+        view.client.takes = true
+        try view.submit()
         #expect(await eventually(within: 5) { fleet.askReplies[asked.asking] == nil })
-        #expect(await eventually(within: 5) { field()?.isEnabled == false })
-        list(again)
-        #expect(await eventually(within: 5) { field()?.isEnabled == true })
-        #expect(await shows(""))
-        await drop()
-        list(one)
-        #expect(await shows(""))
-        list(two)
-        #expect(await shows("Wait"))
+        #expect(await view.becomes(enabled: false))
+        view.list(again)
+        #expect(await view.becomes(enabled: true))
+        #expect(await view.shows(""))
+        await view.drop()
+        view.list(one)
+        #expect(await view.shows(""))
+        view.list(two)
+        #expect(await view.shows("Wait"))
+    }
+
+    /// `other` is another session's ask, or a later one with the same id: a provider's ids repeat.
+    @Test(arguments: ["q2", "q1"])
+    func aLateAnswerLeavesTheAskShownMeanwhileAlone(other: String) async throws {
+        let view = try Shown()
+        defer { view.close() }
+        view.client.takes = true
+        view.client.holds = true
+        let one = AskFixtures.question("q1", choices: [])
+        let two = AskFixtures.question(other, choices: [], asked: .now.addingTimeInterval(60))
+
+        view.list(one)
+        #expect(await view.shows(""))
+        try view.type("Ship it")
+        try view.submit()
+        #expect(await eventually(within: 5) { view.client.held == 1 })
+        #expect(await view.becomes(enabled: false))
+
+        // The view moves on, and the answer to the ask it showed before is taken.
+        view.list(two)
+        #expect(await view.becomes(enabled: true))
+        view.client.release()
+        let asking = HubAsk(hub: "h-hub", ask: one).asking
+        #expect(await eventually(within: 5) { view.fleet.askReplies[asking] == nil })
+        #expect(await !view.becomes(enabled: false, within: 1))
+    }
+
+    @Test func anAskShownAgainStillWaitsForItsAnswer() async throws {
+        let view = try Shown()
+        defer { view.close() }
+        view.client.takes = true
+        view.client.holds = true
+        let one = AskFixtures.question("q1", choices: [])
+        let two = AskFixtures.question("q2", choices: [])
+
+        view.list(one)
+        #expect(await view.shows(""))
+        try view.type("Ship it")
+        try view.submit()
+        #expect(await eventually(within: 5) { view.client.held == 1 })
+        view.list(two)
+        #expect(await view.becomes(enabled: true))
+        // Back while its answer is under way: not to be answered twice.
+        view.list(one)
+        #expect(await view.shows("Ship it"))
+        #expect(await view.becomes(enabled: false))
+        // Taken: it stays so.
+        view.client.release()
+        #expect(await eventually(within: 5) { view.client.held == 0 })
+        #expect(await !view.becomes(enabled: true, within: 1))
     }
 }
 #endif

@@ -181,7 +181,10 @@ struct AskAnswers: View {
     var open: (() -> Void)?
     /// On the agent's line: one row, no reply field and no refusal under it (Open instead).
     var compact = false
-    @State private var sending = false
+    /// The ask shown now (`asking`): a send's own copy of the view keeps the ask it was for.
+    @State private var shown: String?
+    /// The asks with an answer on its way, by `asking`: shown again meanwhile, one still waits.
+    @State private var sending: Set<String> = []
     @State private var sent = false
     @State private var refusal: String?
     @State private var reply = ""
@@ -192,15 +195,18 @@ struct AskAnswers: View {
             buttons
                 // Small on the Mac, as a card's quiet button; a touch screen's own size on iOS.
                 .controlSize(touch && !compact ? .regular : .small)
-                .disabled(sending || sent)
+                .disabled(sending.contains(ask.asking) || sent)
             if let refusal, !compact {
                 Text(refusal).font(Theme.meta).foregroundStyle(Theme.failure)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .onAppear { reply = fleet.askReplies[ask.asking] ?? "" }
+        .onAppear {
+            shown = ask.asking
+            reply = fleet.askReplies[ask.asking] ?? ""
+        }
         .onChange(of: ask.asking) {
-            sending = false
+            shown = ask.asking
             sent = false
             refusal = nil
             reply = fleet.askReplies[ask.asking] ?? ""
@@ -271,7 +277,7 @@ struct AskAnswers: View {
 
     private func send(_ answer: SessionAnswerBody) {
         let asked = ask
-        sending = true
+        sending.insert(asked.asking)
         refusal = nil
         Task {
             var failure: String?
@@ -280,9 +286,9 @@ struct AskAnswers: View {
             } catch {
                 failure = "Couldn’t answer: \(describe(error))"
             }
-            // Shown again for another ask meanwhile, the view keeps that ask's state.
-            guard ask.id == asked.id else { return }
-            sending = false
+            sending.remove(asked.asking)
+            // Shown for another ask meanwhile, the view keeps that ask's state.
+            guard shown == asked.asking else { return }
             sent = failure == nil
             refusal = failure
             // The agent's line has no room to say why: the session does.
