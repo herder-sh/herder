@@ -795,12 +795,13 @@ impl Mark {
         }
     }
 
-    pub fn glyph(self) -> &'static str {
+    /// The lucide icon of the mark.
+    pub fn icon(self) -> &'static str {
         match self {
-            Self::Ok => "✓",
-            Self::Bad => "✗",
-            Self::Wait => "…",
-            Self::Unknown => "?",
+            Self::Ok => "check",
+            Self::Bad => "x",
+            Self::Wait => "clock",
+            Self::Unknown => "circle-dashed",
         }
     }
 }

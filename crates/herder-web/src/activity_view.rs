@@ -6,6 +6,7 @@ use leptos::prelude::*;
 
 use crate::activity::{self, Summary};
 use crate::app::Ctx;
+use crate::icon::Icon;
 use crate::providers_view::{LoginPanel, Run};
 use crate::sheet::Sheet;
 
@@ -35,9 +36,10 @@ pub fn ActivityRow(ctx: Ctx, open: Callback<()>) -> impl IntoView {
                     title=if summary.needs_you { "A job needs you" } else { "Logins and installs" }
                     on:click=move |_| open.run(())
                 >
-                    <span class="row-icon" aria-hidden="true">
-                        {if summary.open > 0 { "◔" } else if summary.failed { "!" } else { "✓" }}
-                    </span>
+                    <Icon
+                        name={if summary.open > 0 { "loader-circle" } else if summary.failed { "circle-alert" } else { "check" }}
+                        class="row-icon"
+                    />
                     <span class="row-name">{summary.title()}</span>
                 </button>
             }
@@ -101,7 +103,7 @@ pub fn ActivityPanel(ctx: Ctx, close: Callback<()>) -> impl IntoView {
                                         <span class="list-row-title">{run.title()}</span>
                                         <span class="list-row-detail">{standing.text}</span>
                                     </span>
-                                    <span class="chevron" aria-hidden="true">"›"</span>
+                                    <Icon name="chevron-right" class="chevron" />
                                 </button>
                             </li>
                         }

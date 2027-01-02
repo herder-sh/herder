@@ -1240,7 +1240,7 @@ async fn a_person_starts_a_session_in_a_browsed_folder_with_a_skill_and_sorts_th
 
     // The Board, sorted by project, heads it with the project's name.
     click(&root, "button[data-action=board]").await;
-    find_text(&root, ".pane-header h1", "Board").await;
+    find_text(&root, ".pane-header h1", "Sessions").await;
     select(&root, "select[data-action=sort]", "Project").await;
     let heading = find_text(&root, ".board-section .section-heading", "web").await;
     let section = heading.parent_element().unwrap();
@@ -3348,7 +3348,10 @@ async fn the_tasks_board_has_its_columns_lanes_and_area_filter() {
     find_text(&root, ".pane-header h1", "Tasks").await;
     find(&root, ".column[data-col=done] [data-card]").await;
     // What needs the person is the sidebar's red count too.
-    assert_eq!(text_of(&root, ".badge.tasks-needs"), "3");
+    assert_eq!(
+        text_of(&root, "[data-action=\"tasks\"] .badge.needs-you"),
+        "3"
+    );
 
     // Needs you, then the four stages, the latest change first, then by title; a tracker
     // item a task completes is that task's.
@@ -3525,7 +3528,10 @@ async fn to_dos_from_unlinked_basecamp_projects_show_only_when_asked() {
     find(&root, ".column[data-col=done] [data-card]").await;
     // Off at first: Office feeds no herder project, so its to-dos are not on the board, nor
     // in its counts.
-    assert_eq!(text_of(&root, ".badge.tasks-needs"), "3");
+    assert_eq!(
+        text_of(&root, "[data-action=\"tasks\"] .badge.needs-you"),
+        "3"
+    );
     assert_eq!(cards_in(&root, ".column[data-col=todo]").len(), 6);
     assert!(
         root.query_selector("[data-card='basecamp:9101']")
@@ -3546,7 +3552,7 @@ async fn to_dos_from_unlinked_basecamp_projects_show_only_when_asked() {
     find(&root, ".column[data-col=todo] [data-card='basecamp:9101']").await;
     find(&root, ".column[data-col=needs] [data-card='basecamp:9102']").await;
     assert_eq!(cards_in(&root, ".column[data-col=todo]").len(), 7);
-    find_text(&root, ".badge.tasks-needs", "4").await;
+    find_text(&root, "[data-action=\"tasks\"] .badge.needs-you", "4").await;
     let storage = web_sys::window().unwrap().local_storage().unwrap().unwrap();
     assert_eq!(
         storage
@@ -3562,7 +3568,7 @@ async fn to_dos_from_unlinked_basecamp_projects_show_only_when_asked() {
     click(&root, toggle).await;
     gone(&root, "[data-card='basecamp:9101']").await;
     gone(&root, ".tasks.panel-open").await;
-    find_text(&root, ".badge.tasks-needs", "3").await;
+    find_text(&root, "[data-action=\"tasks\"] .badge.needs-you", "3").await;
     assert_eq!(
         storage.get_item("herder.tasksUnlinkedBasecamp").unwrap(),
         None
@@ -3800,7 +3806,10 @@ async fn pending_asks_are_answered_on_the_tasks_board() {
             "entry:t01"
         ]
     );
-    assert_eq!(text_of(&root, ".badge.tasks-needs"), "7");
+    assert_eq!(
+        text_of(&root, "[data-action=\"tasks\"] .badge.needs-you"),
+        "7"
+    );
     let at = |card: &str| format!("[data-card='{card}']");
     assert_eq!(
         text_of(&root, &format!("{} .card-ask", at(approval))),

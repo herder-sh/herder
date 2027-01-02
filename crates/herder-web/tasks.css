@@ -1,40 +1,29 @@
 /* The Tasks board (the approved v3 mockup, apple/HerderKit/DESIGN.md): flat white cards on the
-   grouped grey canvas (lighter cards on near-black in dark), hairlines, the system colours
-   only as a small dot or glyph, and red only for the Needs you count and failed checks. */
+   grouped grey canvas (lighter cards on near-black in dark), hairlines, stages in plain words,
+   the attention dot for Needs you and red only for failed checks. */
 
 :root {
-  --tk-canvas: #f2f2f7;
-  --tk-card: #ffffff;
-  --tk-raised: rgb(0 0 0 / 0.05);
-  --tk-hover: rgb(0 0 0 / 0.03);
-  --tk-stroke: rgb(0 0 0 / 0.08);
-  --tk-stroke-strong: rgb(0 0 0 / 0.14);
-  --tk-text: #1d1d1f;
-  --tk-secondary: #6e6e73;
-  --tk-tertiary: #8e8e93;
-  --tk-accent: #007aff;
-  --tk-grey: #aeaeb2;
-  --tk-blue: #007aff;
-  --tk-indigo: #5e5ce6;
-  --tk-green: #34c759;
-  --tk-red: #ff3b30;
+  /* The shared ramp (style.css); stages are words, so their marks are grey. */
+  --tk-canvas: var(--pane);
+  --tk-card: var(--surface);
+  --tk-raised: var(--selected);
+  --tk-hover: var(--hover);
+  --tk-stroke: var(--stroke);
+  --tk-stroke-strong: var(--stroke-strong);
+  --tk-text: var(--text);
+  --tk-secondary: var(--text-secondary);
+  --tk-tertiary: var(--text-tertiary);
+  --tk-accent: var(--accent-blue);
+  --tk-grey: var(--text-tertiary);
+  --tk-blue: var(--text-secondary);
+  --tk-indigo: var(--text-secondary);
+  --tk-green: var(--text-secondary);
+  --tk-red: var(--danger);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --tk-canvas: #161616;
-    --tk-card: #262626;
-    --tk-raised: rgb(255 255 255 / 0.08);
-    --tk-hover: rgb(255 255 255 / 0.04);
-    --tk-stroke: rgb(255 255 255 / 0.1);
-    --tk-stroke-strong: rgb(255 255 255 / 0.16);
-    --tk-text: #f2f2f7;
-    --tk-secondary: #aeaeb2;
-    --tk-tertiary: #8e8e93;
-    --tk-accent: #0a84ff;
-    --tk-blue: #0a84ff;
-    --tk-green: #30d158;
-    --tk-red: #ff453a;
+    --tk-canvas: var(--canvas);
   }
 }
 
@@ -56,11 +45,11 @@
 .tasks {
   min-height: 100%;
   color: var(--tk-text);
-  font-size: 13px;
+  font-size: var(--text-body);
   padding: 12px 16px 20px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .tasks .icon {
@@ -79,7 +68,7 @@
 }
 
 .tasks .small {
-  font-size: 11px;
+  font-size: var(--text-meta);
 }
 
 .tasks .truncate {
@@ -102,7 +91,7 @@
   white-space: nowrap;
 }
 
-/* Status dots: To do grey, Working blue, Checking indigo, Done green. */
+/* Stage dots, grey: the stage is said in words. */
 .stage-dot {
   width: 7px;
   height: 7px;
@@ -124,22 +113,23 @@
   background: var(--tk-green);
 }
 
+/* The one needs-you count: the attention dot, then the number. */
 .needs-badge {
-  display: inline-grid;
-  place-items: center;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: 8px;
-  background: var(--tk-red);
-  color: #fff;
-  font-size: 10.5px;
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--tk-secondary);
+  font-size: var(--text-meta);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
-.badge.tasks-needs {
-  background: var(--tk-red);
+.needs-badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--needs-you);
 }
 
 /* Buttons: one quiet push button per card, links in the accent. */
@@ -151,11 +141,11 @@
   gap: 4px;
   height: 28px;
   padding: 0 12px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--tk-stroke-strong);
   background: var(--tk-card);
   color: var(--tk-text);
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 500;
   white-space: nowrap;
 }
@@ -170,7 +160,7 @@
 .tasks .primary-button.small {
   height: 22px;
   padding: 0 8px;
-  font-size: 11px;
+  font-size: var(--text-meta);
 }
 
 .tasks .quiet-button:disabled {
@@ -183,7 +173,7 @@
   gap: 4px;
   padding: 0;
   color: var(--tk-accent);
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .tasks .icon-button {
@@ -191,7 +181,7 @@
   place-items: center;
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--tk-secondary);
 }
 
@@ -211,7 +201,7 @@
 .tasks .danger-link {
   color: var(--tk-red);
   padding: 0;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 /* Toolbar */
@@ -225,9 +215,9 @@
 .tasks-counts {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 4px 8px;
   color: var(--tk-secondary);
-  font-size: 12px;
+  font-size: var(--text-meta);
   white-space: nowrap;
 }
 
@@ -273,10 +263,10 @@
   height: 24px;
   padding: 0 6px;
   border: 1px solid var(--tk-stroke-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--tk-card);
   color: var(--tk-text);
-  font-size: 12px;
+  font-size: var(--text-meta);
   max-width: 180px;
 }
 
@@ -285,15 +275,15 @@
   height: 24px;
   padding: 2px;
   border: 1px solid var(--tk-stroke-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--tk-card);
   overflow: visible;
 }
 
 .tasks .segmented.small button {
   padding: 0 8px;
-  border-radius: 4px;
-  font-size: 11px;
+  border-radius: var(--radius-xs);
+  font-size: var(--text-meta);
   color: var(--tk-secondary);
 }
 
@@ -308,9 +298,9 @@
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--tk-stroke-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--tk-card);
-  font-size: 13px;
+  font-size: var(--text-body);
   word-break: normal;
 }
 
@@ -340,10 +330,10 @@
   height: 24px;
   padding: 0 8px;
   border: 1px solid var(--tk-stroke);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--tk-card);
   color: var(--tk-text);
-  font-size: 12px;
+  font-size: var(--text-meta);
   white-space: nowrap;
 }
 
@@ -358,7 +348,7 @@
 .segment-count,
 .section-count {
   color: var(--tk-tertiary);
-  font-size: 11px;
+  font-size: var(--text-meta);
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
@@ -369,22 +359,13 @@
   align-items: center;
   gap: 8px;
   color: var(--tk-secondary);
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .tasks-line.error {
   color: var(--tk-text);
 }
 
-.tasks-line.error > span::before {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 6px;
-  border-radius: 50%;
-  background: var(--tk-red);
-}
 
 .tasks-empty {
   max-width: 440px;
@@ -397,7 +378,7 @@
 }
 
 .tasks-empty h2 {
-  font-size: 15px;
+  font-size: var(--text-page);
   color: var(--tk-text);
 }
 
@@ -421,7 +402,7 @@
 }
 
 .column-head h2 {
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 600;
 }
 
@@ -433,7 +414,7 @@
 
 .done-more {
   padding: 4px 4px 0;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 /* Lanes: a row per area or project across the columns. */
@@ -462,7 +443,7 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 10px 4px 8px;
+  padding: 12px 4px 8px;
   text-align: left;
 }
 
@@ -477,7 +458,7 @@
 }
 
 .lane-title {
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 600;
 }
 
@@ -490,9 +471,9 @@
 
 /* A card: flat, hairline, no tint. */
 .task-card {
-  padding: 10px;
+  padding: 12px;
   border: 1px solid var(--tk-stroke);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--tk-card);
   cursor: pointer;
   min-width: 0;
@@ -512,7 +493,7 @@
 }
 
 .card-title {
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 500;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -525,7 +506,7 @@
   gap: 6px;
   margin-top: 4px;
   color: var(--tk-secondary);
-  font-size: 12px;
+  font-size: var(--text-meta);
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -542,7 +523,7 @@
 .card-place {
   margin-top: 4px;
   color: var(--tk-secondary);
-  font-size: 11px;
+  font-size: var(--text-meta);
 }
 
 .card-live,
@@ -551,7 +532,7 @@
   align-items: center;
   gap: 6px;
   margin-top: 6px;
-  font-size: 11px;
+  font-size: var(--text-meta);
   min-width: 0;
 }
 
@@ -575,12 +556,12 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 4px 8px;
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--tk-stroke);
   color: var(--tk-secondary);
-  font-size: 11px;
+  font-size: var(--text-meta);
 }
 
 .card-checks,
@@ -611,9 +592,9 @@
   height: 14px;
   flex: none;
   border: 1px solid var(--tk-stroke-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: var(--tk-secondary);
-  font-size: 8.5px;
+  font-size: var(--text-figure);
   font-weight: 600;
 }
 
@@ -632,7 +613,7 @@
   box-shadow: -12px 0 32px -16px rgb(0 0 0 / 0.25);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .task-panel:focus {
@@ -654,7 +635,7 @@
 
 .task-panel.page .panel-top .link-button {
   color: var(--tk-accent);
-  font-size: 15px;
+  font-size: var(--text-page);
 }
 
 .panel-head {
@@ -669,7 +650,7 @@
 }
 
 .panel-title h2 {
-  font-size: 15px;
+  font-size: var(--text-page);
   font-weight: 700;
   overflow-wrap: anywhere;
 }
@@ -685,7 +666,7 @@
   align-items: center;
   gap: 6px;
   color: var(--tk-secondary);
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .meta-part {
@@ -698,10 +679,10 @@
   height: 20px;
   padding: 0 4px;
   border: 1px solid var(--tk-stroke-strong);
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   background: transparent;
   color: var(--tk-text);
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .stepper {
@@ -709,7 +690,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: var(--text-meta);
 }
 
 .step {
@@ -750,8 +731,8 @@
   display: flex;
   align-items: baseline;
   gap: 6px;
-  padding: 10px 4px 6px;
-  font-size: 13px;
+  padding: 12px 4px 6px;
+  font-size: var(--text-body);
   font-weight: 600;
 }
 
@@ -761,7 +742,7 @@
   margin: 0;
   padding: 0;
   border: 1px solid var(--tk-stroke);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--tk-card);
   overflow: hidden;
 }
@@ -771,13 +752,13 @@
 }
 
 .tasks .group.padded {
-  padding: 10px 12px;
+  padding: 12px 12px;
 }
 
 .criterion {
   display: flex;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 12px 12px;
 }
 
 .criterion > .icon {
@@ -790,7 +771,7 @@
   display: flex;
   gap: 12px;
   padding: 8px 12px;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .timeline-when {
@@ -803,20 +784,20 @@
 .tasks .footnote {
   padding: 6px 4px 0;
   color: var(--tk-tertiary);
-  font-size: 11px;
+  font-size: var(--text-meta);
 }
 
 .linked-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
   padding: 8px 12px;
   color: var(--tk-text);
   text-align: left;
   text-decoration: none;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .linked-row:hover {
@@ -847,7 +828,7 @@
 .reply-box textarea {
   border: 1px solid var(--tk-stroke-strong);
   background: var(--tk-card);
-  font-size: 13px;
+  font-size: var(--text-body);
   word-break: normal;
 }
 
@@ -861,7 +842,7 @@
 .areas-sheet {
   background: var(--tk-canvas);
   color: var(--tk-text);
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .areas-head {
@@ -869,14 +850,14 @@
   top: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 14px 20px 6px;
+  gap: 8px;
+  padding: 16px 20px 6px;
   background: var(--tk-canvas);
 }
 
 .areas-head h2 {
   flex: 1;
-  font-size: 15px;
+  font-size: var(--text-page);
   font-weight: 700;
 }
 
@@ -906,7 +887,7 @@
 .area-row .reorder .icon-button {
   width: 22px;
   height: 22px;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .area-open {
@@ -942,9 +923,9 @@
   height: 28px;
   padding: 0 8px;
   border: 1px solid var(--tk-stroke-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--tk-card);
-  font-size: 13px;
+  font-size: var(--text-body);
   word-break: normal;
 }
 
@@ -961,7 +942,7 @@
 }
 
 .links-title {
-  padding: 14px 4px 6px;
+  padding: 16px 4px 6px;
 }
 
 .danger-group {
@@ -985,7 +966,7 @@
 .phone-needs {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .needs-row {
@@ -996,9 +977,9 @@
   min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--tk-stroke);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: var(--tk-card);
-  font-size: 15px;
+  font-size: var(--text-page);
   text-align: left;
 }
 
@@ -1018,14 +999,14 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   padding: 2px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--tk-raised);
 }
 
 .tasks .segmented.stages button {
-  padding: 5px 2px;
-  border-radius: 6px;
-  font-size: 11px;
+  padding: 4px 2px;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-meta);
   color: var(--tk-secondary);
   white-space: nowrap;
 }
@@ -1043,7 +1024,7 @@
 
 .tasks.phone .area-chip {
   height: 28px;
-  padding: 0 10px;
+  padding: 0 12px;
 }
 
 .tasks.phone .tasks-search {
@@ -1089,7 +1070,7 @@
 /* As tall as the board's small buttons (button.small). */
 .card-answers .ask-reply input {
   height: 28px;
-  font-size: 11px;
+  font-size: var(--text-meta);
 }
 
 .card-answers .ask-reply input {
@@ -1097,14 +1078,14 @@
   min-width: 0;
   padding: 0 8px;
   border: 1px solid var(--tk-stroke-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--tk-card);
   color: var(--tk-text);
 }
 
 .card-answers .ask-error {
   flex-basis: 100%;
-  font-size: 11px;
+  font-size: var(--text-meta);
 }
 
 /* The View menu's one line reads whole. */

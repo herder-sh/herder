@@ -15,6 +15,7 @@ use leptos::task::spawn_local;
 
 use crate::app::Ctx;
 use crate::hub;
+use crate::icon::Icon;
 use crate::machine::{self, Answer, MODES, UpdateJob, UpdateProgress};
 use crate::passkey::Passkeys;
 use crate::session_view::Opened;
@@ -341,7 +342,7 @@ fn AgentsWorking(machine: Memo<Option<Machine>>, open: Callback<Opened>) -> impl
                                     <span class="session-title">{one.row.title.clone()}</span>
                                     <span class="task-line secondary-text">{line}</span>
                                 </span>
-                                <span class="chevron" aria-hidden="true">"›"</span>
+                                <Icon name="chevron-right" class="chevron" />
                             </button>
                         </li>
                     }
@@ -567,9 +568,9 @@ fn ConnectionCard(ctx: Ctx, machine: Memo<Option<Machine>>) -> impl IntoView {
                         })}
                         <span class="spacer"></span>
                         <button class="icon" title="Move up" aria-label="Move up" disabled=at == 0
-                            on:click=move |_| save.run(raised.clone())>"↑"</button>
+                            on:click=move |_| save.run(raised.clone())><Icon name="arrow-up" /></button>
                         <button class="icon" title="Remove" aria-label="Remove" disabled=only
-                            on:click=move |_| save.run(kept.clone())>"✕"</button>
+                            on:click=move |_| save.run(kept.clone())><Icon name="x" /></button>
                     </li>
                 }
             })
@@ -927,7 +928,7 @@ fn PublicAddresses(ctx: Ctx, host_id: HostId) -> impl IntoView {
                             <span class="spacer"></span>
                             <button class="icon" title="Remove" aria-label=format!("Remove {address}")
                                 disabled=move || busy.get()
-                                on:click=move |_| sync.run(Some(kept.clone()))>"✕"</button>
+                                on:click=move |_| sync.run(Some(kept.clone()))><Icon name="x" /></button>
                         </li>
                     }
                 })

@@ -10,6 +10,7 @@ use leptos::task::spawn_local;
 
 use crate::app::Ctx;
 use crate::fleet::Target;
+use crate::icon::Icon;
 use crate::starting;
 
 /// Add a project: the machine, the folder's path and the browser under it. `added` runs with
@@ -276,10 +277,10 @@ pub fn FolderBrowser(ctx: Ctx, host_id: HostId, picked: RwSignal<String>) -> imp
                 view! {
                     <li class="folder-row" class:picked=is_picked class:repo=repo data-folder=entry.name.clone()>
                         <button class="folder-pick" on:click=pick>
-                            <span class="folder-icon" aria-hidden="true">{if repo { "▣" } else { "▢" }}</span>
+                            <Icon name={if repo { "folder-git-2" } else { "folder" }} class="folder-icon" />
                             <span class="folder-name">{entry.name.clone()}</span>
                             {repo.then(|| view! { <span class="secondary-text folder-kind">"repository"</span> })}
-                            {is_picked.then(|| view! { <span class="folder-check" aria-label="Picked">"✓"</span> })}
+                            {is_picked.then(|| view! { <span class="folder-check" role="img" aria-label="Picked"><Icon name="check" /></span> })}
                         </button>
                         {repo.then(|| view! {
                             <button
@@ -288,7 +289,7 @@ pub fn FolderBrowser(ctx: Ctx, host_id: HostId, picked: RwSignal<String>) -> imp
                                 aria-label="Open the folder"
                                 on:click=move |_| load.run((inside.clone(), false))
                             >
-                                "›"
+                                <Icon name="chevron-right" />
                             </button>
                         })}
                     </li>
@@ -310,7 +311,7 @@ pub fn FolderBrowser(ctx: Ctx, host_id: HostId, picked: RwSignal<String>) -> imp
                         load.run((up, false));
                     }
                 >
-                    "↑"
+                    <Icon name="arrow-up" />
                 </button>
                 <span class="folder-path mono secondary-text"><bdi dir="ltr">{move || listing.with(|l| l.path.clone())}</bdi></span>
                 <Show when=move || loading.get()>

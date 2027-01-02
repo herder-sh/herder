@@ -13,6 +13,7 @@ use leptos::task::spawn_local;
 use crate::app::Ctx;
 use crate::approve::{ApprovalCard, Request};
 use crate::fleet_people;
+use crate::icon::Icon;
 use crate::paste;
 use crate::sheet::{Callout, CopyButton, QrCode, Sheet, Working};
 use crate::sign_in_words::{
@@ -69,7 +70,7 @@ pub fn AddDeviceSheet(
                                 <span class="row-title">{device.label()}</span>
                                 <span class="row-subtitle">{device.detail()}</span>
                             </span>
-                            <span class="row-chevron" aria-hidden="true">"›"</span>
+                            <Icon name="chevron-right" class="row-chevron" />
                         </button>
                     </li>
                 }

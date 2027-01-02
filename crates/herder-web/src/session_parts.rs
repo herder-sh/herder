@@ -14,6 +14,7 @@ use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 
 use crate::fetch::{self, Fetched};
+use crate::icon::Icon;
 use crate::inspector::Tab;
 use crate::markdown;
 use crate::session::{Entry, first_line};
@@ -186,10 +187,10 @@ pub fn FindBar(here: Here) -> impl IntoView {
                 />
                 <span class="find-position secondary-text">{position}</span>
                 <button class="icon-button" title="Previous match" aria-label="Previous match" prop:disabled=none on:click=move |_| step(-1)>
-                    "↑"
+                    <Icon name="arrow-up" />
                 </button>
                 <button class="icon-button" title="Next match" aria-label="Next match" prop:disabled=none on:click=move |_| step(1)>
-                    "↓"
+                    <Icon name="arrow-down" />
                 </button>
                 <button class="link" on:click=move |_| ui.find.set(None)>"Done"</button>
             </div>
@@ -329,7 +330,7 @@ pub fn PrStrip(here: Here) -> impl IntoView {
                     .map(|(mark, word)| {
                         view! {
                             <span class=format!("check {}", mark.class())>
-                                <span class="check-mark" aria-hidden="true">{mark.glyph()}</span>
+                                <Icon name=mark.icon() class="check-mark" />
                                 <span class="check-word">{word}</span>
                             </span>
                         }
@@ -362,7 +363,7 @@ pub fn PrStrip(here: Here) -> impl IntoView {
                                 aria-label="More"
                                 on:click=move |_| menu.update(|open| *open = if *open == Some(number) { None } else { Some(number) })
                             >
-                                "⋯"
+                                <Icon name="ellipsis" />
                             </button>
                             <Show when=move || menu.get() == Some(number)>
                                 <div class="menu" role="menu">
@@ -551,13 +552,13 @@ pub fn QueueTray(here: Here) -> impl IntoView {
                                     before: before.clone(),
                                 })
                             >
-                                {glyph}
+                                <Icon name=glyph />
                             </button>
                         }
                     })
                 };
-                let up = mover(at.checked_sub(1), "Move up", "↑");
-                let down = mover(Some(at + 2), "Move down", "↓");
+                let up = mover(at.checked_sub(1), "Move up", "arrow-up");
+                let down = mover(Some(at + 2), "Move down", "arrow-down");
                 view! {
                     <li class="queued" data-prompt=queued.prompt_id.to_string()>
                         <span class="queued-text">
@@ -583,7 +584,7 @@ pub fn QueueTray(here: Here) -> impl IntoView {
                                 data-action="remove-queued"
                                 on:click=command(|session_id, prompt_id| CommandBody::RemoveQueued { session_id, prompt_id })
                             >
-                                "×"
+                                <Icon name="x" />
                             </button>
                         </span>
                     </li>
@@ -649,7 +650,7 @@ pub fn MessageImages(here: Here, attachments: Vec<Attachment>) -> impl IntoView 
             let tip = name.clone();
             view! {
                 <span class="file-chip" title=tip>
-                    <span aria-hidden="true">"▤ "</span>
+                    <Icon name="file" />
                     {name}
                     <span class="secondary-text">{format!(" · {}", transcript::size(file.size))}</span>
                 </span>
@@ -685,7 +686,7 @@ pub fn ImageViewer(here: Here) -> impl IntoView {
                             <h2>"Image"</h2>
                             <p class="secondary-text">{subtitle}</p>
                         </div>
-                        <button class="icon-button" aria-label="Close" title="Close" on:click=move |_| close()>"×"</button>
+                        <button class="icon-button" aria-label="Close" title="Close" on:click=move |_| close()><Icon name="x" /></button>
                     </header>
                     <div class="viewer-body">
                         <img
@@ -882,7 +883,7 @@ pub fn FailureCard(here: Here, at: usize) -> impl IntoView {
         view! {
             <section class="entry failure-card" class:red=red data-entry=at aria-label="Failed turn">
                 <header class="failure-head">
-                    <span class="failure-icon" aria-hidden="true">{if failure.class == ErrorClass::LimitReached { "⧗" } else { "!" }}</span>
+                    <span class="failure-icon" aria-hidden="true"><Icon name={if failure.class == ErrorClass::LimitReached { "hourglass" } else { "circle-alert" }} /></span>
                     <h3>{title}</h3>
                     {count}
                     <button
@@ -891,7 +892,7 @@ pub fn FailureCard(here: Here, at: usize) -> impl IntoView {
                         aria-label="Close"
                         on:click=move |_| here.ui.dismissed.update(|d| { d.insert(at); })
                     >
-                        "×"
+                        <Icon name="x" />
                     </button>
                 </header>
                 <p class="failure-message">{message}</p>
@@ -972,7 +973,7 @@ pub fn ChildrenCard(here: Here, at: usize) -> impl IntoView {
                                 <span class="child-title">{title.clone()}</span>
                                 <span class="child-caption secondary-text" title=task.clone()>{caption}</span>
                             </span>
-                            <span class="chevron" aria-hidden="true">"›"</span>
+                            <Icon name="chevron-right" class="chevron" />
                         </button>
                     </li>
                 }
@@ -1095,7 +1096,7 @@ pub fn AgentsReported(here: Here, at: usize) -> impl IntoView {
                 }
             >
                 {label}
-                <span class="chevron" aria-hidden="true">" ›"</span>
+                <Icon name="chevron-right" class="chevron" />
             </button>
         }
         .into_any()

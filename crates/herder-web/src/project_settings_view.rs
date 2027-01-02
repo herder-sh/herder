@@ -17,6 +17,7 @@ use wasm_bindgen::JsCast;
 
 use crate::app::Ctx;
 use crate::composer::provider_name;
+use crate::icon::Icon;
 use crate::integrations_view::send;
 use crate::project_settings::{self as settings, BACKGROUNDS, Reach};
 use crate::session::{MODES, mode_label};
@@ -58,7 +59,7 @@ pub fn ProjectList(ctx: Ctx, host_id: HostId, open: Callback<ProjectId>) -> impl
                                     <span class="list-row-title">{name}</span>
                                     <span class="list-row-detail mono">{shown}</span>
                                 </span>
-                                <span class="chevron" aria-hidden="true">"›"</span>
+                                <Icon name="chevron-right" class="chevron" />
                             </button>
                         </li>
                     }
@@ -332,7 +333,7 @@ pub fn ProjectSettingsPage(
                             <span class="list-row-title">{skills}</span>
                             <span class="list-row-detail">"The library and MCP servers are set per machine"</span>
                         </span>
-                        <span class="chevron" aria-hidden="true">"›"</span>
+                        <Icon name="chevron-right" class="chevron" />
                     </button>
                 </div>
             </section>

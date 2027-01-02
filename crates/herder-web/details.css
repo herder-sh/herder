@@ -52,7 +52,7 @@ textarea.instructions {
   min-height: 110px;
   max-height: 280px;
   resize: vertical;
-  padding: 10px 12px;
+  padding: 12px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--card);
@@ -71,7 +71,7 @@ textarea.instructions {
 .field-foot .caption {
   flex: 1;
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .caption.error {
@@ -106,14 +106,14 @@ textarea.instructions {
   width: 44px;
   height: 44px;
   flex: none;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   background: var(--secondary);
   display: grid;
   place-items: center;
   overflow: hidden;
   font-weight: 600;
-  font-size: 18px;
+  font-size: var(--text-large);
 }
 
 .project-tile img {
@@ -131,12 +131,12 @@ textarea.instructions {
 }
 
 .callout.info {
-  border: 1px solid var(--info);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
 }
 
 .callout.danger {
-  border: 1px solid var(--destructive);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   color: var(--destructive);
 }
@@ -150,10 +150,10 @@ label.file-button {
   display: inline-flex;
   align-items: center;
   min-height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
+  padding: 0 12px;
+  font-size: var(--text-meta);
   font-weight: 550;
-  border-radius: calc(var(--radius) - 2px);
+  border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--secondary);
   cursor: pointer;
@@ -181,11 +181,17 @@ label.file-button input[type="file"] {
   margin-top: 8px;
 }
 
-/* Activity: amber while a job waits on the person. */
+/* Activity: the attention dot after its name while a job waits on the person. */
 
-.sidebar .row.needs-you .row-icon,
-.sidebar .row.needs-you .row-name {
-  color: var(--warning);
+.sidebar .row.needs-you .row-name::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 8px;
+  border-radius: 50%;
+  background: var(--needs-you);
+  vertical-align: middle;
 }
 
 /* Commenting on a passage. */
@@ -216,7 +222,7 @@ label.file-button input[type="file"] {
 
 .passage-quote.code {
   font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 @media (max-width: 720px) {
