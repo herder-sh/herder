@@ -259,6 +259,7 @@ impl SessionManager {
                 text,
                 images: Vec::new(),
                 files: Vec::new(),
+                reply_to: None,
             },
         )
         .await

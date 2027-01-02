@@ -220,6 +220,7 @@ async fn a_sent_prompt_is_traced_from_the_app_through_the_daemon_to_its_turn() {
                 text: "Hello.".into(),
                 images: Vec::new(),
                 files: Vec::new(),
+                reply_to: None,
             },
             format!("00-{APP_TRACE}-{APP_SPAN}-01"),
         )

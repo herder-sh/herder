@@ -4998,6 +4998,57 @@
       }
     },
     {
+      "name": "reply",
+      "description": "Answer a message of your person's in your chat, quoting the words of it you answer at the top of your message, as a chat app's reply does: one `reply` per request of a message, to its `task` (or the `message`), with the words that ask for it as `quote`. Later news on a task (merged, deployed, blocked, needs their decision) is a `reply` to its task too. It is posted at once, to the app and to the Slack or Telegram thread your turn answers in; once your replies say it all, end the turn with only `(quiet)`. A greeting, a summary across tasks and the answer to a message that made no task are plain messages. Never put a secret, a login code or a token in it. Fails with `not_found` for a task or message herder does not know here.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "description": "The message of your person's it answers, by its id, as a task's `from` or herder's\nnotes name it. Give this or `task`; with neither, the message your turn answers.",
+            "type": "string"
+          },
+          "quote": {
+            "description": "The words of that message your reply answers, copied exactly, e.g. \"upgrade Stripe\nto v15\". herder keeps them only when the message holds them, and quotes the start of\nthe message otherwise.",
+            "type": "string"
+          },
+          "task": {
+            "description": "The task it is about, from your ledger: it answers the message of your person's the\ntask came from, its first `from`. Give this or `message`.",
+            "type": "string"
+          },
+          "text": {
+            "description": "What you say to your person, as Markdown.",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "text"
+        ]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "item_id": {
+            "description": "Your message, as the chat holds it.",
+            "type": "string"
+          },
+          "message": {
+            "description": "The message of your person's it answers.",
+            "type": "string"
+          },
+          "quote": {
+            "description": "The words of it your reply quotes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "message",
+          "quote"
+        ]
+      }
+    },
+    {
       "name": "check",
       "description": "Check a task of your person's against its acceptance criteria, only when you were asked to check it by its id, and never one you worked on. `read` it, check each criterion yourself (run the tests, look at the app, read the diff), and `record` what you found as you go: `passed`, `failed`, or `needs_person` for what only a person can judge, each with one line of evidence. Then `record` with `finished`: all passed makes the task done, a failure sends it back to its agent. Returns the task.",
       "inputSchema": {

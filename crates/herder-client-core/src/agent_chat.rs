@@ -9,8 +9,15 @@
 //! A turn herder set aside to have the agent answer a newer message is not one that was stopped:
 //! one a note started stays hidden, and the turn that goes on with the work shows what it says.
 //!
+//! The agent answers a message's requests with replies that quote them (Decided in #1782): an
+//! agent message with `reply_to`. A reply is for the person whatever started its turn, so it
+//! shows at once, even in a turn a note started that ends with `(quiet)`. [`replies_to`] counts
+//! the replies each of the person's messages got, for its "N replies".
+//!
 //! An app folds each event of the chat's session through [`agent_turn_after`], keeps the
 //! [`AgentTurn`] of each turn by its id, and asks it how to show the turn and its items.
+
+use std::collections::HashMap;
 
 use herder_protocol::{Event, EventBody, Item, ItemBody, ItemId, QUIET_REPLY, TurnId};
 
@@ -42,6 +49,9 @@ pub struct AgentTurn {
     /// Whether that message only says that the person need hear nothing; with no message, that
     /// herder set the turn aside for a newer message of the person's.
     pub quiet: bool,
+    /// Its latest reply: a message of the agent's answering one of the chat's, with
+    /// `reply_to`, which the person sees whatever started the turn.
+    pub replied: Option<ItemId>,
 }
 
 /// How a personal agent's chat shows a turn, or an item of one.
@@ -67,6 +77,7 @@ impl AgentTurn {
             ended: false,
             reply: None,
             quiet: false,
+            replied: None,
         }
     }
 
@@ -84,6 +95,9 @@ impl AgentTurn {
             ItemBody::AssistantMessage { text } if !text.trim().is_empty() => {
                 self.reply = Some(item.id.clone());
                 self.quiet = text.trim() == QUIET_REPLY;
+                if item.reply_to.is_some() {
+                    self.replied = Some(item.id.clone());
+                }
             }
             // Whatever it says, it says in the later turn.
             ItemBody::ToolCall { name, .. } if name == SET_ASIDE => {
@@ -98,7 +112,10 @@ impl AgentTurn {
     pub fn view(&self) -> AgentView {
         if self.person || !self.noted {
             AgentView::Shown
-        } else if self.reached || (self.ended && self.reply.is_some() && !self.quiet) {
+        } else if self.reached
+            || self.replied.is_some()
+            || (self.ended && self.reply.is_some() && !self.quiet)
+        {
             AgentView::Folded
         } else {
             AgentView::Hidden
@@ -113,6 +130,8 @@ impl AgentTurn {
             ItemBody::UserMessage { .. } if item.agent_message.is_some() => AgentView::Folded,
             ItemBody::UserMessage { .. } => AgentView::Shown,
             _ if view == AgentView::Shown => view,
+            // A reply is for the person as soon as it is said.
+            ItemBody::AssistantMessage { .. } if item.reply_to.is_some() => AgentView::Shown,
             // Only what the turn came to is for the person, not how it got there.
             ItemBody::AssistantMessage { .. }
                 if self.ended && !self.quiet && self.reply.as_ref() == Some(&item.id) =>
@@ -167,6 +186,25 @@ pub fn agent_turn_after(turn: Option<AgentTurn>, event: &Event) -> Option<AgentT
     Some(turn)
 }
 
+/// The replies each message of the chat got, by the message's id: the agent's messages of the
+/// main conversation whose `reply_to` names it, in the order of `items`. A message with none
+/// is left out. An app shows "N replies" under a message of the person's with the count, and
+/// the message with only these when it is tapped.
+pub fn replies_to<'a>(items: impl IntoIterator<Item = &'a Item>) -> HashMap<ItemId, Vec<ItemId>> {
+    let mut replies: HashMap<ItemId, Vec<ItemId>> = HashMap::new();
+    for item in items {
+        if let (Some(reply_to), None, ItemBody::AssistantMessage { .. }) =
+            (&item.reply_to, &item.parent_call_id, &item.body)
+        {
+            replies
+                .entry(reply_to.item_id.clone())
+                .or_default()
+                .push(item.id.clone());
+        }
+    }
+    replies
+}
+
 /// What the chat's folded line says of `item`, a message the person did not write.
 pub fn note_line(item: &Item) -> String {
     item.agent_message
@@ -201,6 +239,7 @@ mod tests {
             }),
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: ItemId::new(id),
             turn_id: TurnId::new(turn),
             body,
@@ -222,6 +261,17 @@ mod tests {
             ItemBody::AssistantMessage { text: text.into() },
             false,
         )
+    }
+
+    fn reply(turn: &str, id: &str, to: &str, text: &str) -> Item {
+        Item {
+            reply_to: Some(Box::new(herder_protocol::ReplyTo {
+                item_id: ItemId::new(to),
+                quote: Some("upgrade Stripe".into()),
+                task: None,
+            })),
+            ..says(turn, id, text)
+        }
     }
 
     fn added(item: &Item) -> EventBody {
@@ -434,5 +484,66 @@ mod tests {
         let mine = user("t1", "m", false);
         let turn = after(None, vec![started("t1"), added(&mine)]);
         assert_eq!(turn.view(), AgentView::Shown);
+    }
+
+    #[test]
+    fn a_note_turn_that_replies_and_ends_quiet_shows_its_replies() {
+        let note = user("t1", "n", true);
+        let (passing, answer) = (
+            says("t1", "p", "Let me look."),
+            reply("t1", "r", "m", "Merged."),
+        );
+        let quiet = says("t1", "q", "(quiet)");
+        // The reply shows as soon as it is said, while the turn runs.
+        let running = after(None, vec![added(&note), started("t1"), added(&passing)]);
+        assert_eq!(running.view(), AgentView::Hidden);
+        let running = after(Some(running), vec![added(&answer)]);
+        assert_eq!(running.view(), AgentView::Folded);
+        assert_eq!(running.item_view(&answer), AgentView::Shown);
+        assert_eq!(running.item_view(&passing), AgentView::Hidden);
+        // Ended with `(quiet)`, the turn still shows its reply, and only that.
+        let ended = after(Some(running), vec![added(&quiet), completed("t1")]);
+        assert_eq!(ended.replied, Some(ItemId::new("r")));
+        assert_eq!(ended.view(), AgentView::Folded);
+        assert_eq!(ended.item_view(&note), AgentView::Folded);
+        assert_eq!(ended.item_view(&answer), AgentView::Shown);
+        assert_eq!(ended.item_view(&passing), AgentView::Hidden);
+        assert_eq!(ended.item_view(&quiet), AgentView::Hidden);
+        // A quiet note turn without one stays hidden.
+        let hidden = after(
+            Some(ended),
+            vec![
+                added(&user("t2", "n2", true)),
+                added(&says("t2", "q2", "(quiet)")),
+                completed("t2"),
+            ],
+        );
+        assert_eq!(hidden.replied, None);
+        assert_eq!(hidden.view(), AgentView::Hidden);
+    }
+
+    #[test]
+    fn replies_are_counted_per_message_in_order() {
+        let mut child = reply("t1", "c", "m1", "inside a helper");
+        child.parent_call_id = Some(ItemId::new("call"));
+        let mine = Item {
+            reply_to: reply("t2", "x", "a", "").reply_to,
+            ..user("t2", "m2", false)
+        };
+        let items = [
+            user("t1", "m1", false),
+            reply("t1", "a", "m1", "On it."),
+            reply("t1", "b", "m1", "14 days."),
+            says("t1", "q", "(quiet)"),
+            child,
+            mine,
+            reply("t3", "d", "m1", "Merged."),
+            reply("t3", "e", "m2", "Will do."),
+        ];
+        let replies = replies_to(&items);
+        assert_eq!(replies.len(), 2);
+        let ids = |ids: &[&str]| ids.iter().map(|id| ItemId::new(*id)).collect::<Vec<_>>();
+        assert_eq!(replies[&ItemId::new("m1")], ids(&["a", "b", "d"]));
+        assert_eq!(replies[&ItemId::new("m2")], ids(&["e"]));
     }
 }

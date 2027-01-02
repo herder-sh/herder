@@ -339,6 +339,7 @@ mod tests {
                     head_sha: None,
                 }),
                 parent_call_id: None,
+                reply_to: None,
                 id: ItemId::new("i"),
                 turn_id: TurnId::new("t"),
                 body,

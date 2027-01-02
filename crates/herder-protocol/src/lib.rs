@@ -61,7 +61,8 @@ pub use client::{ClientHello, ClientMessage, Command, CommandBody, Cursor, Histo
 pub use event::{
     AgentMessage, Answer, Answerer, ApprovalDecision, ApprovalOutcome, ArtifactVersion, CiStatus,
     ErrorClass, EscalationReason, Event, EventBody, FollowUp, FollowUpReason, Item, ItemBody,
-    Mergeable, PrState, PullRequest, ReviewStatus, Route, SessionStatus, TitleSource, TurnError,
+    MAX_REPLY_QUOTE_CHARS, Mergeable, PrState, PullRequest, ReplyTo, ReviewStatus, Route,
+    SessionStatus, TitleSource, TurnError,
 };
 pub use hub_sessions::{
     HubMachine, HubSessions, HubSessionsOutcome, HubSessionsRequest, SessionAnswer,

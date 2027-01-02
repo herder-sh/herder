@@ -370,6 +370,9 @@ pub(crate) fn notification(
                 return None;
             };
             let mut reply = None;
+            // The turn's latest `reply` of a personal agent's, which is for its person
+            // whatever started the turn.
+            let mut replied = None;
             let mut by_user = false;
             // The prompt an agent's turn goes on with, once it was set aside.
             let mut again = None;
@@ -388,8 +391,13 @@ pub(crate) fn notification(
                     continue;
                 }
                 match item.body {
-                    ItemBody::AssistantMessage { text } if reply.is_none() => {
-                        reply = Some(plain(&text));
+                    ItemBody::AssistantMessage { text } => {
+                        if item.reply_to.is_some() && replied.is_none() {
+                            replied = Some(plain(&text));
+                        }
+                        if reply.is_none() {
+                            reply = Some(plain(&text));
+                        }
                     }
                     ItemBody::UserMessage { .. } => {
                         let message = item.agent_message.as_ref();
@@ -403,11 +411,17 @@ pub(crate) fn notification(
                     _ => {}
                 }
             }
+            let ends_quiet = reply.as_deref() == Some(herder_protocol::QUIET_REPLY);
             // Nothing was left to do: the person heard it already.
-            let quiet = again.is_some() && reply.as_deref() == Some(herder_protocol::QUIET_REPLY);
-            if !by_user || quiet {
+            let quiet = again.is_some() && ends_quiet && replied.is_none();
+            if !(by_user || replied.is_some()) || quiet {
                 return None;
             }
+            // A turn that said all in its replies says its last one.
+            let reply = match ends_quiet || reply.is_none() {
+                true => replied,
+                false => reply,
+            };
             reply
                 .filter(|reply| !reply.is_empty())
                 .unwrap_or_else(|| "Done".to_owned())
@@ -632,6 +646,7 @@ mod tests {
                 agent_message: None,
                 follow_up: None,
                 parent_call_id: None,
+                reply_to: None,
                 id: ItemId::new(format!("i-{turn}")),
                 turn_id: TurnId::new(turn),
                 body,
@@ -810,6 +825,74 @@ mod tests {
         };
         assert_eq!(
             notification(&host, &child, &window, Trigger::Answered(8)),
+            None
+        );
+    }
+
+    #[test]
+    fn a_turn_that_says_it_all_in_replies_pushes_its_last_reply() {
+        let host = HostId::new("h1");
+        let reply = |seq: u64, id: &str, text: &str| {
+            let mut body = item("t1", ItemBody::AssistantMessage { text: text.into() });
+            if let EventBody::ItemAdded { item } = &mut body {
+                item.id = ItemId::new(id);
+                item.reply_to = Some(Box::new(herder_protocol::ReplyTo {
+                    item_id: ItemId::new("i-t1"),
+                    quote: None,
+                    task: None,
+                }));
+            }
+            record(seq, None, body)
+        };
+        let ended = |seq: u64| {
+            record(
+                seq,
+                None,
+                EventBody::TurnCompleted {
+                    turn_id: TurnId::new("t1"),
+                    usage: None,
+                },
+            )
+        };
+        // The person's message, two replies and `(quiet)`: the last reply, not `(quiet)`.
+        let mut window = answered_turn(1, "t1", Some("u1"), "(quiet)");
+        window.truncate(2);
+        window.extend([
+            reply(3, "r1", "On it."),
+            reply(4, "r2", "**Merged** #418."),
+            record(
+                5,
+                None,
+                item(
+                    "t1",
+                    ItemBody::AssistantMessage {
+                        text: "(quiet)".into(),
+                    },
+                ),
+            ),
+            ended(6),
+        ]);
+        let pushed = notification(&host, &summary(), &window, Trigger::Answered(6));
+        assert_eq!(pushed.map(|push| push.body), Some("Merged #418.".into()));
+
+        // A turn no person's message started pushes its reply too: news on a task.
+        window[0] = record(
+            1,
+            None,
+            item(
+                "t1",
+                ItemBody::UserMessage {
+                    text: "[herder] PR 418 merged".into(),
+                    attachments: Vec::new(),
+                },
+            ),
+        );
+        let pushed = notification(&host, &summary(), &window, Trigger::Answered(6));
+        assert_eq!(pushed.map(|push| push.body), Some("Merged #418.".into()));
+        // Without one it pushes nothing, as before.
+        window.retain(|record| record.seq != 3 && record.seq != 4);
+        assert_eq!(
+            notification(&host, &summary(), &window, Trigger::Answered(6)),
             None
         );
     }

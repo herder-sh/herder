@@ -293,6 +293,7 @@ impl ToolHandler for TaskTools {
                     success(manager.start_session(caller, input).await)
                 }
                 ToolCall::Promote(input) => success(manager.promote(caller, input).await),
+                ToolCall::Reply(input) => success(manager.reply(caller, input).await),
                 ToolCall::Check(input) => success(manager.check(caller, input).await),
             };
             result.unwrap_or_else(CallToolResult::from)
@@ -1212,6 +1213,7 @@ mod tests {
             agent_message: None,
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: ItemId::new("item"),
             turn_id: TurnId::new("turn"),
             body: ItemBody::UserMessage {

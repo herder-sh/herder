@@ -209,6 +209,9 @@ pub struct Turns {
     running: bool,
     /// The latest message of the turn, as Markdown.
     message: String,
+    /// The latest reply of the turn, as Markdown: what a turn that says all in its replies
+    /// came to.
+    replied: String,
     /// The latest turn that ended with something for the person: its end, and its last message.
     finished: Option<(Seq, String)>,
     /// When the latest turn ended, whatever it was; 0 before any did.
@@ -221,15 +224,25 @@ impl Turns {
         self.turn = agent_turn_after(self.turn.take(), event);
         let Some(turn) = &self.turn else { return };
         match &event.body {
-            EventBody::ItemAdded { item } if turn.reply.as_ref() == Some(&item.id) => {
+            EventBody::ItemAdded { item } => {
                 if let ItemBody::AssistantMessage { text } = &item.body {
-                    self.message.clone_from(text);
+                    if turn.reply.as_ref() == Some(&item.id) {
+                        self.message.clone_from(text);
+                    }
+                    if turn.replied.as_ref() == Some(&item.id) {
+                        self.replied.clone_from(text);
+                    }
                 }
             }
             EventBody::TurnStarted { .. } => self.running = true,
             EventBody::TurnCompleted { .. } => {
-                if turn.view() != AgentView::Hidden && turn.reply.is_some() && !turn.quiet {
-                    self.finished = Some((event.seq, self.message.clone()));
+                // A turn that replied has news even when it ends `(quiet)`: its last reply.
+                if turn.view() != AgentView::Hidden {
+                    if turn.reply.is_some() && !turn.quiet {
+                        self.finished = Some((event.seq, self.message.clone()));
+                    } else if turn.replied.is_some() {
+                        self.finished = Some((event.seq, self.replied.clone()));
+                    }
                 }
                 (self.running, self.ended) = (false, event.seq);
             }
@@ -642,6 +655,7 @@ mod tests {
                 }),
                 follow_up: None,
                 parent_call_id: None,
+                reply_to: None,
                 id: ItemId::new(id),
                 turn_id: TurnId::new(turn),
                 body,
@@ -700,6 +714,63 @@ mod tests {
         assert_eq!(kept, seen);
         assert!(kept.is_of(&SessionId::new("agent")));
         assert_eq!(Seen::read("nonsense"), None);
+    }
+
+    #[test]
+    fn a_note_turn_whose_replies_show_is_news_though_it_ends_quiet() {
+        let mut turns = Turns::default();
+        let seen = Seen::met(SessionId::new("agent"), 0);
+        let event = |seq, body| Event {
+            session_id: SessionId::new("agent"),
+            seq,
+            at: Timestamp::UNIX_EPOCH,
+            by: None,
+            body,
+        };
+        let item = |id: &str, note: bool, body| EventBody::ItemAdded {
+            item: Item {
+                agent_message: note.then(|| AgentMessage {
+                    sender_session_id: SessionId::new("helper"),
+                    message_id: "m".into(),
+                    hop_count: 1,
+                    permission_ceiling: PermissionMode::FullAccess,
+                    note: None,
+                }),
+                follow_up: None,
+                parent_call_id: None,
+                reply_to: (id == "r").then(|| {
+                    Box::new(herder_protocol::ReplyTo {
+                        item_id: ItemId::new("mine"),
+                        quote: Some("upgrade Stripe".into()),
+                        task: None,
+                    })
+                }),
+                id: ItemId::new(id),
+                turn_id: TurnId::new("t1"),
+                body,
+            },
+        };
+        let user = ItemBody::UserMessage {
+            text: "note".into(),
+            attachments: Vec::new(),
+        };
+        let says = |text: &str| ItemBody::AssistantMessage { text: text.into() };
+        let bodies = [
+            EventBody::TurnStarted {
+                turn_id: TurnId::new("t1"),
+            },
+            item("n", true, user),
+            item("r", false, says("Merged #418.")),
+            item("q", false, says("(quiet)")),
+            EventBody::TurnCompleted {
+                turn_id: TurnId::new("t1"),
+                usage: None,
+            },
+        ];
+        for (seq, body) in (1..).zip(bodies) {
+            turns.event(&event(seq, body));
+        }
+        assert_eq!(seen.news(&turns).as_deref(), Some("Merged #418."));
     }
 
     #[test]

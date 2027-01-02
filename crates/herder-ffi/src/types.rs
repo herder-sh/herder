@@ -34,18 +34,19 @@ use herder_protocol::{
     PromptFile, PromptId, Provider, ProviderBinary, ProviderLogin, ProviderLoginState,
     ProviderModel, ProviderReload, ProviderStatus, PublishedArtifact, PullRequest, PushEnvironment,
     PushRegistration, QuestionId, QueuedPrompt, RefusedPasskey, RegistrationResponse, Relay,
-    RelayGrant, RemoteAccess, RemoteAccessSettings, ResourceSettings, ReviewStatus, Role, Route,
-    RouteState, RouteStatus, RunFor, RunId, RunRef, RunState, Schedule, ScheduleId, ScheduleRun,
-    ScheduleSpec, ScheduleSummary, ScheduleTime, ScheduledJobs, SecretAccess, SecretInfo,
-    SecretRef, SecretRequest, SecretSet, SecretStoreRequest, SecretValue, SessionAnswerBody,
-    SessionHead, SessionId, SessionOrigin, SessionSkill, SessionStatus, SessionUsage, SignIn,
-    SignInPass, SignInRefusal, SkillFile, SkillReload, SkillSource, SkillsStatus, TaskRef,
-    TaskSection, TaskSource, TaskState, TelemetrySettings, Terminal, TerminalId, TerminalPurpose,
-    ThreadLink, Timestamp, TitleSettings, TitleSource, Tracker, TrackerAuth, TrackerConnection,
-    TrackerIntegration, TrackerList, TrackerProject, TrackerTask, TurnError, TurnId, TurnUsage,
-    UpdateStage, UpdateWhen, UsagePeriod, UsageTotal, UsageWindow, UserDevice, UserId, UserInfo,
-    WaitReason, WebArtifactSettings, WebArtifactStorage, WebArtifacts, WebArtifactsCheck,
-    WebArtifactsProbe, WireGuardEnrollment, WireGuardOffer, WireGuardPass, WireGuardSettings,
+    RelayGrant, RemoteAccess, RemoteAccessSettings, ReplyTo, ResourceSettings, ReviewStatus, Role,
+    Route, RouteState, RouteStatus, RunFor, RunId, RunRef, RunState, Schedule, ScheduleId,
+    ScheduleRun, ScheduleSpec, ScheduleSummary, ScheduleTime, ScheduledJobs, SecretAccess,
+    SecretInfo, SecretRef, SecretRequest, SecretSet, SecretStoreRequest, SecretValue,
+    SessionAnswerBody, SessionHead, SessionId, SessionOrigin, SessionSkill, SessionStatus,
+    SessionUsage, SignIn, SignInPass, SignInRefusal, SkillFile, SkillReload, SkillSource,
+    SkillsStatus, TaskRef, TaskSection, TaskSource, TaskState, TelemetrySettings, Terminal,
+    TerminalId, TerminalPurpose, ThreadLink, Timestamp, TitleSettings, TitleSource, Tracker,
+    TrackerAuth, TrackerConnection, TrackerIntegration, TrackerList, TrackerProject, TrackerTask,
+    TurnError, TurnId, TurnUsage, UpdateStage, UpdateWhen, UsagePeriod, UsageTotal, UsageWindow,
+    UserDevice, UserId, UserInfo, WaitReason, WebArtifactSettings, WebArtifactStorage,
+    WebArtifacts, WebArtifactsCheck, WebArtifactsProbe, WireGuardEnrollment, WireGuardOffer,
+    WireGuardPass, WireGuardSettings,
 };
 use serde_json::Value as Json;
 
@@ -551,6 +552,9 @@ pub struct AgentTurn {
     pub ended: bool,
     pub reply: Option<ItemId>,
     pub quiet: bool,
+    // Defaulted, so Swift and Kotlin code that builds a turn need not name it.
+    #[uniffi(default = None)]
+    pub replied: Option<ItemId>,
 }
 
 #[uniffi::remote(Enum)]
@@ -619,9 +623,21 @@ pub struct Item {
     #[uniffi(default = None)]
     pub follow_up: Option<FollowUp>,
     pub parent_call_id: Option<ItemId>,
+    // Defaulted, so Swift and Kotlin code that builds an item need not name it.
+    #[uniffi(default = None)]
+    pub reply_to: Option<Box<ReplyTo>>,
     pub id: ItemId,
     pub turn_id: TurnId,
     pub body: ItemBody,
+}
+
+#[uniffi::remote(Record)]
+pub struct ReplyTo {
+    pub item_id: ItemId,
+    #[uniffi(default = None)]
+    pub quote: Option<String>,
+    #[uniffi(default = None)]
+    pub task: Option<LedgerEntryId>,
 }
 
 #[uniffi::remote(Enum)]
@@ -799,6 +815,8 @@ pub enum CommandBody {
         text: String,
         images: Vec<Image>,
         files: Vec<PromptFile>,
+        #[uniffi(default = None)]
+        reply_to: Option<ReplyTo>,
     },
     GetAttachment {
         session_id: SessionId,

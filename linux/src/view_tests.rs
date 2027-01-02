@@ -293,6 +293,7 @@ fn the_composer_sends_prompts_which_wait_marked_until_they_join() {
             text: "Also add a changelog entry.".to_owned(),
             files: Vec::new(),
             images: Vec::new(),
+            reply_to: None,
         }]
     );
     // A turn runs: the prompt waits, queued.
@@ -426,12 +427,14 @@ fn the_composer_attaches_images_and_sends_them_with_the_prompt() {
                 text: "The layout is off here.".to_owned(),
                 files: Vec::new(),
                 images: vec![image(blue)],
+                reply_to: None,
             },
             CommandBody::SendPrompt {
                 session_id: SessionId::new("s-api"),
                 text: String::new(),
                 files: Vec::new(),
                 images: vec![image(red)],
+                reply_to: None,
             },
         ]
     );
@@ -461,6 +464,7 @@ fn a_prompt_sent_while_its_image_loads_takes_the_image() {
                 media_type: "image/png".to_owned(),
                 data: Bytes(red),
             }],
+            reply_to: None,
         }]
     );
 }
@@ -4072,6 +4076,7 @@ fn a_turn_for_the_agent_alone_shows_nothing_while_it_runs() {
             agent_message: None,
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: ItemId::new("i6"),
             turn_id: TurnId::new("t2"),
             body: ItemBody::AssistantMessage { text: text.into() },

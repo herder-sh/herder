@@ -113,6 +113,7 @@ pub fn transcript(items: Vec<Item>, budget: usize) -> Vec<Item> {
         agent_message: None,
         follow_up: None,
         parent_call_id: None,
+        reply_to: None,
         id: ItemId::new(NOTE_ID),
         turn_id: head
             .as_ref()

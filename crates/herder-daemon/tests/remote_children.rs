@@ -56,6 +56,7 @@ impl Adapter for Echo {
                         agent_message: None,
                         follow_up: None,
                         parent_call_id: None,
+                        reply_to: None,
                         id: ItemId::new(format!("item-{turn_id}")),
                         turn_id: turn_id.clone(),
                         body: ItemBody::AssistantMessage { text },
@@ -428,6 +429,7 @@ impl Daemon {
             text: "Plan.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         };
         self.sessions
             .handle(self.owner.clone(), prompt)

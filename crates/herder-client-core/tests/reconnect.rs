@@ -446,6 +446,7 @@ async fn a_daemon_killed_mid_turn_leaves_no_gap_and_no_duplicate() {
         text: text.into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     let sent = client.send(host.clone(), prompt("First.")).await.unwrap();
     assert_eq!(sent, CommandResult::Applied);
@@ -1790,6 +1791,7 @@ async fn signing_in_fails_on_a_wrong_fingerprint_and_saves_nothing() {
                 text: "Hi.".into(),
                 images: Vec::new(),
                 files: Vec::new(),
+                reply_to: None,
             },
         )
         .await
@@ -2560,6 +2562,7 @@ async fn a_prompt_too_large_to_send_fails_at_once_and_keeps_the_connection() {
             })
             .collect(),
         files: Vec::new(),
+        reply_to: None,
     };
 
     // Five images, each as large as one may be: over a message's limit as base64.
@@ -2670,6 +2673,7 @@ async fn a_ten_minute_suspension_resumes_without_a_gap() {
         text: "First.".into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     assert_eq!(
         phone.send(host.clone(), prompt).await.unwrap(),
@@ -2965,6 +2969,7 @@ async fn a_slow_upload_holds_up_neither_reading_nor_a_wake() {
             })
             .collect(),
         files: Vec::new(),
+        reply_to: None,
     };
     let started = std::time::Instant::now();
     let sending = client.send(host.clone(), prompt);
@@ -3031,6 +3036,7 @@ async fn the_offline_cache_shows_the_last_state_and_live_data_wins() {
         text: text.into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     client.send(host.clone(), prompt("First.")).await.unwrap();
     let mut before = View::default();
@@ -3761,6 +3767,7 @@ async fn short_drops_mid_stream_are_never_seen() {
         text: "First.".into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     client.send(host.clone(), prompt).await.unwrap();
     let mut view = View::default();
@@ -3882,6 +3889,7 @@ async fn a_prompt_sent_through_an_outage_is_applied_once() {
                 text: "First.".into(),
                 images: Vec::new(),
                 files: Vec::new(),
+                reply_to: None,
             };
             client.send(host, prompt).await
         }
@@ -3959,6 +3967,7 @@ async fn a_command_finds_a_dead_connection_and_is_answered_on_the_next() {
         text: "look".into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     let sent = tokio::time::timeout(Duration::from_secs(9), client.send(host, prompt))
         .await
@@ -4265,6 +4274,7 @@ async fn a_slow_link_carrying_a_long_replay_is_not_taken_for_dead() {
         text: text.clone(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     assert_eq!(
         desktop.send(host.clone(), prompt).await.unwrap(),

@@ -100,6 +100,7 @@ fn message(text: String) -> EventBody {
             agent_message: None,
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: ItemId::new("item"),
             turn_id: TurnId::new("turn"),
             body: ItemBody::UserMessage {
@@ -1785,6 +1786,7 @@ fn nested_item_ancestry_survives_journal_reopen() {
             agent_message: None,
             follow_up: None,
             parent_call_id: Some(ItemId::new("agent-call")),
+            reply_to: None,
             body: ItemBody::AssistantMessage {
                 text: "Child output".into(),
             },
@@ -1841,6 +1843,7 @@ fn a_prompt_leaves_the_queue_with_its_transcript_item_and_keeps_its_provenance()
         agent_message: Some(metadata.clone()),
         follow_up: None,
         parent_call_id: None,
+        reply_to: None,
         id: ItemId::new("message"),
         turn_id: TurnId::new("turn"),
         body: ItemBody::UserMessage {

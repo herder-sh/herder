@@ -71,12 +71,12 @@ import KeyboardShortcuts
     var opened: Int { ear.opened }
     var kept: String? { drafts.load(PromptDrafts.agentKey)?.text }
     var prompts: [String] {
-        sent.compactMap { if case .sendPrompt(_, let text, _, _) = $0 { text } else { nil } }
+        sent.compactMap { if case .sendPrompt(_, let text, _, _, _) = $0 { text } else { nil } }
     }
 
     /// The images of each message.
     var pictures: [[Herder.Image]] {
-        sent.compactMap { if case .sendPrompt(_, _, let images, _) = $0 { images } else { nil } }
+        sent.compactMap { if case .sendPrompt(_, _, let images, _, _) = $0 { images } else { nil } }
     }
 
     func hears(_ words: String) { ear.words = words }
