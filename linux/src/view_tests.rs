@@ -137,8 +137,7 @@ fn an_approval_replaces_the_composer_and_its_buttons_answer_it() {
     assert_eq!(view.bottom_child().as_deref(), Some("request"));
     let texts = view.request_texts();
     for wanted in [
-        "△ approval",
-        "Bash",
+        "Approval",
         // Asked 12 s before the fixture was built; a second may have passed since.
         "asked 1",
         "$ rm -rf target/",
@@ -343,31 +342,40 @@ fn until(what: &str, done: impl Fn() -> bool) {
     }
 }
 
-/// Attach leads the controls row, as a +, and Send ends it: a click meant for one never lands
-/// on the other.
+/// Attach leads the controls row, as a +, and one circle ends it: a click meant for one never
+/// lands on the other. While a turn runs the circle stops it, until something is typed, which
+/// it then sends; never both at once.
 #[gtk::test]
 fn the_composer_leads_with_attach_and_ends_with_send() {
     let (window, _) = open("chat");
-    let controls = window.session_view().composer_controls();
+    let view = window.session_view();
+    let controls = view.composer_controls();
     assert_eq!(
         controls.first().map(String::as_str),
         Some("list-add-symbolic"),
         "{controls:?}"
     );
     assert_eq!(
-        controls.last().map(String::as_str),
-        Some("go-up-symbolic"),
-        "{controls:?}"
+        controls[1..],
+        ["media-playback-stop-symbolic".to_owned()],
+        "the turn runs: {controls:?}"
+    );
+    view.type_prompt("and the README");
+    let controls = view.composer_controls();
+    assert_eq!(
+        controls[1..],
+        ["go-up-symbolic".to_owned()],
+        "something to send: {controls:?}"
     );
 }
 
-/// The row holds the account and the model only: the permission mode, set once and left, is
-/// picked in the model's popover, so the model's name keeps the room.
+/// The row holds one menu, the model's: the account and the permission mode, set once and left,
+/// are picked in it, so the model's name keeps the room.
 #[gtk::test]
 fn the_permission_mode_is_in_the_model_menu_not_the_row() {
     let (window, _) = open("chat");
     let view = window.session_view();
-    assert_eq!(view.composer_menus(), 2);
+    assert_eq!(view.composer_menus(), 1);
     assert!(view.modes_in_model_menu());
 }
 
@@ -858,7 +866,8 @@ fn the_controls_switch_account_provider_model_and_mode() {
     let view = window.session_view();
     assert_eq!(
         view.controls(),
-        ("claude-main".into(), "claude-opus-4".into(), "Ask".into())
+        ("Claude (work)".into(), "Claude Opus 4".into(), "Ask".into()),
+        "the account and model by their names, never their ids"
     );
     // Same provider: the conversation continues; another provider replays the transcript.
     view.pick_account(1);
@@ -1293,9 +1302,9 @@ pub fn joining_with_pass() -> (MainWindow, Logins) {
     window.show_machines(&two_hubs());
     window.root().present();
     window.open_link(&link_with_pass().to_string());
-    until("the add-machine dialog", || {
+    until("the sign-in dialog", || {
         settle(Duration::from_millis(10));
-        has(&window.window_texts(), "Add machine")
+        has(&window.window_texts(), "Or by address and fingerprint")
     });
     let closed = closes(&window.dialog());
     window.respond("sign-in");
@@ -1337,9 +1346,9 @@ fn a_device_away_imports_a_wireguard_config_and_signs_in_through_it() {
         ],
     };
     window.open_link(&link.to_string());
-    until("the add-machine dialog", || {
+    until("the sign-in dialog", || {
         settle(Duration::from_millis(10));
-        has(&window.window_texts(), "Add machine")
+        has(&window.window_texts(), "Or by address and fingerprint")
     });
     window.respond("sign-in");
     until("the import offered", || {
@@ -3759,8 +3768,7 @@ fn allowing_a_store_secret_puts_the_machines_value_on_the_hub() {
     });
     let texts = view.request_texts();
     for wanted in [
-        "△ approval",
-        "store_secret",
+        "Approval",
         "App Store Connect API key",
         "From",
         "~/Downloads/AuthKey_X.p8 · 257 B",
@@ -4049,9 +4057,9 @@ fn spawned_children_are_one_card_with_their_states() {
     let texts = window.session_view().transcript_texts();
     for wanted in [
         "Started 1 agent",
-        "1 running",
+        "1 working",
         "Title of s-tests",
-        "Running",
+        "Working",
         "write the tests",
     ] {
         assert!(has(&texts, wanted), "{wanted} in {texts:?}");
@@ -4406,7 +4414,7 @@ fn a_sub_agent_is_a_card_whose_page_shows_its_task_transcript_and_result() {
     until("the page", || view.agent_page().is_some());
     let texts = view.agent_page().expect("the page").texts();
     for wanted in [
-        "Running",
+        "Working",
         "Waiting for the agent’s first message…",
         "Working. The result appears here when the agent finishes.",
     ] {
@@ -5771,8 +5779,8 @@ fn add_on_machines_opens_on_a_computer_and_paste_opens_add_machine() {
     assert!(
         dialogs
             .iter()
-            .any(|dialog| dialog.heading().as_deref() == Some("Add machine")),
-        "Paste a link opens Add machine"
+            .any(|dialog| dialog.heading().as_deref() == Some("Sign in")),
+        "Paste a link opens Sign in"
     );
 }
 
@@ -6570,7 +6578,7 @@ fn an_owner_sees_the_hubs_jobs_opens_one_and_runs_pauses_and_opens_its_runs() {
         "Every day at 03:00 · Europe/Vilnius · herder · Next",
         "Every Monday at 09:00 · Europe/Vilnius · herder · Paused",
         "Once, 16 Dec 2026, 10:00 · Europe/Vilnius",
-        "Running",
+        "Working",
         "New job…",
         "Turn off",
     ] {
@@ -7708,7 +7716,8 @@ fn the_agents_chat_is_headed_by_its_name_and_all_machines() {
     });
     settle(Duration::from_millis(200));
     let (texts, agent) = window.session_view().header_for_test();
-    assert!(!agent && texts[1].starts_with("box"), "{texts:?}");
+    // Its state in words, then its machine: no chip.
+    assert!(!agent && texts[1] == "Idle · box", "{texts:?}");
 }
 
 #[gtk::test]
@@ -9925,7 +9934,7 @@ fn a_project_counts_its_open_agent_tasks_and_opens_them() {
     board_shows(&window, "Tracker runs only on a project's opt-in");
 }
 
-/// A machine out of reach heads its sessions "offline", not with what it said last: a turn it
+/// A machine out of reach heads its sessions "Offline", not with what it said last: a turn it
 /// had waiting for a free slot may have started, or the machine restarted. A sign-in it waits
 /// for still stands.
 #[test]
@@ -9933,12 +9942,16 @@ fn a_machine_out_of_reach_heads_its_session_offline() {
     use crate::session::Session;
     use crate::session_view::state_mark;
     let session = Session::default();
-    let word = |status, reached| state_mark(status, &session, reached).1;
-    assert_eq!(word(SessionStatus::WaitingForCapacity, true), "waiting");
-    assert_eq!(word(SessionStatus::WaitingForCapacity, false), "offline");
-    assert_eq!(word(SessionStatus::Running, false), "offline");
-    assert_eq!(word(SessionStatus::NeedsLogin, false), "needs login");
-    assert_eq!(word(SessionStatus::Archived, false), "archived");
+    let word = |status, reached| state_mark(status, &session, reached);
+    assert_eq!(
+        word(SessionStatus::WaitingForCapacity, true),
+        "Waiting for its turn"
+    );
+    assert_eq!(word(SessionStatus::WaitingForCapacity, false), "Offline");
+    assert_eq!(word(SessionStatus::Running, true), "Working");
+    assert_eq!(word(SessionStatus::Running, false), "Offline");
+    assert_eq!(word(SessionStatus::NeedsLogin, false), "Needs a sign-in");
+    assert_eq!(word(SessionStatus::Archived, false), "Archived");
 }
 
 /// Machine workload (P44.7): each row's reason it is overloaded before its route, its CPU
@@ -10315,7 +10328,8 @@ fn a_projects_list_tops_with_its_sessions_asks() {
         has(&window.list_texts(), "Bash: npm run e2e")
     });
     let texts = window.list_texts();
-    assert_eq!(texts[0], "Needs you  2", "{texts:?}");
+    // The one needs-you count: the heading, the attention dot, then the number.
+    assert_eq!(texts[..2], ["Needs you", "2"], "{texts:?}");
     assert!(has(&texts, "Which wording for the empty state?"));
     assert!(!has(&texts, "Bash: cargo publish"), "{texts:?}");
     // Each row says the session first, the ask under it, then Deny before Allow.
@@ -10348,7 +10362,7 @@ fn a_projects_list_tops_with_its_sessions_asks() {
         settle(Duration::from_millis(10));
         has(&window.list_texts(), "Bash: cargo publish")
     });
-    assert_eq!(window.list_texts()[0], "Needs you  3");
+    assert_eq!(window.list_texts()[..2], ["Needs you", "3"]);
 }
 
 #[gtk::test]

@@ -183,7 +183,7 @@ impl Task {
             .iter()
             .any(|child| child.status == SessionStatus::Running)
         {
-            "Running"
+            "Working"
         } else {
             "Done"
         })
@@ -315,9 +315,9 @@ pub fn stalled_line(machines: &[Machine]) -> Option<String> {
     })
 }
 
-/// What a request's card says it asks, and what it shows under that: "Allow Bash?" over
-/// the command, as the agent's `Tool: detail` summary gives them; a secret, a question, or an
-/// approval with no tool to name says so plainly, over the whole summary.
+/// What a request's card says it asks, and what it shows under that: "Approval" over the
+/// command, the detail of the agent's `Tool: detail` summary or else the whole summary; a
+/// secret and a question say so plainly.
 pub fn request_ask(kind: &RequestKind) -> (String, Option<String>) {
     match kind {
         RequestKind::Question { .. } => ("Question".to_owned(), None),
@@ -326,11 +326,12 @@ pub fn request_ask(kind: &RequestKind) -> (String, Option<String>) {
             secret: true,
             ..
         } => ("Store a secret?".to_owned(), Some(summary.clone())),
+        // What is asked, in the one word every app says it; the command under it, once.
         RequestKind::Approval { summary, .. } => match summary.split_once(": ") {
-            Some((tool, detail)) if !detail.trim().is_empty() => {
-                (format!("Allow {tool}?"), Some(detail.trim().to_owned()))
+            Some((_, detail)) if !detail.trim().is_empty() => {
+                ("Approval".to_owned(), Some(detail.trim().to_owned()))
             }
-            _ => ("Allow this?".to_owned(), Some(summary.clone())),
+            _ => ("Approval".to_owned(), Some(summary.clone())),
         },
     }
 }
@@ -1356,7 +1357,7 @@ pub mod tests {
         let task = &view.days[0].1[0];
         assert_eq!(task.children.len(), 1);
         assert_eq!(task.children[0].title, "write the tests");
-        assert_eq!(task.children_state(), Some("Running"));
+        assert_eq!(task.children_state(), Some("Working"));
         assert_eq!(task.branch, "herder/api");
         assert_eq!(task.project.as_deref(), Some("api"));
         assert!(task.waiting);
@@ -1556,14 +1557,14 @@ pub mod tests {
         assert_eq!(
             request_ask(&approval("Bash: cargo test -p herder", false)),
             (
-                "Allow Bash?".to_owned(),
+                "Approval".to_owned(),
                 Some("cargo test -p herder".to_owned())
             )
         );
         assert_eq!(
             request_ask(&approval("cargo test --workspace", false)),
             (
-                "Allow this?".to_owned(),
+                "Approval".to_owned(),
                 Some("cargo test --workspace".to_owned())
             )
         );

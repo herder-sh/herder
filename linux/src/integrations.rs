@@ -2989,7 +2989,7 @@ fn model_choices(
 
 /// A model's name: the catalog's, else a Claude model's name read from its id
 /// ("claude-opus-4-5" is "Claude Opus 4.5"), else its id.
-fn model_name(provider: Option<&Provider>, id: &str) -> String {
+pub fn model_name(provider: Option<&Provider>, id: &str) -> String {
     provider
         .and_then(herder_client_core::catalog_entry)
         .and_then(|entry| entry.models.iter().find(|m| m.id == id))

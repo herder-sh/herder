@@ -157,12 +157,12 @@ pub fn next_words(job: &ScheduleSummary, now: Timestamp) -> String {
 /// A run's outcome, as its row says it, and the tone of its dot.
 pub fn outcome(state: RunState) -> (&'static str, Tone) {
     match state {
-        RunState::Pending => ("Waiting for a machine", Tone::Info),
-        RunState::Running => ("Running", Tone::Info),
-        RunState::Done => ("Done", Tone::Success),
+        RunState::Pending => ("Waiting for a machine", Tone::Neutral),
+        RunState::Running => ("Working", Tone::Neutral),
+        RunState::Done => ("Done", Tone::Neutral),
         RunState::Failed => ("Failed", Tone::Danger),
-        RunState::Skipped => ("Skipped: the previous run was still going", Tone::Warning),
-        RunState::Missed => ("Missed: no machine took it in time", Tone::Warning),
+        RunState::Skipped => ("Skipped: the previous run was still going", Tone::Neutral),
+        RunState::Missed => ("Missed: no machine took it in time", Tone::Neutral),
     }
 }
 
@@ -1567,7 +1567,7 @@ mod tests {
 
     #[test]
     fn each_outcome_has_its_words() {
-        assert_eq!(outcome(RunState::Done), ("Done", Tone::Success));
+        assert_eq!(outcome(RunState::Done), ("Done", Tone::Neutral));
         assert_eq!(outcome(RunState::Failed).1, Tone::Danger);
         assert!(outcome(RunState::Missed).0.starts_with("Missed"));
         assert!(outcome(RunState::Skipped).0.starts_with("Skipped"));

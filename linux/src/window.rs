@@ -1995,7 +1995,7 @@ impl MainWindow {
         self.list_stack.set_visible_child_name("list");
         if !view.asks.is_empty() {
             self.list
-                .append(&heading(&format!("Needs you  {}", view.asks.len())));
+                .append(&needs_heading("Needs you", view.asks.len()));
             let card = gtk::ListBox::new();
             card.set_selection_mode(gtk::SelectionMode::None);
             card.add_css_class("task-card");
@@ -2011,9 +2011,8 @@ impl MainWindow {
             self.list.append(&card);
         }
         if !view.requests.is_empty() {
-            let heading = heading(&format!("Requests  {}", view.requests.len()));
-            heading.add_css_class("attention");
-            self.list.append(&heading);
+            self.list
+                .append(&needs_heading("Requests", view.requests.len()));
             for request in &view.requests {
                 self.list.append(&self.request_card(request, now));
             }
@@ -2226,8 +2225,8 @@ impl MainWindow {
         top.append(&age);
         card.append(&top);
 
+        // Under its Needs-you heading, the row says what is asked and not its state again.
         let session = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        session.append(&glyph(SessionStatus::NeedsYou, true));
         let title = gtk::Label::builder()
             .label(&request.title)
             .xalign(0.0)
@@ -2326,8 +2325,10 @@ impl MainWindow {
                 choices,
                 multi_select,
             } => {
+                // Each choice once: the text's lines that describe them go under them.
+                let (text, parsed) = crate::session_view::question_parts(text, choices);
                 let question = gtk::Label::builder()
-                    .label(crate::markdown::markup(text))
+                    .label(crate::markdown::markup(&text))
                     .use_markup(true)
                     .xalign(0.0)
                     .wrap(true)
@@ -2344,8 +2345,17 @@ impl MainWindow {
                     answer.connect_clicked(move |_| window.open(&key));
                     card.append(&answer);
                 } else {
-                    for (index, choice) in (0u32..).zip(choices) {
-                        let button = gtk::Button::with_label(choice);
+                    for (index, choice) in (0u32..).zip(&parsed) {
+                        let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                        content.append(&gtk::Label::new(Some(&choice.label)));
+                        if choice.recommended {
+                            let note = gtk::Label::new(Some("Recommended"));
+                            note.add_css_class("dim-label");
+                            note.add_css_class("caption");
+                            content.append(&note);
+                        }
+                        let button = gtk::Button::builder().child(&content).build();
+                        button.set_tooltip_text(choice.detail.as_deref());
                         button.add_css_class("choice");
                         let window = self.clone();
                         let key = request.key.clone();
@@ -2639,7 +2649,7 @@ fn project_row(name: &str) -> gtk::ListBoxRow {
     gtk::ListBoxRow::builder().child(&content).build()
 }
 
-/// A project's tile: its initial on a colour of its own.
+/// A project's tile: its initial on a neutral fill, the same for every project.
 pub fn tile(name: &str) -> gtk::Label {
     let initial = name
         .chars()
@@ -2647,10 +2657,6 @@ pub fn tile(name: &str) -> gtk::Label {
         .map_or_else(|| "·".to_owned(), |c| c.to_uppercase().to_string());
     let label = gtk::Label::new(Some(&initial));
     label.add_css_class("tile");
-    let hash = name.bytes().fold(0usize, |hash, byte| {
-        hash.wrapping_mul(31).wrapping_add(byte.into())
-    });
-    label.add_css_class(&format!("tile-{}", hash % crate::theme::TILES.len()));
     label.set_valign(gtk::Align::Center);
     label
 }
@@ -2662,17 +2668,32 @@ fn heading(text: &str) -> gtk::Label {
     label
 }
 
-/// A session's state as a glyph plus a colour, never a colour alone.
+/// A heading over what waits on the person: its words, then the one needs-you count, the
+/// attention dot and the number ("Needs you • 2"), in the heading's own grey.
+fn needs_heading(text: &str, count: usize) -> gtk::Box {
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+    row.add_css_class("section-heading");
+    row.append(&gtk::Label::new(Some(text)));
+    let dot = gtk::Box::builder().valign(gtk::Align::Center).build();
+    dot.add_css_class("ds-dot");
+    dot.add_css_class("warning");
+    row.append(&dot);
+    row.append(&gtk::Label::new(Some(&count.to_string())));
+    row
+}
+
+/// A session's state as a small drawn glyph, its words in the tooltip: the attention dot for
+/// Needs you, the one coloured state; an arc for working, a ring for idle, all neutral.
 pub fn glyph(status: SessionStatus, waiting: bool) -> gtk::Label {
     let (text, class, words) = match status {
-        _ if waiting => ("!", "needs", "Needs you"),
-        SessionStatus::NeedsYou => ("!", "needs", "Needs you"),
-        SessionStatus::Running => ("", "running", "Running"),
-        SessionStatus::WaitingForCapacity => ("", "capacity", "Waiting for capacity"),
-        SessionStatus::Error => ("×", "error", "Failed"),
-        SessionStatus::NeedsLogin => ("!", "error", "Needs a login"),
+        _ if waiting => ("", "needs", "Needs you"),
+        SessionStatus::NeedsYou => ("", "needs", "Needs you"),
+        SessionStatus::Running => ("", "running", "Working"),
+        SessionStatus::WaitingForCapacity => ("", "capacity", "Waiting for its turn"),
+        SessionStatus::Error => ("!", "error", "Failed"),
+        SessionStatus::NeedsLogin => ("!", "error", "Needs a sign-in"),
         SessionStatus::Archived => ("", "archived", "Archived"),
-        SessionStatus::Moved => ("→", "moved", "Moved"),
+        SessionStatus::Moved => ("", "moved", "Moved"),
         SessionStatus::Idle | SessionStatus::Unknown => ("", "idle", "Idle"),
     };
     let label = gtk::Label::new(Some(text));
@@ -2803,7 +2824,7 @@ fn agents_row(title: &str, count: usize, state: &str, folded: bool) -> gtk::List
     state_label.add_css_class("agents-state");
     state_label.add_css_class(match state {
         "Needs you" => "attention",
-        "Running" => "running",
+        "Working" => "running",
         _ => "done",
     });
     row.append(&state_label);

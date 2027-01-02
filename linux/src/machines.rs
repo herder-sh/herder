@@ -163,16 +163,11 @@ impl Machines {
             .filter(|name| !name.is_empty())
             .or_else(|| machine.hosts.first().cloned())
             .unwrap_or_default();
-        let message = gtk::Label::builder()
-            .xalign(0.0)
-            .wrap(true)
-            .selectable(true)
-            .visible(false)
-            .build();
+        let (note, message) = message();
         let dialog = adw::AlertDialog::builder()
             .heading(format!("Sign in to {name}"))
             .body("An app of yours approves this computer with your passkey.")
-            .extra_child(&message)
+            .extra_child(&note)
             .default_response("sign-in")
             .close_response("close")
             .build();
@@ -218,7 +213,7 @@ impl Machines {
         let title = gtk::Box::new(gtk::Orientation::Horizontal, 8);
         title.append(&name);
         let status = match through_hub.as_ref().and_then(crate::hub::ThroughHub::state) {
-            Some(state) => design::status(&state, design::Tone::Warning),
+            Some(state) => design::status(&state, design::Tone::Neutral),
             None => design::status(&status_words(machine), connection_tone(&machine.connection)),
         };
         status.set_valign(gtk::Align::Center);
@@ -450,18 +445,14 @@ impl Machines {
             .label("Or by address and fingerprint")
             .child(&by_address)
             .build();
-        let message = gtk::Label::builder()
-            .xalign(0.0)
-            .wrap(true)
-            .selectable(true)
-            .visible(false)
-            .build();
+        let (note, message) = message();
         let fields = gtk::Box::new(gtk::Orientation::Vertical, 10);
         fields.append(&link);
         fields.append(&expander);
-        fields.append(&message);
+        fields.append(&note);
+        // Signing in is what it does: Sign in, as the button and every app say it.
         let dialog = adw::AlertDialog::builder()
-            .heading("Add machine")
+            .heading("Sign in")
             .body(
                 "Paste a link from a device you already use herder on. To get it there: Hub › Add \
                  › Your iPhone or iPad › Copy link. Then sign in with your passkey.",
@@ -616,10 +607,13 @@ impl Machines {
                     &message,
                     &format!(
                         "Approve this device{on} in a herder app of yours, with the code \
-                         {code}. Check the app shows the same code. No app? Run /approve {code} \
-                         where your passkey is."
+                         {code}. Check the app shows the same code."
                     ),
                     false,
+                );
+                show_command(
+                    &message,
+                    &format!("Run /approve {code} where your passkey is."),
                 );
             })
         };
@@ -1034,9 +1028,55 @@ enum Act {
     Forget,
 }
 
+/// A sign-in dialog's message, centred, and under it the command for a passkey with no app,
+/// behind "No app? Use a command" while a code waits. The message can be selected to copy it
+/// but takes no focus, so it does not open selected whole.
+fn message() -> (gtk::Box, gtk::Label) {
+    let message = gtk::Label::builder()
+        .xalign(0.5)
+        .justify(gtk::Justification::Center)
+        .wrap(true)
+        .selectable(true)
+        .focusable(false)
+        .visible(false)
+        .build();
+    let command = gtk::Label::builder()
+        .xalign(0.5)
+        .justify(gtk::Justification::Center)
+        .wrap(true)
+        .selectable(true)
+        .focusable(false)
+        .build();
+    command.add_css_class("monospace");
+    let expander = gtk::Expander::builder()
+        .label("No app? Use a command")
+        .child(&command)
+        .halign(gtk::Align::Center)
+        .visible(false)
+        .build();
+    let note = gtk::Box::new(gtk::Orientation::Vertical, 6);
+    note.append(&message);
+    note.append(&expander);
+    (note, message)
+}
+
+/// Offers `text`, the command that approves the code, behind the message's expander.
+fn show_command(message: &gtk::Label, text: &str) {
+    if let Some(expander) = message.next_sibling().and_downcast::<gtk::Expander>() {
+        if let Some(command) = expander.child().and_downcast::<gtk::Label>() {
+            command.set_label(text);
+        }
+        expander.set_visible(true);
+    }
+}
+
 fn show(message: &gtk::Label, text: &str, error: bool) {
     message.set_label(text);
     message.set_visible(true);
+    // The command goes with the code it approves.
+    if let Some(expander) = message.next_sibling() {
+        expander.set_visible(false);
+    }
     if error {
         message.add_css_class("error");
     } else {
@@ -1151,11 +1191,12 @@ fn status_words(machine: &Machine) -> String {
     }
 }
 
+/// A connection's dot: neutral, whatever its state; offline and connecting are routine, and
+/// the words say which.
 fn connection_tone(state: &ConnectionState) -> design::Tone {
     match state {
         ConnectionState::Connected => design::Tone::Success,
-        ConnectionState::Connecting => design::Tone::Warning,
-        ConnectionState::Disconnected { .. } => design::Tone::Danger,
+        ConnectionState::Connecting | ConnectionState::Disconnected { .. } => design::Tone::Neutral,
     }
 }
 
