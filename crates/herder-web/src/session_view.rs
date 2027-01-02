@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 
 use futures_util::FutureExt as _;
 use futures_util::future::{AbortHandle, Abortable};
-use herder_client_core::{AgentView, note_line};
+use herder_client_core::{AgentView, note_line, replies_to};
 use herder_protocol::{
     Account, AccountId, Answer, ApprovalDecision, AttachmentId, CommandBody, HostId, Item,
     ItemBody, ItemId, PermissionMode, PersonId, Provider, PullRequest, Role, Route, SessionHead,
@@ -21,6 +21,7 @@ use herder_protocol::{
 };
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use wasm_bindgen::JsCast as _;
 
 use crate::agent_view::{AgentMark, MyAgent};
 use crate::app::Ctx;
@@ -32,6 +33,7 @@ use crate::icon::Icon;
 use crate::inspector::{AgentPage, Inspector, SubAgentCard, Tab};
 use crate::markdown;
 use crate::passage_view::PassageComment;
+use crate::replies::{self, Quote};
 use crate::secrets::{SecretRequestCard, SecretStoreAsk};
 use crate::session::{
     Artifact, Entry, PendingApproval, PendingQuestion, Session, ToolApproval, duration, first_line,
@@ -128,6 +130,16 @@ pub(crate) struct Live {
     views: RwSignal<Vec<AgentView>>,
     /// Whether that chat leaves out the turn running now.
     hidden_turn: RwSignal<bool>,
+    /// The entry of each item, by its id.
+    ids: StoredValue<HashMap<ItemId, usize>>,
+    /// The agent's replies to each message, in that chat.
+    replies: RwSignal<HashMap<ItemId, Vec<ItemId>>>,
+    /// The agent's message the composer replies to.
+    replying: RwSignal<Option<ItemId>>,
+    /// The person's message whose replies show on their own.
+    thread: RwSignal<Option<ItemId>>,
+    /// The entry a quote went to, highlighted for a moment.
+    flash: RwSignal<Option<usize>>,
 }
 
 impl Live {
@@ -203,6 +215,64 @@ impl Live {
     }
 }
 
+impl Live {
+    /// The text of the message `id`, if it is one.
+    fn text_of(&self, id: &ItemId) -> Option<String> {
+        let at = self.ids.with_value(|ids| ids.get(id).copied())?;
+        self.session
+            .with_value(|session| match session.entries.get(at) {
+                Some(Entry::Item(item)) => match &item.body {
+                    ItemBody::UserMessage { text, .. } | ItemBody::AssistantMessage { text } => {
+                        Some(text.clone())
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+    }
+
+    /// The entries the view of the replies to the message open there shows.
+    fn thread_entries(&self) -> Option<Vec<usize>> {
+        let root = self.thread.get()?;
+        Some(self.replies.with(|replies| {
+            self.ids
+                .with_value(|ids| replies::thread(&root, replies, ids))
+        }))
+    }
+
+    /// Goes to the entry `at` a quote names, out of the replies view when it is not there,
+    /// and highlights it for a moment.
+    fn go_to(&self, at: usize) {
+        let shown = untrack(|| self.thread_entries());
+        if shown.is_some_and(|shown| !shown.contains(&at)) {
+            self.thread.set(None);
+        }
+        self.reveal(at);
+        self.flash.set(Some(at));
+        let flash = self.flash;
+        spawn_local(async move {
+            gloo_timers::future::sleep(std::time::Duration::from_millis(1600)).await;
+            if flash.try_get_untracked() == Some(Some(at)) {
+                let _ = flash.try_set(None);
+            }
+        });
+    }
+
+    /// Has the composer reply to the agent's message `id`, and gives it the keyboard.
+    fn reply(&self, id: ItemId) {
+        self.replying.set(Some(id));
+        let field = self
+            .scroller()
+            .replace(" .transcript", " .session-foot textarea");
+        request_animation_frame(move || {
+            let found = document().query_selector(&field).ok().flatten();
+            if let Some(field) = found.and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok()) {
+                let _ = field.focus();
+            }
+        });
+    }
+}
+
 /// What the session view shows beside the transcript, each its own signal.
 #[derive(Clone, Copy)]
 pub(crate) struct Ui {
@@ -269,6 +339,8 @@ pub(crate) struct Here {
     pub ctx: StoredValue<Ctx>,
     /// What went wrong, shown above the composer.
     pub error: RwSignal<Option<String>>,
+    /// The person's agent's name, which its chat's quotes of its messages carry.
+    pub agent_name: Signal<String>,
 }
 
 impl Here {
@@ -341,6 +413,11 @@ impl Live {
             activity: RwSignal::new(false),
             views: RwSignal::new(Vec::new()),
             hidden_turn: RwSignal::new(false),
+            ids: StoredValue::new(HashMap::new()),
+            replies: RwSignal::new(HashMap::new()),
+            replying: RwSignal::new(None),
+            thread: RwSignal::new(None),
+            flash: RwSignal::new(None),
         }
     }
 
@@ -433,15 +510,35 @@ impl Live {
                 tool.update(|tool| tool.approval = Some(state));
             }
         }
-        let (agent, views, hidden_turn) = self.session.with_value(|session| {
-            let views = if session.personal_agent {
-                (0..len).map(|at| session.entry_view(at)).collect()
+        let (agent, views, hidden_turn, replies) = self.session.with_value(|session| {
+            self.ids.update_value(|ids| {
+                for (at, entry) in session.entries.iter().enumerate().skip(before) {
+                    if let Entry::Item(item) = entry {
+                        ids.insert(item.id.clone(), at);
+                    }
+                }
+            });
+            let (views, replies) = if session.personal_agent {
+                let items = session.entries.iter().filter_map(|entry| match entry {
+                    Entry::Item(item) => Some(item),
+                    _ => None,
+                });
+                (
+                    (0..len).map(|at| session.entry_view(at)).collect(),
+                    replies_to(items),
+                )
             } else {
-                Vec::new()
+                (Vec::new(), HashMap::new())
             };
-            (session.personal_agent, views, session.hidden_turn())
+            (
+                session.personal_agent,
+                views,
+                session.hidden_turn(),
+                replies,
+            )
         });
         set_if_changed(self.views, views);
+        set_if_changed(self.replies, replies);
         set_if_changed(self.agent, agent);
         set_if_changed(self.hidden_turn, hidden_turn);
         if before == 0 {
@@ -588,6 +685,7 @@ pub fn SessionView(
         session_id: StoredValue::new(session_id.clone()),
         ctx: StoredValue::new(ctx.clone()),
         error,
+        agent_name: Signal::derive(move || agent.name.get().unwrap_or_default()),
     };
     let side = move || ui.inspector.with(Option::is_some);
 
@@ -611,7 +709,13 @@ pub fn SessionView(
     let commented = RwSignal::new(None::<String>);
     let comment = Callback::new(move |text: String| commented.set(Some(text)));
     view! {
-        <div class="session-view" class:with-inspector=side class:terminal-open=shows_terminal data-session=session_id.to_string()>
+        <div
+            class="session-view"
+            class:with-inspector=side
+            class:terminal-open=shows_terminal
+            data-session=session_id.to_string()
+            on:keydown=move |ev| replies_escape(live, &ev)
+        >
             <div class="session-main">
                 {chat.is_none().then(|| view! {
                     <SessionHeader here=here listed=listed agent=agent back=back owner=owner terminal=terminal />
@@ -622,6 +726,7 @@ pub fn SessionView(
                 <Show when=shows_terminal>
                     <TerminalPane ctx=pane.0.clone() host=pane.1.clone() session_id=pane.2.clone() />
                 </Show>
+                <RepliesHead here=here />
                 <div class="transcript-frame">
                     <Transcript here=here comment=comment />
                     <CheckpointRail here=here />
@@ -641,6 +746,7 @@ pub fn SessionView(
                         comment=commented
                         agent=agent
                         chat=chat
+                        agent_name=here.agent_name
                     />
                 </div>
             </div>
@@ -840,7 +946,22 @@ fn Transcript(here: Here, comment: Callback<String>) -> impl IntoView {
             }
         }
     };
-    let earlier = move || live.start.get() > 0;
+    let thread = Memo::new(move |_| live.thread_entries());
+    let in_thread = move || live.thread.with(Option::is_some);
+    // The replies view opens at its message.
+    Effect::new(move |_| {
+        if live.thread.with(Option::is_some) {
+            following.set(false);
+            request_animation_frame(move || {
+                if let Some(el) = scroller.try_get_untracked().flatten() {
+                    el.set_scroll_top(0);
+                }
+            });
+        } else if untrack(|| live.flash.with(Option::is_none)) {
+            following.set(true);
+        }
+    });
+    let earlier = move || live.start.get() > 0 && !in_thread();
     view! {
         <PassageComment root=scroller comment=comment />
         <div class="transcript" node_ref=scroller on:scroll=on_scroll>
@@ -856,10 +977,15 @@ fn Transcript(here: Here, comment: Callback<String>) -> impl IntoView {
                 <Show when=move || !live.head.with(|head| head.loaded)>
                     <p class="status"><span class="spinner" aria-hidden="true"></span>"Loading the transcript…"</p>
                 </Show>
-                <For each=move || live.start.get()..live.len.get() key=|at| *at let:at>
-                    <ChatEntry here=here at=at />
-                </For>
-                <Streaming here=here />
+                <Show
+                    when=move || !in_thread()
+                    fallback=move || view! { <RepliesOf here=here entries=thread /> }
+                >
+                    <For each=move || live.start.get()..live.len.get() key=|at| *at let:at>
+                        <ChatEntry here=here at=at />
+                    </For>
+                    <Streaming here=here />
+                </Show>
             </div>
         </div>
     }
@@ -879,6 +1005,200 @@ fn ChatEntry(here: Here, at: usize) -> impl IntoView {
         AgentView::Shown => view! { <EntryRow here=here at=at /> }.into_any(),
     })
     .into_any()
+}
+
+/// The view of the replies to one message of the person's: the message, how many replies it
+/// got, then those replies.
+#[component]
+fn RepliesOf(here: Here, entries: Memo<Option<Vec<usize>>>) -> impl IntoView {
+    move || {
+        let entries = entries.get().unwrap_or_default();
+        let (first, rest) = entries.split_first()?;
+        let count = replies::count(rest.len());
+        let rows = rest
+            .iter()
+            .map(|at| view! { <EntryRow here=here at=*at /> })
+            .collect_view();
+        Some(view! {
+            <EntryRow here=here at=*first />
+            <p class="replies-count secondary-text">{count}</p>
+            {rows}
+        })
+    }
+}
+
+/// Above the replies view: back to the whole chat.
+#[component]
+fn RepliesHead(here: Here) -> impl IntoView {
+    let live = here.live;
+    view! {
+        <Show when=move || live.thread.with(Option::is_some)>
+            <div class="replies-head">
+                <button
+                    class="back-to-chat"
+                    data-action="replies-back"
+                    title="Back to the chat"
+                    on:click=move |_| live.thread.set(None)
+                >
+                    <Icon name="chevron-left" />
+                    {move || here.agent_name.get()}
+                </button>
+                <span class="replies-title">"Replies"</span>
+            </div>
+        </Show>
+    }
+}
+
+/// Escape clears the reply the composer holds, else leaves the replies view; only then does it
+/// close the agent's chat.
+fn replies_escape(live: Live, ev: &web_sys::KeyboardEvent) {
+    if ev.key() != "Escape" || ev.is_composing() || ev.default_prevented() {
+        return;
+    }
+    if live.replying.with_untracked(Option::is_some) {
+        ev.prevent_default();
+        live.replying.set(None);
+    } else if live.thread.with_untracked(Option::is_some) {
+        ev.prevent_default();
+        live.thread.set(None);
+    }
+}
+
+/// What a reply quotes, at the top of its bubble: who said it and the words, on one line. A
+/// click goes to the message.
+#[component]
+fn QuoteLine(here: Here, quote: Quote) -> impl IntoView {
+    let Quote { at, who, text } = quote;
+    let go = move |ev: web_sys::MouseEvent| {
+        ev.stop_propagation();
+        if let Some(at) = at {
+            here.live.go_to(at);
+        }
+    };
+    let title = text.clone();
+    view! {
+        <button
+            class="reply-quote"
+            type="button"
+            data-action="quote"
+            title=title
+            prop:disabled=at.is_none()
+            on:click=go
+        >
+            <span class="reply-quote-who">{who}</span>
+            <span class="reply-quote-text">{text}</span>
+        </button>
+    }
+}
+
+/// The quote `item` carries in a personal agent's chat, if any.
+fn quote_of(here: Here, item: &Item) -> Option<impl IntoView + use<>> {
+    if !here.live.agent.get_untracked() {
+        return None;
+    }
+    let name = here.agent_name.get_untracked();
+    let quote = here.live.session.with_value(|session| {
+        here.live
+            .ids
+            .with_value(|ids| replies::quote(item, &session.entries, ids, &name))
+    })?;
+    Some(view! { <QuoteLine here=here quote=quote /> })
+}
+
+/// Under a message of the person's in their agent's chat: how many replies it got, which opens
+/// the message with only those.
+#[component]
+fn RepliesButton(here: Here, id: ItemId) -> impl IntoView {
+    let live = here.live;
+    let count = {
+        let id = id.clone();
+        Memo::new(move |_| {
+            live.replies
+                .with(|replies| replies.get(&id).map_or(0, Vec::len))
+        })
+    };
+    move || {
+        let id = id.clone();
+        (count.get() > 0 && live.thread.with(Option::is_none)).then(|| {
+            view! {
+                <button
+                    class="replies-button"
+                    data-action="replies"
+                    on:click=move |_| live.thread.set(Some(id.clone()))
+                >
+                    {replies::count(count.get())}
+                </button>
+            }
+        })
+    }
+}
+
+/// A message of the agent's in its chat: a bubble on the left, with what it quotes, and on
+/// hover or focus Reply and Copy. R replies while it has the keyboard.
+#[component]
+fn SaidRow(here: Here, at: usize, item: Item, text: String) -> impl IntoView {
+    let live = here.live;
+    let quote = quote_of(here, &item);
+    let id = item.id.clone();
+    let reply = {
+        let id = id.clone();
+        move || live.reply(id.clone())
+    };
+    let keydown = {
+        let reply = reply.clone();
+        move |ev: web_sys::KeyboardEvent| {
+            let typing = ev
+                .target()
+                .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
+                .and_then(|on| {
+                    on.closest("input, textarea, [contenteditable]")
+                        .ok()
+                        .flatten()
+                })
+                .is_some();
+            let plain = !(ev.ctrl_key() || ev.meta_key() || ev.alt_key());
+            if ev.key().eq_ignore_ascii_case("r") && plain && !typing && !ev.is_composing() {
+                ev.prevent_default();
+                reply();
+            }
+        }
+    };
+    let copied = text.clone();
+    view! {
+        <div
+            class="entry assistant said"
+            class:flash=move || live.flash.get() == Some(at)
+            class:replying=move || live.replying.with(|replying| replying.as_ref() == Some(&id))
+            data-entry=at
+            tabindex="0"
+            on:keydown=keydown
+        >
+            <div class="bubble said-bubble">
+                {quote}
+                <div class="markdown" inner_html=markdown::html(&text)></div>
+            </div>
+            <div class="said-actions">
+                <button
+                    class="icon-button"
+                    title="Reply"
+                    aria-label="Reply"
+                    data-action="reply"
+                    on:click=move |_| reply()
+                >
+                    <Icon name="corner-up-left" />
+                </button>
+                <button
+                    class="icon-button"
+                    title="Copy"
+                    aria-label="Copy"
+                    data-action="copy"
+                    on:click=move |_| crate::fetch::copy(&copied)
+                >
+                    <Icon name="copy" />
+                </button>
+            </div>
+        </div>
+    }
 }
 
 /// What started a personal agent's turn, when it was not its person: one line in plain words
@@ -928,14 +1248,23 @@ fn EntryRow(here: Here, at: usize) -> impl IntoView {
                 // Not the person's words, in a personal agent's chat with its activity.
                 let note = (item.agent_message.is_some() && live.agent.get_untracked())
                     .then(|| view! { <span class="note-line secondary-text">{note_line(&item)}</span> });
+                let quote = quote_of(here, &item);
+                let replies = live
+                    .agent
+                    .get_untracked()
+                    .then(|| view! { <RepliesButton here=here id=item.id.clone() /> });
                 view! {
-                    <div class="entry user" data-entry=at>
+                    <div class="entry user" class:flash=move || live.flash.get() == Some(at) data-entry=at>
                         {note}
                         {images}
-                        <div class="bubble"><span class="bubble-text">{text}</span></div>
+                        <div class="bubble">{quote}<span class="bubble-text">{text}</span></div>
+                        {replies}
                     </div>
                 }
                 .into_any()
+            }
+            ItemBody::AssistantMessage { text } if live.agent.get_untracked() => {
+                view! { <SaidRow here=here at=at item=item.clone() text=text /> }.into_any()
             }
             ItemBody::AssistantMessage { text } => view! {
                 <div class="entry assistant markdown" data-entry=at inner_html=markdown::html(&text)></div>
@@ -1057,6 +1386,12 @@ fn Streaming(here: Here) -> impl IntoView {
         let rows = items
             .into_iter()
             .map(|item| match item.body {
+                ItemBody::AssistantMessage { text } if live.agent.get_untracked() => view! {
+                    <div class="entry assistant said streaming">
+                        <div class="bubble said-bubble markdown" inner_html=markdown::html(&text)></div>
+                    </div>
+                }
+                .into_any(),
                 ItemBody::AssistantMessage { text } => view! {
                     <div class="entry assistant markdown streaming" inner_html=markdown::html(&text)></div>
                 }
@@ -1285,6 +1620,7 @@ fn SessionComposer(
     comment: RwSignal<Option<String>>,
     agent: MyAgent,
     chat: Option<InChat>,
+    agent_name: Signal<String>,
 ) -> impl IntoView {
     // The agent's unsent prompt is one, in its chat and in full.
     let (text, images) = if untrack(|| agent.is(&opened)) {
@@ -1344,6 +1680,10 @@ fn SessionComposer(
             let attached = images.get_untracked();
             // The page goes with one message; a command carries none, and leaves it.
             let page = about.get_untracked().filter(|_| !prompt.starts_with('/'));
+            // A reply to the agent's message picked, else, in the view of one message's
+            // replies, to that message.
+            let replying = live.replying.get_untracked();
+            let reply_to = replying.clone().or_else(|| live.thread.get_untracked());
             let command = crate::session::composed(
                 session_id.clone(),
                 question().map(|question| question.id),
@@ -1352,9 +1692,11 @@ fn SessionComposer(
                     None => prompt.clone(),
                 },
                 attached.iter().map(|a| a.image.clone()).collect(),
+                reply_to.map(replies::reply_to),
             );
             text.set(String::new());
             images.set(Vec::new());
+            live.replying.set(None);
             if let Some(chat) = chat.filter(|_| page.is_some()) {
                 chat.added.set(None);
             }
@@ -1373,6 +1715,12 @@ fn SessionComposer(
                         };
                     });
                     let _ = images.try_update(|images| drop(images.splice(..0, attached)));
+                    // So does what it replied to, unless another reply was picked since.
+                    if let Some(replying) = replying {
+                        let _ = live.replying.try_update(|now| {
+                            now.get_or_insert(replying);
+                        });
+                    }
                     // Closing the chat took the page off, so it comes back only to an open one.
                     let gone = error.try_set(Some(err.to_string())).is_some();
                     if let Some(chat) = chat.filter(|_| !gone && page.is_some()) {
@@ -1403,6 +1751,8 @@ fn SessionComposer(
             "This session moved to another machine.".to_owned()
         } else if question().is_some() {
             "Answer, or send a message".to_owned()
+        } else if live.thread.with(Option::is_some) {
+            "Reply to your message".to_owned()
         } else if own.get() && !working.get() {
             herder_agent_line::placeholder(&agent.name.get().unwrap_or_default())
         } else {
@@ -1449,7 +1799,30 @@ fn SessionComposer(
             mode,
         });
     });
+    // The agent's message the next prompt replies to: its first line.
+    let replying_line = Memo::new(move |_| {
+        let id = live.replying.get()?;
+        Some(replies::replying_line(&live.text_of(&id)?))
+    });
     view! {
+        {move || replying_line.get().map(|line| view! {
+            <div class="reply-bar">
+                <Icon name="corner-up-left" />
+                <div class="reply-bar-text">
+                    <span class="reply-bar-who">{move || format!("Replying to {}", agent_name.get())}</span>
+                    <span class="reply-bar-line">{line}</span>
+                </div>
+                <button
+                    class="icon-button"
+                    title="Cancel reply"
+                    aria-label="Cancel reply"
+                    data-action="reply-off"
+                    on:click=move |_| live.replying.set(None)
+                >
+                    <Icon name="x" />
+                </button>
+            </div>
+        })}
         {move || about.get().zip(chat).map(|(page, chat)| view! {
             <p class="agent-about">
                 <span class="agent-about-page">{herder_agent_line::about(&page)}</span>

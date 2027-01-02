@@ -81,6 +81,10 @@ fn body(name: &str) -> &'static str {
         "chevron-right" => r#"<path d="m9 18 6-6-6-6"/>"#,
         "chevron-left" => r#"<path d="m15 18-6-6 6-6"/>"#,
         "x" => r#"<path d="M18 6 6 18"/><path d="m6 6 12 12"/>"#,
+        "corner-up-left" => r#"<path d="M20 20v-7a4 4 0 0 0-4-4H4"/><path d="M9 14 4 9l5-5"/>"#,
+        "copy" => {
+            r#"<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>"#
+        }
         "ellipsis" => {
             r#"<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>"#
         }
