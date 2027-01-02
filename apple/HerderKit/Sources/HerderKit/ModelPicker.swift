@@ -121,7 +121,7 @@ struct SettingsOption: Hashable, Identifiable {
         return SettingsOption(
             id: account.accountId, title: title(of: account),
             subtitle: account.endpoint != nil && account.hubLogin == nil ? "API key" : nil,
-            detail: busiest.map { "\(Lists.usageLabel($0.window)) \(Int(max(0, 100 - $0.usedPercent).rounded()))% left" },
+            detail: busiest.map { "\(Lists.usageLabel($0.window)) \(Int(min(max($0.usedPercent, 0), 100).rounded()))% used" },
             provider: account.provider, usage: busiest?.usedPercent, current: account.accountId == current)
     }
 
@@ -589,7 +589,8 @@ private struct Checkmark: View {
     }
 }
 
-/// How much of an account's busiest window is used, as a short bar that warms as it fills.
+/// How much of an account's busiest window is used, as a short grey bar; amber once nearly
+/// out, when the next turn may stop on it. Never red: a limit is a wait.
 struct UsageMeter: View {
     let percent: Double
 
@@ -597,7 +598,7 @@ struct UsageMeter: View {
         Capsule().fill(Theme.stroke)
             .frame(width: 28, height: 4)
             .overlay(alignment: .leading) {
-                Capsule().fill(percent >= 90 ? Theme.failure : percent >= 70 ? Theme.attention : Theme.secondary)
+                Capsule().fill(percent >= 90 ? Theme.attention : Theme.secondary)
                     .frame(width: 28 * min(max(percent, 0), 100) / 100)
             }
     }

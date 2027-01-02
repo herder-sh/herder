@@ -112,7 +112,7 @@ struct SettingsMenuTests {
         // Grouped by provider, in the order each first comes.
         #expect(options.map(\.id) == ["main", "work", "gpt"])
         #expect(options.map(\.provider) == ["claude", "claude", "codex"])
-        #expect(options[0].detail == "Weekly 38% left")
+        #expect(options[0].detail == "Weekly 62% used")
         #expect(options[0].usage == 61.6)
         #expect(options.map(\.current) == [false, true, false])
         // No usage reported: no detail and no meter.

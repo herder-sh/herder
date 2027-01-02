@@ -139,7 +139,7 @@ struct ComposerBox<Footer: View>: View {
                 if imageError != nil || dictation.error != nil {
                     Group {
                         if let imageError {
-                            Label(imageError, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.failure)
+                            Label(imageError, systemImage: "info.circle").foregroundStyle(Theme.secondary)
                         } else if let error = dictation.error {
                             DictationNotice(failure: dictation.failure, error: error, key: agentKey)
                         }
@@ -686,17 +686,38 @@ struct ComposerBox<Footer: View>: View {
     #endif
 }
 
-/// Why a dictation brought no words, under the prompt: calm, and red only when nothing works until
-/// the person allows the microphone.
+/// Why a dictation brought no words, under the prompt: calm, in secondary text; where the
+/// microphone is blocked, with a text button to the setting that allows it.
 struct DictationNotice: View {
     let failure: Dictation.Failure?
     let error: String
     /// The key that would try again.
     var key: String?
+    @Environment(\.openURL) private var openURL
 
     static let silenceTime = Duration.seconds(4)
 
-    var body: some View { Text(text).foregroundStyle(color) }
+    /// Where the microphone is allowed: the Mac's Privacy & Security › Microphone, herder's own
+    /// settings on iOS.
+    static var settings: URL? {
+        #if os(iOS)
+        URL(string: UIApplication.openSettingsURLString)
+        #else
+        URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
+        #endif
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.p8) {
+            Text(text).foregroundStyle(color)
+            if failure == .access, let settings = Self.settings {
+                Button("Open Settings") { openURL(settings) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Theme.accent)
+                    .accessibilityIdentifier("dictation-open-settings")
+            }
+        }
+    }
 
     var text: String {
         guard failure == .silence else { return error }
@@ -706,8 +727,7 @@ struct DictationNotice: View {
     var color: Color {
         switch failure {
         case .silence: Theme.tertiary
-        case .access: Theme.failure
-        case .microphone, .recognition, nil: Theme.secondary
+        case .access, .microphone, .recognition, nil: Theme.secondary
         }
     }
 }

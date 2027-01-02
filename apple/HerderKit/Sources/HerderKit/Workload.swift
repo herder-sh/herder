@@ -225,18 +225,24 @@ struct WorkloadSection: View {
         VStack(alignment: .leading, spacing: Space.p8) {
             SectionHeader(workload.online ? "Workload" : "Last known workload")
             if let stats = workload.stats, let warnings = MachineWorkload.warnings(stats.warnings) {
-                Text(warnings).font(Theme.body).foregroundStyle(Theme.attention)
-                    .accessibilityIdentifier("workload-warnings")
+                // Readings in words; only a full disk, which a person must clear, takes the dot.
+                HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
+                    if stats.warnings.contains(.disk) {
+                        Circle().fill(Theme.attention).frame(width: 7, height: 7)
+                    }
+                    Text(warnings).font(Theme.body).foregroundStyle(Theme.secondary)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("workload-warnings")
             }
             if workload.online, let stats = workload.stats {
                 Text("Last 10 minutes").font(Theme.meta).foregroundStyle(Theme.secondary)
                     .padding(.top, Space.p4)
                 SettingsGroup {
-                    trend("CPU", MachineWorkload.percent(stats.cpuPercent), history.cpu,
-                          warns: stats.warnings.contains(.load))
+                    trend("CPU", MachineWorkload.percent(stats.cpuPercent), history.cpu)
                     if stats.memoryTotalBytes > 0 {
                         RowDivider()
-                        trend("Memory", MachineWorkload.memoryShare(stats), history.memory, warns: stats.warnings.contains(.swap))
+                        trend("Memory", MachineWorkload.memoryShare(stats), history.memory)
                     }
                 }
             }
@@ -254,8 +260,7 @@ struct WorkloadSection: View {
                         }
                         RowDivider()
                     }
-                    row("Load average", MachineWorkload.load(stats), hint: MachineWorkload.cores(stats.cpuCores),
-                        warns: stats.warnings.contains(.load))
+                    row("Load average", MachineWorkload.load(stats), hint: MachineWorkload.cores(stats.cpuCores))
                     RowDivider()
                     row("Swap", MachineWorkload.swap(stats))
                     RowDivider()
@@ -268,22 +273,20 @@ struct WorkloadSection: View {
         }
     }
 
-    /// A share over the last ten minutes: its name and the value now over a full-width line,
-    /// both in the warning colour while the host warns of it. Only the value until two samples
-    /// have come in.
-    private func trend(_ label: String, _ value: String, _ points: [(at: Date, value: Double)],
-                       warns: Bool) -> some View {
+    /// A share over the last ten minutes: its name and the value now over a full-width grey line.
+    /// Only the value until two samples have come in.
+    private func trend(_ label: String, _ value: String, _ points: [(at: Date, value: Double)]) -> some View {
         VStack(alignment: .leading, spacing: Space.p8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(label).font(Theme.label).foregroundStyle(Theme.text)
                 Spacer(minLength: Space.p12)
                 Text(value).font(Theme.body.monospacedDigit())
-                    .foregroundStyle(warns ? Theme.attention : Theme.secondary)
+                    .foregroundStyle(Theme.secondary)
                     .lineLimit(1)
                     .textSelection(.enabled)
             }
             if points.count >= 2 {
-                Sparkline(points: points, tint: warns ? Theme.attention : Theme.secondary)
+                Sparkline(points: points, tint: Theme.secondary)
                     .frame(height: 32)
             }
         }
@@ -292,15 +295,18 @@ struct WorkloadSection: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// A figure as a plain row: its name, and the value at the trailing edge, in the warning
-    /// colour while the host warns of it.
+    /// A figure as a plain row: its name, and the value at the trailing edge in secondary
+    /// text, after the attention dot while the host warns of it.
     private func row(_ label: String, _ value: String, hint: String = "", warns: Bool = false) -> some View {
         SettingRow(label: label, hint: hint) {
-            // A figure reads whole: the label beside it gives way first.
-            Text(value).font(Theme.body.monospacedDigit()).foregroundStyle(warns ? Theme.attention : Theme.secondary)
-                .lineLimit(1)
-                .fixedSize()
-                .textSelection(.enabled)
+            HStack(alignment: .firstTextBaseline, spacing: Space.p6) {
+                if warns { Circle().fill(Theme.attention).frame(width: 7, height: 7) }
+                // A figure reads whole: the label beside it gives way first.
+                Text(value).font(Theme.body.monospacedDigit()).foregroundStyle(Theme.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .textSelection(.enabled)
+            }
         }
         .accessibilityElement(children: .combine)
     }

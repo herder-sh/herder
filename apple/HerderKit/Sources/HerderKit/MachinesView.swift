@@ -608,7 +608,7 @@ private struct HubLine: View {
     var body: some View {
         DataRow(title: hub.name, subtitle: subtitle, open: hub.hostId == nil ? nil : open) {
             // A public address seen not to work marks the hub, as its subtitle says why.
-            Image(systemName: hub.warns ? "exclamationmark.triangle.fill" : Scope.hub(hub.name).symbol)
+            Image(systemName: hub.warns ? "exclamationmark.circle" : Scope.hub(hub.name).symbol)
                 .font(Theme.body).foregroundStyle(hub.warns ? Theme.attention : Theme.secondary)
                 .frame(width: Self.leadingWidth)
         } accessories: {
@@ -679,10 +679,9 @@ struct MachineFigures: View {
     var body: some View {
         HStack(alignment: .lastTextBaseline, spacing: touch ? Space.p8 : Space.p12) {
             if let stats {
-                metric("CPU", stats.cpuPercent, history.cpu, warns: stats.warnings.contains(.load))
+                metric("CPU", stats.cpuPercent, history.cpu)
                 if stats.memoryTotalBytes > 0 {
-                    metric("Mem", MachineWorkload.memoryPercent(stats), history.memory,
-                           warns: stats.warnings.contains(.swap))
+                    metric("Mem", MachineWorkload.memoryPercent(stats), history.memory)
                 }
             }
             if stats == nil && agents > 0 {
@@ -707,13 +706,12 @@ struct MachineFigures: View {
         }
     }
 
-    /// A share's line over the last ten minutes, with "CPU 34%" under it, in the warning colour
-    /// while the host warns of it. Only the figure until two samples have come in. Every
+    /// A share's line over the last ten minutes, with "CPU 34%" under it, in grey: the row's
+    /// subtitle says a warning in words. Only the figure until two samples have come in. Every
     /// column is as wide as a two-digit figure, "Mem 99%", at the type size in use, and its
     /// line spans it, so the rows' columns line up; a full 100% takes a digit of the gap.
-    private func metric(_ name: String, _ value: Double, _ points: [(at: Date, value: Double)],
-                        warns: Bool) -> some View {
-        let tint = warns ? Theme.attention : Theme.secondary
+    private func metric(_ name: String, _ value: Double, _ points: [(at: Date, value: Double)]) -> some View {
+        let tint = Theme.secondary
         let figure = Theme.figure.monospacedDigit()
         // A two-digit figure sizes the column and gives the row its baseline.
         return Text("Mem 99%").font(figure).hidden()
@@ -782,9 +780,9 @@ private struct UnsignedLine: View {
     }
 }
 
-/// How a machine is reached, as a small mark: green when direct, a dashed ring while
-/// connecting, a ring when it is elsewhere or offline, an amber ring when its hub route
-/// failed. Never red: a machine away is expected.
+/// How a machine is reached, as a small grey mark: filled when reached, a dotted ring while
+/// connecting, a ring when it is elsewhere, the dashed ring when offline, an amber ring when its
+/// hub route failed. Never red: a machine away is expected.
 struct ReachMark: View {
     let reach: MachineReach
 
@@ -794,9 +792,11 @@ struct ReachMark: View {
             case .direct, .through:
                 Circle().fill(Theme.success)
             case .connecting, .toward:
-                Circle().strokeBorder(Theme.waiting, style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
-            case .elsewhere, .offline:
+                Circle().strokeBorder(Theme.idle, style: StrokeStyle(lineWidth: 1.5, dash: [1, 2]))
+            case .elsewhere:
                 Circle().strokeBorder(Theme.tertiary, lineWidth: 1.5)
+            case .offline:
+                Circle().strokeBorder(Theme.idle, style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
             case .hubFailed:
                 Circle().strokeBorder(Theme.attention, lineWidth: 1.5)
             }
@@ -806,8 +806,8 @@ struct ReachMark: View {
     }
 }
 
-/// A machine's connection state as a mark: filled when connected, a dashed ring while
-/// connecting, a crossed circle when the connection failed.
+/// A machine's connection state as a mark, grey for all: filled when connected, a dotted ring
+/// while connecting, the dashed offline ring when it doesn't answer. A machine away is routine.
 struct ConnectionMark: View {
     let state: ConnectionState
 
@@ -817,12 +817,10 @@ struct ConnectionMark: View {
             case .connected:
                 Circle().fill(Theme.success).frame(width: 7, height: 7)
             case .connecting:
-                Circle().strokeBorder(Theme.waiting, style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
+                Circle().strokeBorder(Theme.idle, style: StrokeStyle(lineWidth: 1.5, dash: [1, 2]))
                     .frame(width: 9, height: 9)
             case .disconnected:
-                Circle().fill(Theme.failure).frame(width: 10, height: 10)
-                    .overlay(Image(systemName: "xmark").font(.system(size: 5, weight: .heavy))
-                        .foregroundStyle(.ground))
+                OfflineGlyph(size: 9)
             }
         }
         .accessibilityLabel(state.label)

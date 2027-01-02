@@ -200,7 +200,7 @@ enum FileAttachment {
     static func make(name: String, data: Data) throws -> PromptFile {
         let limit = Int64(maxFileBytes())
         guard data.count <= limit else {
-            throw ImageAttachment.Refused(errorDescription: "\(name) is over \(size(limit)), too large to send.")
+            throw ImageAttachment.Refused(errorDescription: tooLarge(name, bytes: Int64(data.count), limit: limit))
         }
         return PromptFile(name: self.name(name), data: data)
     }
@@ -258,6 +258,11 @@ enum FileAttachment {
             name = stem + suffix
         }
         return name.isEmpty || name == "." || name == ".." ? "file" : name
+    }
+
+    /// Why a file is not taken, calmly and once: "raw.png is 7.4 MB; files can be up to 5 MB."
+    static func tooLarge(_ name: String, bytes: Int64, limit: Int64) -> String {
+        "\(name) is \(size(bytes)); files can be up to \(size(limit))."
     }
 
     static func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }

@@ -390,9 +390,9 @@ struct MachinePage: View {
                 Badge("Signed out", symbol: "exclamationmark.circle", tone: .warning)
             } else if let tightest = login?.tightest {
                 HeadroomMeter(window: tightest.window).frame(width: 72)
-                Text("\(Int(tightest.window.percentLeft.rounded()))% \(tightest.label.lowercased()) left")
+                Text("\(tightest.label) \(tightest.window.used)")
                     .font(Theme.meta.monospacedDigit())
-                    .foregroundStyle(tightest.window.headroom == .plenty ? Theme.secondary : tightest.window.headroom.color)
+                    .foregroundStyle(Theme.secondary)
             }
         }
         .accessibilityIdentifier("machine-account-\(account.accountId)")

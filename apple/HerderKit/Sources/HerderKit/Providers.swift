@@ -900,11 +900,11 @@ struct ProviderAccountRow: View {
         if !login.signedOutEverywhere, let tightest = login.tightest {
             HStack(spacing: Space.p6) {
                 HeadroomMeter(window: tightest.window, height: 4).frame(width: 44)
-                Text("\(Int(tightest.window.percentLeft.rounded()))%").font(Theme.meta.monospacedDigit())
-                    .foregroundStyle(tightest.window.headroom == .plenty ? Theme.secondary : tightest.window.headroom.color)
+                Text("\(Int(min(max(tightest.window.percentUsed, 0), 100).rounded()))%").font(Theme.meta.monospacedDigit())
+                    .foregroundStyle(Theme.secondary)
                     .frame(width: 32, alignment: touch ? .leading : .trailing)
             }
-            .help("\(tightest.label) window: \(Int(tightest.window.percentLeft.rounded()))% left")
+            .help("\(tightest.label) window: \(tightest.window.used)")
         }
         let state = Self.state(login)
         Badge(state.text, tone: state.tone, dot: true).frame(minWidth: touch ? nil : 72, alignment: .leading)
@@ -954,7 +954,7 @@ struct ProviderAccountRow: View {
         } else if login.on.contains(where: { !$0.signedOut.isEmpty }) {
             return ("Signed out", .warning)
         }
-        if let tightest = login.tightest, tightest.window.percentLeft.rounded() <= 0 { return ("At limit", .danger) }
+        if let tightest = login.tightest, tightest.window.percentLeft.rounded() <= 0 { return ("At limit", .neutral) }
         if !login.fallbackOn.isEmpty { return ("Fallback", .neutral) }
         return ready
     }
@@ -1311,20 +1311,19 @@ struct CellAction: View {
 }
 
 extension Headroom {
-    /// Quiet with room to spare, as most windows have; the warning colour once low, the
-    /// failure colour nearly out, so only a window that needs a look takes colour.
+    /// Grey, as most windows are; amber only nearly out, when the next turn may stop on it.
+    /// Never red: a limit resets on its own.
     var color: Color {
         switch self {
-        case .plenty: Theme.secondary
-        case .low: Theme.attention
-        case .nearlyOut: Theme.failure
+        case .plenty, .low: Theme.secondary
+        case .nearlyOut: Theme.attention
         }
     }
 }
 
-/// What is left of a limit window: a short track filled with what is left, in its headroom's
-/// colour, so it shrinks as the window is used and reads the same way as its "% left". Every
-/// limit in the Providers area and on a machine's page draws with it.
+/// How much of a limit window is used: a short track filled with what is used, in its
+/// headroom's colour, so it grows as the window is used and reads the same way as its
+/// "% used". Every limit in the Providers area and on a machine's page draws with it.
 struct HeadroomMeter: View {
     let window: WindowLeft
     var height: CGFloat = 6
@@ -1334,7 +1333,7 @@ struct HeadroomMeter: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.raised)
                 Capsule().fill(window.headroom.color)
-                    .frame(width: geometry.size.width * min(window.percentLeft, 100) / 100)
+                    .frame(width: geometry.size.width * min(max(window.percentUsed, 0), 100) / 100)
             }
         }
         .frame(height: height)

@@ -140,6 +140,9 @@ struct OwnVpnFacts: View {
     /// Whether scanning the router's QR code comes first, as setup offers it: **Scan QR code…**
     /// is the button, and a file or the config's text one step in.
     var scanFirst = false
+    /// The kind of that button: the default action in setup, secondary on a page whose own
+    /// default action is another (signing in).
+    var scanKind: HerderButtonStyle.Kind
     private var options: RemoteOptions { access.options }
     @State private var choosingFile = false
     @State private var scanning = false
@@ -152,11 +155,12 @@ struct OwnVpnFacts: View {
 
     /// `config` fills the form with that text, as a screenshot shows it.
     init(access: FleetReach, actions: RemoteActions, importing: Binding<Bool>, scanFirst: Bool = false,
-         config: String = "") {
+         scanKind: HerderButtonStyle.Kind = .primary, config: String = "") {
         self.access = access
         self.actions = actions
         _importing = importing
         self.scanFirst = scanFirst
+        self.scanKind = scanKind
         _config = State(initialValue: config)
     }
 
@@ -189,7 +193,7 @@ struct OwnVpnFacts: View {
             } else if scanFirst {
                 HStack(spacing: Space.p8) {
                     Button("Scan QR code…") { scanning = true }
-                        .buttonStyle(.primary)
+                        .buttonStyle(HerderButtonStyle(scanKind))
                         .accessibilityIdentifier("remote-access-scan-vpn")
                     Button("File or text…") { importing = true }
                         .buttonStyle(.secondary)

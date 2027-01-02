@@ -380,9 +380,9 @@ struct AccountPage: View {
     private func window(_ label: String, _ window: WindowLeft) -> some View {
         VStack(alignment: .leading, spacing: Space.p8) {
             Text(label).font(Theme.label).foregroundStyle(Theme.secondary)
-            Text("\(Int(window.percentLeft.rounded()))% left")
+            Text(window.used)
                 .font(Theme.page.monospacedDigit())
-                .foregroundStyle(window.headroom == .plenty ? Theme.text : window.headroom.color)
+                .foregroundStyle(Theme.text)
             HeadroomMeter(window: window)
             Text(WindowLeft.resetLine(window.resetsAt, now: .now)).font(Theme.meta).foregroundStyle(Theme.tertiary)
         }

@@ -338,7 +338,7 @@ private struct HubUsageRow: View {
         HStack(spacing: Space.p6) {
             Text(name).foregroundStyle(Theme.secondary)
             HeadroomMeter(window: window).frame(width: ProvidersColumns.bar)
-            Text("\(Int(window.percentLeft.rounded()))% left").monospacedDigit().foregroundStyle(Theme.text)
+            Text(window.used).monospacedDigit().foregroundStyle(Theme.text)
             if !window.resets.isEmpty {
                 Text("· resets in \(window.resets)").foregroundStyle(Theme.tertiary)
             }
