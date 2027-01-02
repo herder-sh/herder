@@ -250,25 +250,34 @@ extension Fleet {
         providerLoginsListed[hub] = logins.map { _ in now }
     }
 
-    /// Asks each of `loginHubs` for its logins, at once, into `providerLogins`. What a hub said
-    /// two polls ago or more, as before the page was last open, is forgotten first.
+    /// Asks each of `loginHubs` for its logins, at once, into `providerLogins`.
     func refreshProviderLogins(now: Date = .now) async {
-        let oldest = now.addingTimeInterval(-2 * (providerLoginsPoll / .seconds(1)))
-        for hub in Array(providerLogins.keys) where providerLoginsListed[hub] ?? .distantPast <= oldest {
-            keep(nil, of: hub)
-        }
-        let hubs = loginHubs.map { HubLogins(fleet: self, hub: $0) }
         await withTaskGroup(of: Void.self) { group in
-            for hub in hubs { group.addTask { await hub.reload() } }
+            for hub in loginHubs { group.addTask { await self.refreshProviderLogins(of: hub, now: now) } }
         }
     }
 
-    /// Asks for the logins now and with each `providerLoginsPoll`, until cancelled: while a page
-    /// shows them.
+    /// Asks `hub` for its logins. What it said two polls ago or more, as before the page was last
+    /// open, is forgotten first.
+    private func refreshProviderLogins(of hub: HostId, now: Date = .now) async {
+        let oldest = now.addingTimeInterval(-2 * (providerLoginsPoll / .seconds(1)))
+        if providerLoginsListed[hub] ?? .distantPast <= oldest { keep(nil, of: hub) }
+        await HubLogins(fleet: self, hub: hub).reload()
+    }
+
+    /// Asks each of `loginHubs` now and with each `providerLoginsPoll`, until cancelled: while a
+    /// page shows them, which starts this again when those hubs change. A slow hub holds up no
+    /// other.
     func pollProviderLogins() async {
-        while !Task.isCancelled {
-            await refreshProviderLogins()
-            try? await Task.sleep(for: providerLoginsPoll)
+        await withTaskGroup(of: Void.self) { group in
+            for hub in loginHubs {
+                group.addTask {
+                    while !Task.isCancelled {
+                        await self.refreshProviderLogins(of: hub)
+                        try? await Task.sleep(for: self.providerLoginsPoll)
+                    }
+                }
+            }
         }
     }
 }

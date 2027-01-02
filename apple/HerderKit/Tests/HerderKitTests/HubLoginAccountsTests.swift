@@ -62,11 +62,13 @@ func hubLoginFleetLogins(_ state: ProviderLoginState = .needsSignIn, now: Date =
     ]]
 }
 
-/// A client whose hubs list `logins`; one left out does not answer.
+/// A client whose hubs list `logins`; one left out answers with a failure.
 final class LoginHubsClient: Client, @unchecked Sendable {
     @MainActor var logins: [HostId: [ProviderLogin]] = [:]
     /// Whether the hubs keep the app waiting, until `release`.
     @MainActor var holds = false
+    /// The hubs that do even without it.
+    @MainActor var slow: Set<HostId> = []
     @MainActor private(set) var waiting: [CheckedContinuation<Void, Never>] = []
 
     /// A fleet of `machines` whose hubs list `logins`, and its client.
@@ -90,7 +92,7 @@ final class LoginHubsClient: Client, @unchecked Sendable {
     }
 
     @MainActor private func list(_ hub: HostId) async throws -> CommandResult {
-        if holds { await withCheckedContinuation { waiting.append($0) } }
+        if holds || slow.contains(hub) { await withCheckedContinuation { waiting.append($0) } }
         guard let logins = logins[hub] else {
             throw HerderError.Rejected(info: ErrorInfo(code: .internal, message: "the proxy did not answer"))
         }
@@ -274,8 +276,10 @@ final class LoginHubsClient: Client, @unchecked Sendable {
     }
 
     #if os(macOS)
-    /// A login that expires, and a cooldown that ends, with no event from the hub.
-    @Test(arguments: ["providers", "account"])
+    /// A login that expires, and a cooldown that ends, with no event from the hub. Each wait ends
+    /// with the change it is for, however long a busy Mac takes to draw the page; the limit only
+    /// ends one that never comes.
+    @Test(.timeLimit(.minutes(10)), arguments: ["providers", "account"])
     func aPageLeftOpenNoticesAChange(page: String) async throws {
         let (fleet, client) = try LoginHubsClient.fleet(hubLoginFleetMachines(), logins: hubLoginFleetLogins(.active))
         fleet.providerLoginsPoll = .milliseconds(50)
@@ -287,13 +291,17 @@ final class LoginHubsClient: Client, @unchecked Sendable {
         window.contentView = NSHostingView(rootView: content)
         window.orderFront(nil)
         defer { window.orderOut(nil); window.contentView = nil }
-        #expect(await eventually { states(fleet) == ["Ready"] })
+        func shows(_ state: String) async -> Bool {
+            for await now in Observations({ self.states(fleet) }) where now == [state] { return true }
+            return false
+        }
+        #expect(await shows("Ready"))
         client.logins = hubLoginFleetLogins(.needsSignIn)
-        #expect(await eventually { states(fleet) == ["Signed out"] })
+        #expect(await shows("Signed out"))
         client.logins = hubLoginFleetLogins(.coolingDown)
-        #expect(await eventually { states(fleet) == ["Cooling down"] })
+        #expect(await shows("Cooling down"))
         client.logins = hubLoginFleetLogins(.active)
-        #expect(await eventually { states(fleet) == ["Ready"] })
+        #expect(await shows("Ready"))
     }
     #endif
 }
@@ -347,6 +355,29 @@ final class LoginHubsClient: Client, @unchecked Sendable {
         #expect(report.logins[home.id]?.limitHits == 1 && report.logins[office.id]?.limitHits == 4)
     }
 
+    @Test(.timeLimit(.minutes(10))) func aSlowHubHoldsUpNoOther() async throws {
+        let (fleet, client) = try LoginHubsClient.fleet([
+            machine("mbp", name: "mbp", sessions: [], accounts: [account]),
+            machine("h-slow", name: "slow", sessions: [], hosts: [host("desk")]),
+            machine("h-home", name: "home", sessions: [], hosts: [host("mbp")]),
+        ], logins: ["h-home": login(.active), "h-slow": login(.active)])
+        fleet.providerLoginsPoll = .milliseconds(50)
+        client.slow = ["h-slow"]
+        let poll = Task { await fleet.pollProviderLogins() }
+        func says(_ state: ProviderLoginState) async -> Bool {
+            for await now in Observations({ fleet.providerLogins["h-home"]?.first?.state }) where now == state { return true }
+            return false
+        }
+        #expect(await says(.active))
+        client.logins["h-home"] = login(.needsSignIn)
+        #expect(await says(.needsSignIn))
+        #expect(fleet.providerLogins["h-slow"] == nil)
+        poll.cancel()
+        client.slow = []
+        client.release()
+        await poll.value
+    }
+
     @Test func aHubSavedTwiceSaysTheStateOfItsConnectedCopy() throws {
         // The copy under its old host id comes first, and may have heard last, before it dropped.
         var old = machine("h-old", name: "home", sessions: [], hosts: [host("mbp")],
@@ -358,6 +389,11 @@ final class LoginHubsClient: Client, @unchecked Sendable {
         let shown = try #require(logins(machines, ["h-new": login(.active)]).first)
         #expect(shown.hub?.hostId == "h-new")
         #expect(shown.hubState()?.text == "Ready")
+        // With both connected, the same one whichever heard from the machine last.
+        old.connection = .connected
+        #expect(AccountPage.hub(of: ["mbp"], in: [old, new])?.hostId == "h-old")
+        old.hosts = [host("mbp", seen: .now.addingTimeInterval(-120))]
+        #expect(AccountPage.hub(of: ["mbp"], in: [old, new])?.hostId == "h-old")
     }
 
     @Test func aMachineThatMovedToAnotherHubShowsThatHubs() throws {
