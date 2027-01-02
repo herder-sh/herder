@@ -371,8 +371,12 @@ pub(super) struct Actor {
     retry_deadline: Option<Instant>,
     /// Prompts journaled so far, counted once titles need it.
     prompts: Option<u64>,
-    /// Whether the journal was read for people's edits since the actor started.
-    edits_read: bool,
+    /// The journal's seq up to which people's edits were told to the agent; `None` until the
+    /// actor first reads it.
+    edits_told: Option<u64>,
+    /// The last prompt the agent was told edits with, and the seq they were told after: its
+    /// retry tells them again.
+    told_with: Option<(PromptId, u64)>,
     /// Every account that needs logging in again: while the session's does, it holds its
     /// prompts (`needs_login`), and starts them once it no longer does.
     logins: watch::Receiver<BTreeMap<AccountId, Timestamp>>,
@@ -426,7 +430,8 @@ impl Actor {
             saved: Vec::new(),
             retry_deadline: None,
             prompts: None,
-            edits_read: false,
+            edits_told: None,
+            told_with: None,
         }
     }
 
@@ -2647,7 +2652,8 @@ impl Actor {
     /// `text` as the agent gets it before its files' note: after what people's edits of the
     /// session's artifacts changed since the agent's last prompt, and the `comments` it
     /// carries ([`super::artifact_comments`]). The journal is read only while an edit may be
-    /// untold: once per actor, and after each `publish_artifact_version`.
+    /// untold: once per actor, after each `publish_artifact_version`, and for a retry of a
+    /// prompt that told edits, which tells them again.
     async fn with_artifacts(
         &mut self,
         prompt_id: &PromptId,
@@ -2656,19 +2662,32 @@ impl Actor {
     ) -> String {
         use super::artifact_comments as comments_;
         let session_id = self.session.session_id.clone();
-        let edited = self.inner.edited(&session_id) || !self.edits_read;
-        if comments.is_empty() && !edited {
+        let retry = self
+            .told_with
+            .as_ref()
+            .filter(|(told, _)| told == prompt_id)
+            .map(|(_, since)| *since);
+        // Cleared before the read, so an edit journaled meanwhile marks it again.
+        let edited = self.inner.edited(&session_id);
+        if comments.is_empty() && !edited && retry.is_none() && self.edits_told.is_some() {
             return text.to_owned();
         }
         let events = match self.inner.journal.all(session_id.clone()).await {
             Ok(events) => events,
             Err(err) => {
+                if edited {
+                    self.inner.mark_edited(session_id.clone());
+                }
                 warn!(%session_id, "cannot read the journal for artifact comments: {err:#}");
                 return text.to_owned();
             }
         };
-        self.edits_read = true;
-        let edits = comments_::edits(&events, prompt_id);
+        let since = retry
+            .or(self.edits_told)
+            .unwrap_or_else(|| comments_::last_prompt(&events, prompt_id));
+        self.told_with = Some((prompt_id.clone(), since));
+        self.edits_told = events.last().map(|event| event.seq).or(Some(since));
+        let edits = comments_::edits(&events, since);
         let mut sources = comments_::Sources::new();
         for attachment in comments_::sources_needed(&events, comments, &edits) {
             match attachments::load(&self.inner.attachments, &session_id, &attachment).await {

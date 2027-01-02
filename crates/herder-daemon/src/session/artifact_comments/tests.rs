@@ -233,12 +233,17 @@ fn a_persons_edits_since_the_last_prompt_are_diffed_and_cut_at_16_kb() {
         Some("u1"),
         published_body("v3", Some("v1"), attachment("f3", "plan.md", 9)),
     ));
-    // Not yet told: the next prompt, and its retry, get it; a prompt before it does not.
-    let told = edits(&events, &PromptId::new("p2"));
+    // Told after the last prompt: to the next one, and to its retry.
+    assert_eq!(last_prompt(&events, &PromptId::new("p2")), 3);
+    let told = edits(&events, last_prompt(&events, &PromptId::new("p2")));
     assert_eq!(told.len(), 1);
     events.push(prompt_with(5, "p2", Vec::new()));
-    assert_eq!(edits(&events, &PromptId::new("p2")).len(), 1);
-    assert!(edits(&events, &PromptId::new("p3")).is_empty());
+    assert_eq!(
+        edits(&events, last_prompt(&events, &PromptId::new("p2"))).len(),
+        1
+    );
+    assert!(edits(&events, last_prompt(&events, &PromptId::new("p3"))).is_empty());
+    assert!(edits(&events, 4).is_empty());
 
     let mut sources = Sources::new();
     sources.insert(AttachmentId::new("f1"), PLAN_V1.as_bytes().to_vec());

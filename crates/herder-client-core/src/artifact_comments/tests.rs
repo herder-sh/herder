@@ -143,3 +143,20 @@ fn resolving_wins_until_reopened_and_a_persons_edit_resolves_nothing() {
     events.push(resolve(6, false));
     assert_eq!(statuses(&events), [Addressed]);
 }
+
+#[test]
+fn a_comment_rerun_by_a_moved_session_is_listed_once() {
+    let events = vec![
+        published(1, None, "v1", Vec::new()),
+        sent(2, vec![comment("c1", "v1")]),
+        sent(3, vec![comment("c1", "v1"), comment("c2", "v1")]),
+    ];
+    let ids: Vec<_> = artifact_comment_states(&events)
+        .into_iter()
+        .map(|state| state.comment.comment_id)
+        .collect();
+    assert_eq!(
+        ids,
+        [ArtifactCommentId::new("c1"), ArtifactCommentId::new("c2")]
+    );
+}

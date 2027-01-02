@@ -601,7 +601,9 @@ fn open_prompt(events: &[Event], by: Option<UserId>) -> Option<QueuedPrompt> {
         match &event.body {
             EventBody::ItemAdded { item } => {
                 if let ItemBody::UserMessage {
-                    text, attachments, ..
+                    text,
+                    attachments,
+                    artifact_comments,
                 } = &item.body
                 {
                     open = (item.agent_message.is_none() && item.follow_up.is_none()).then(|| {
@@ -613,7 +615,7 @@ fn open_prompt(events: &[Event], by: Option<UserId>) -> Option<QueuedPrompt> {
                             attachments: attachments.clone(),
                             retry: false,
                             retry_at: None,
-                            artifact_comments: Vec::new(),
+                            artifact_comments: artifact_comments.clone(),
                         };
                         (item.turn_id.clone(), prompt)
                     });

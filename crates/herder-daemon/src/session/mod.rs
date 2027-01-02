@@ -488,14 +488,14 @@ impl Inner {
 
     /// Whether a person published an edit in `session_id` since this was last asked; asking
     /// forgets it.
-    fn edited(&self, session_id: &SessionId) -> bool {
+    pub(super) fn edited(&self, session_id: &SessionId) -> bool {
         // Every update is one insert or removal, so a poisoned set is consistent.
         let mut edited = self.edited.lock().unwrap_or_else(PoisonError::into_inner);
         edited.remove(session_id)
     }
 
     /// Remembers that a person published an edit in `session_id`.
-    fn mark_edited(&self, session_id: SessionId) {
+    pub(super) fn mark_edited(&self, session_id: SessionId) {
         let mut edited = self.edited.lock().unwrap_or_else(PoisonError::into_inner);
         edited.insert(session_id);
     }
