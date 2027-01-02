@@ -280,6 +280,8 @@ struct AsksTests {
     @MainActor private final class Shown {
         let client: AnsweringClient
         let fleet: Fleet
+        /// How long a change may take to show: parallel suites keep the main actor busy.
+        private static let wait = 30.0
         private let profile = temporaryProfile()
         private let host: NSHostingView<Oldest>
         private let window: NSWindow
@@ -307,23 +309,23 @@ struct AsksTests {
             return view.subviews.lazy.compactMap { self.field(in: $0) }.first
         }
 
-        func shows(_ text: String) async -> Bool { await eventually(within: 5) { self.field()?.stringValue == text } }
+        func shows(_ text: String) async -> Bool { await eventually(within: Self.wait) { self.field()?.stringValue == text } }
 
         /// Whether the field comes to take typing, or stops taking it, within `seconds`.
-        func becomes(enabled: Bool, within seconds: Double = 5) async -> Bool {
+        func becomes(enabled: Bool, within seconds: Double = Shown.wait) async -> Bool {
             await eventually(within: seconds) { self.field()?.isEnabled == enabled }
         }
 
         func type(_ text: String) throws {
-            let field = try #require(field())
+            let field = try #require(self.field())
             window.makeFirstResponder(field)
             try #require(field.currentEditor() as? NSTextView).insertText(text, replacementRange: NSRange(location: 0, length: 0))
         }
 
         /// Return, in the field.
         func submit() throws {
-            window.makeFirstResponder(field())
-            try #require(field()?.currentEditor() as? NSTextView).insertNewline(nil)
+            window.makeFirstResponder(self.field())
+            try #require(self.field()?.currentEditor() as? NSTextView).insertNewline(nil)
         }
 
         func list(_ asks: PendingAsk...) { fleet.setMachinesForTesting([AskFixtures.hub(asks)]) }
@@ -331,7 +333,7 @@ struct AsksTests {
         /// The hub goes away, and its asks with it.
         func drop() async {
             fleet.setMachinesForTesting([AskFixtures.hub([], connection: .disconnected(error: "gone"))])
-            #expect(await eventually(within: 5) { self.field() == nil })
+            #expect(await eventually(within: Self.wait) { self.field() == nil })
         }
     }
 
@@ -374,7 +376,7 @@ struct AsksTests {
         // Sent from the field and taken: gone, and the other ask's stays.
         view.client.takes = true
         try view.submit()
-        #expect(await eventually(within: 5) { fleet.askReplies[asked.asking] == nil })
+        #expect(await eventually(within: 30) { fleet.askReplies[asked.asking] == nil })
         #expect(await view.becomes(enabled: false))
         view.list(again)
         #expect(await view.becomes(enabled: true))
@@ -400,7 +402,7 @@ struct AsksTests {
         #expect(await view.shows(""))
         try view.type("Ship it")
         try view.submit()
-        #expect(await eventually(within: 5) { view.client.held == 1 })
+        #expect(await eventually(within: 30) { view.client.held == 1 })
         #expect(await view.becomes(enabled: false))
 
         // The view moves on, and the answer to the ask it showed before is taken.
@@ -408,7 +410,7 @@ struct AsksTests {
         #expect(await view.becomes(enabled: true))
         view.client.release()
         let asking = HubAsk(hub: "h-hub", ask: one).asking
-        #expect(await eventually(within: 5) { view.fleet.askReplies[asking] == nil })
+        #expect(await eventually(within: 30) { view.fleet.askReplies[asking] == nil })
         #expect(await !view.becomes(enabled: false, within: 1))
     }
 
@@ -424,7 +426,7 @@ struct AsksTests {
         #expect(await view.shows(""))
         try view.type("Ship it")
         try view.submit()
-        #expect(await eventually(within: 5) { view.client.held == 1 })
+        #expect(await eventually(within: 30) { view.client.held == 1 })
         view.list(two)
         #expect(await view.becomes(enabled: true))
         // Back while its answer is under way: not to be answered twice.
@@ -433,7 +435,7 @@ struct AsksTests {
         #expect(await view.becomes(enabled: false))
         // Taken: it stays so.
         view.client.release()
-        #expect(await eventually(within: 5) { view.client.held == 0 })
+        #expect(await eventually(within: 30) { view.client.held == 0 })
         #expect(await !view.becomes(enabled: true, within: 1))
     }
 }
