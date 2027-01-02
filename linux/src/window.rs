@@ -3107,7 +3107,11 @@ impl MainWindow {
             row.title() == title || {
                 let mut labels = Vec::new();
                 collect_labels(row.upcast_ref(), &mut labels);
-                labels.first().map(String::as_str) == Some(title)
+                // A person's row starts with their monogram's initial.
+                let first = labels
+                    .iter()
+                    .find(|label| label.chars().count() > 1 || labels.len() == 1);
+                first.map(String::as_str) == Some(title)
             }
         })
     }

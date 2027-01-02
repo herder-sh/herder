@@ -458,6 +458,7 @@ fn section_icon(section: Section) -> &'static str {
     match section {
         Section::Overview => "go-home-symbolic",
         Section::Devices => "phone-symbolic",
+        Section::People => "system-users-symbolic",
         Section::Machines => "network-server-symbolic",
         Section::Providers => "dialog-password-symbolic",
     }
@@ -469,14 +470,16 @@ pub enum Section {
     #[default]
     Overview,
     Devices,
+    People,
     Machines,
     Providers,
 }
 
 impl Section {
-    pub const ALL: [Section; 4] = [
+    pub const ALL: [Section; 5] = [
         Section::Overview,
         Section::Devices,
+        Section::People,
         Section::Machines,
         Section::Providers,
     ];
@@ -485,6 +488,7 @@ impl Section {
         match self {
             Section::Overview => "Overview",
             Section::Devices => "Devices",
+            Section::People => "People",
             Section::Machines => "Machines",
             Section::Providers => "Providers",
         }
@@ -1334,6 +1338,7 @@ impl HubPage {
                 self.overview(structure, left, reaches, problems, directory, providers)
             }
             Section::Devices => vec![self.devices(directory)],
+            Section::People => self.people(directory),
             Section::Machines => self.machine_groups(structure, left),
             Section::Providers => {
                 let machines = self.state.borrow().all.clone();
@@ -1443,6 +1448,13 @@ impl HubPage {
                     |devices| plural(devices, "device", "devices"),
                 ),
             ),
+            (
+                Section::People,
+                directory.map_or_else(
+                    || "You, and inviting a teammate".to_owned(),
+                    |d| plural(1 + d.teammates.len(), "person", "people"),
+                ),
+            ),
             (Section::Machines, plural(machines, "machine", "machines")),
             (Section::Providers, plural(accounts, "account", "accounts")),
         ] {
@@ -1457,6 +1469,113 @@ impl HubPage {
             groups.push(needs_you::updates(&updates, &fix));
         }
         groups
+    }
+
+    /// People: everyone on your machines, you first; until a machine lists its people, that
+    /// they are being asked for.
+    fn people(&self, directory: Option<&Directory>) -> Vec<adw::PreferencesGroup> {
+        let Some(directory) = directory else {
+            let group = design::group("People", None);
+            group.set_description(Some("Asking your machines who is on them…"));
+            return vec![group];
+        };
+        let people = self.state.borrow().people.clone();
+        let shower = self.clone();
+        let actions = crate::people::Actions {
+            show: Rc::new(move |anchor, person| shower.show_person(anchor, person)),
+            invite: Rc::new(move |anchor| crate::people::invite().present(Some(anchor))),
+        };
+        crate::people::section(directory, &people, &actions)
+    }
+
+    /// A teammate's sheet, over `anchor`.
+    fn show_person(&self, anchor: &gtk::Widget, person: &crate::directory::Person) {
+        let (machines, people) = {
+            let state = self.state.borrow();
+            (state.all.clone(), state.people.clone())
+        };
+        let Some(directory) = Directory::new(&machines, &people) else {
+            return;
+        };
+        let signer = self.clone();
+        let sign_out: crate::people::SignOut =
+            Rc::new(move |anchor, person, device| signer.sign_out(anchor, person, device));
+        crate::people::person_sheet(&directory, &people, person, &sign_out).present(Some(anchor));
+    }
+
+    /// Asks, then signs `device` of `person` out of every machine it is on; each machine asks
+    /// your other devices to approve it, as this one has no passkey.
+    fn sign_out(
+        &self,
+        anchor: &gtk::Widget,
+        person: &crate::directory::Person,
+        device: &crate::directory::Device,
+    ) {
+        let (machines, people, sender) = {
+            let state = self.state.borrow();
+            (
+                state.all.clone(),
+                state.people.clone(),
+                state.sender.clone(),
+            )
+        };
+        let (Some(directory), Some(sender)) = (Directory::new(&machines, &people), sender) else {
+            return;
+        };
+        let removal = crate::people::sign_out_removal(&directory, person, device);
+        let owned = crate::people::owned_hosts(&directory, device);
+        let paired: Vec<(HostId, Vec<String>)> = device
+            .paired
+            .iter()
+            .filter(|(host, _)| owned.contains(host))
+            .map(|(host, ids)| (host.clone(), ids.clone()))
+            .collect();
+        let names: HashMap<HostId, String> = machines
+            .iter()
+            .map(|m| (m.host_id.clone(), m.name.clone()))
+            .collect();
+        let sheet = anchor
+            .ancestor(adw::Dialog::static_type())
+            .and_downcast::<adw::Dialog>();
+        let page = self.clone();
+        crate::destructive::confirm(anchor, &removal, move || {
+            // The sheet showed the device; it goes, and People lists what the machines say.
+            if let Some(sheet) = &sheet {
+                sheet.close();
+            }
+            let (sender, paired, names, page) =
+                (sender.clone(), paired.clone(), names.clone(), page.clone());
+            glib::spawn_future_local(async move {
+                // One machine at a time: each asks your Mac or iPhone to approve it.
+                let mut failed: Vec<String> = Vec::new();
+                for (host_id, ids) in &paired {
+                    for id in ids {
+                        let reply = sender(
+                            host_id.clone(),
+                            CommandBody::RevokeDevice {
+                                device_id: herder_protocol::DeviceId::new(id.as_str()),
+                                assertion: None,
+                            },
+                        );
+                        if let Err(err) = reply.await {
+                            let name = names.get(host_id).cloned().unwrap_or_default();
+                            failed.push(format!("{name}: {err}"));
+                        }
+                    }
+                    page.state.borrow_mut().asked_people.remove(host_id);
+                }
+                page.refresh();
+                if !failed.is_empty() {
+                    let alert = adw::AlertDialog::builder()
+                        .heading("The device wasn’t signed out everywhere")
+                        .body(failed.join("\n"))
+                        .close_response("ok")
+                        .build();
+                    alert.add_response("ok", "OK");
+                    alert.present(Some(&page.page));
+                }
+            });
+        });
     }
 
     /// Devices: yours, and adding one.

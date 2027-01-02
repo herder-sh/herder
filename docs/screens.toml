@@ -732,14 +732,14 @@ web = "crates/herder-web/src/hub_page_view.rs:AddLogin"
 id = "people"
 name = "People"
 apple = "PeopleView"
-linux = { todo = "P26.50" }
+linux = "linux/src/people.rs:section"
 web = "crates/herder-web/src/people_view.rs:PeopleSection"
 
 [[screen]]
 id = "person"
 name = "A person's sheet"
 apple = "PersonSheet"
-linux = { todo = "P26.50" }
+linux = "linux/src/people.rs:person_sheet"
 web = "crates/herder-web/src/people_view.rs:PersonSheet"
 
 [[screen]]
@@ -753,7 +753,7 @@ web = "crates/herder-web/src/people_view.rs:PeoplePage"
 id = "invite"
 name = "Invite"
 apple = "InviteSheet"
-linux = { todo = "P26.50" }
+linux = "linux/src/people.rs:invite"
 web = "crates/herder-web/src/people_view.rs:InviteSheet"
 
 [[screen]]

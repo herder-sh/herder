@@ -199,6 +199,31 @@ impl Directory {
     }
 }
 
+/// The devices of the teammate `person` across `columns`, as yours are counted: one per kind
+/// of client, none of them this device.
+pub fn devices_of(
+    columns: &[Column],
+    people: &HashMap<HostId, Vec<PersonInfo>>,
+    person: &str,
+) -> Vec<Device> {
+    let paired: Vec<(HostId, UserDevice)> = columns
+        .iter()
+        .flat_map(|column| {
+            people
+                .get(&column.id)
+                .into_iter()
+                .flatten()
+                .filter(|info| info.person_id.as_str() == person)
+                .flat_map(|info| info.devices.iter().map(|d| (column.id.clone(), d.clone())))
+        })
+        .collect();
+    let mut found = devices(&paired);
+    for device in &mut found {
+        device.current = false;
+    }
+    found
+}
+
 /// Your devices, one per kind of client: each machine pairs a device of its own.
 fn devices(paired: &[(HostId, UserDevice)]) -> Vec<Device> {
     let mut found: Vec<Device> = Vec::new();
