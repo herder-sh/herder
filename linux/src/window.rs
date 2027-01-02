@@ -2346,16 +2346,27 @@ impl MainWindow {
                     card.append(&answer);
                 } else {
                     for (index, choice) in (0u32..).zip(&parsed) {
-                        let content = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-                        content.append(&gtk::Label::new(Some(&choice.label)));
+                        // The label, "Recommended" beside it, what it means under it.
+                        let top = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+                        top.append(&gtk::Label::new(Some(&choice.label)));
                         if choice.recommended {
                             let note = gtk::Label::new(Some("Recommended"));
                             note.add_css_class("dim-label");
                             note.add_css_class("caption");
-                            content.append(&note);
+                            top.append(&note);
+                        }
+                        let content = gtk::Box::new(gtk::Orientation::Vertical, 2);
+                        content.append(&top);
+                        if let Some(detail) = &choice.detail {
+                            let detail = gtk::Label::builder()
+                                .label(detail)
+                                .xalign(0.0)
+                                .wrap(true)
+                                .css_classes(["dim-label", "caption"])
+                                .build();
+                            content.append(&detail);
                         }
                         let button = gtk::Button::builder().child(&content).build();
-                        button.set_tooltip_text(choice.detail.as_deref());
                         button.add_css_class("choice");
                         let window = self.clone();
                         let key = request.key.clone();

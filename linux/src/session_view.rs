@@ -466,6 +466,8 @@ impl SessionView {
         let menu = gio::Menu::new();
         menu.append(Some("Find in transcript"), Some("session.find"));
         menu.append(Some("Link pull request…"), Some("session.link-pr"));
+        // Stop also here: the composer's circle sends instead once something is typed.
+        menu.append(Some("Stop the turn"), Some("session.stop"));
         let menu_button = gtk::MenuButton::builder()
             .icon_name("view-more-symbolic")
             .menu_model(&menu)
@@ -2198,8 +2200,7 @@ impl SessionView {
             self.header.remove_css_class("personal-agent-header");
         }
         // The state in words under the title, no chip: then the project and the machine,
-        // or narrow the model, which the composer then shows only as an icon. The session's
-        // folder is in the inspector.
+        // or narrow the model by its name. The session's folder is in the inspector.
         let subtitle = if state.own_agent {
             // It works on every machine; the one it runs on is in the inspector. Over another
             // page it says its state only when that is for the person to see to.
@@ -2210,11 +2211,7 @@ impl SessionView {
                 format!("Your agent · {}", crate::personal_agent::SCOPE)
             }
         } else if state.compact {
-            [word, session.model.as_str()]
-                .into_iter()
-                .filter(|part| !part.is_empty())
-                .collect::<Vec<_>>()
-                .join(" · ")
+            [word.to_owned(), model_title(session)].join(" · ")
         } else {
             [
                 word,
@@ -2285,7 +2282,15 @@ impl SessionView {
     fn sync_send(&self) {
         let c = &self.composer;
         let empty = c.text.buffer().char_count() == 0 && c.images.first_child().is_none();
-        let stop = self.state.borrow().turn_running && empty;
+        let running = self.state.borrow().turn_running;
+        if let Some(action) = self
+            .actions
+            .lookup_action("stop")
+            .and_downcast::<gio::SimpleAction>()
+        {
+            action.set_enabled(running);
+        }
+        let stop = running && empty;
         c.stop.set_visible(stop);
         c.send.set_visible(!stop);
         if empty {
@@ -2575,25 +2580,33 @@ impl SessionView {
         }
     }
 
-    /// What Enter in the model search picks: the model named or with the id typed, the one
-    /// model the search leaves, else the text as a model of the provider's naming.
+    /// What Enter in the model search picks: the model with the name or id typed, else the
+    /// text as typed, a model in the provider's naming (an alias such as `sonnet` stays one).
     fn searched_model(&self, typed: &str) -> String {
         let typed = typed.trim();
         let lower = typed.to_lowercase();
-        let names = self.state.borrow().model_ids.clone();
-        if let Some((id, _)) = names
+        self.state
+            .borrow()
+            .model_ids
             .iter()
             .find(|(id, name)| *id == typed || name.to_lowercase() == lower)
-        {
-            return id.clone();
+            .map_or_else(|| typed.to_owned(), |(id, _)| id.clone())
+    }
+
+    /// Enter in the model search, as a test types it.
+    #[cfg(test)]
+    pub fn search_model(&self, typed: &str) -> Vec<String> {
+        self.composer.model_entry.set_text(typed);
+        let mut shown = Vec::new();
+        let mut row = self.composer.models.first_child();
+        while let Some(widget) = row {
+            if widget.get_visible() {
+                shown.extend(transcript::texts(&widget).into_iter().take(1));
+            }
+            row = widget.next_sibling();
         }
-        let mut left = names.iter().filter(|(id, name)| {
-            id.to_lowercase().contains(&lower) || name.to_lowercase().contains(&lower)
-        });
-        match (left.next(), left.next()) {
-            (Some((id, _)), None) => id.clone(),
-            _ => typed.to_owned(),
-        }
+        self.composer.model_entry.emit_activate();
+        shown
     }
 
     fn set_model(&self, model: &str) {
@@ -2895,6 +2908,7 @@ impl SessionView {
             c.images.append(&overlay);
         }
         c.images_row.set_visible(!attached.is_empty());
+        self.sync_send();
     }
 
     fn toast(&self, message: &str) {
@@ -3057,6 +3071,11 @@ impl SessionView {
         let view = self.clone();
         link.connect_activate(move |_, _| view.link_pr());
         self.actions.add_action(&link);
+        let stop = gio::SimpleAction::new("stop", None);
+        stop.set_enabled(false);
+        let view = self.clone();
+        stop.connect_activate(move |_, _| view.interrupt());
+        self.actions.add_action(&stop);
         let view = self.clone();
         self.inspector_pane
             .connect_show_sidebar_notify(move |_| view.redraw_inspector());

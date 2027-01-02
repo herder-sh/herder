@@ -860,6 +860,52 @@ fn a_prompts_images_are_fetched_once_and_open_full_size() {
     assert_eq!(dialog.title(), "Image");
 }
 
+/// The model menu lists models by name and searches them; Enter picks the one named exactly,
+/// else sends the text as typed, so an alias still reaches the CLI.
+#[gtk::test]
+fn the_model_menu_searches_by_name_and_keeps_what_is_typed() {
+    let (window, sent) = open("chat");
+    let view = window.session_view();
+    let all = view.search_model("");
+    assert!(
+        all.iter().all(|name| !name.starts_with("claude-")),
+        "{all:?}"
+    );
+    let other = all
+        .iter()
+        .find(|name| name.as_str() != "Claude Opus 4")
+        .expect("another model")
+        .clone();
+    let id = herder_client_core::catalog_entry(&herder_protocol::Provider::Claude)
+        .and_then(|entry| entry.models.iter().find(|m| m.name == other))
+        .map(|m| m.id.to_owned())
+        .expect("the catalog's model");
+    let shown = view.search_model(&other);
+    assert!(shown.contains(&other), "{shown:?}");
+    let shown = view.search_model("sonnet");
+    assert!(
+        shown
+            .iter()
+            .all(|name| name.to_lowercase().contains("sonnet")),
+        "{shown:?}"
+    );
+    settle(Duration::from_millis(50));
+    let s = || SessionId::new("s-api");
+    assert_eq!(
+        *sent.borrow(),
+        [
+            CommandBody::SetModel {
+                session_id: s(),
+                model: id,
+            },
+            CommandBody::SetModel {
+                session_id: s(),
+                model: "sonnet".to_owned(),
+            },
+        ]
+    );
+}
+
 #[gtk::test]
 fn the_controls_switch_account_provider_model_and_mode() {
     let (window, sent) = open("chat");
