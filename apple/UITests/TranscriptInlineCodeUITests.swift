@@ -20,13 +20,16 @@ final class TranscriptInlineCodeUITests: XCTestCase {
 
         let span = app.links["https://example.com/callback"].firstMatch
         XCTAssertTrue(span.waitForExistence(timeout: 15), "the message shows no code span to tap")
-        // "Copied" stays up for 1.4 s, and `waitForExistence` first looks after a second: look at
-        // once, and tap again if a slow runner still missed it.
+        // A tap on a link acts only after a moment, as it may be the first of a double tap, and
+        // "Copied" then stays up for 1.4 s: look without a pause, as `waitForExistence` first
+        // looks after a second. Tap again only once the last tap is long over, or the two select
+        // a word.
         let copied = app.staticTexts["Copied"]
         var shown = false
         for _ in 0..<3 where !shown {
             span.tap()
-            shown = copied.exists
+            let deadline = Date(timeIntervalSinceNow: 4)
+            repeat { shown = copied.exists } while !shown && Date() < deadline
         }
         XCTAssertTrue(shown, "the tap showed no Copied")
         let shot = XCTAttachment(screenshot: app.screenshot())
