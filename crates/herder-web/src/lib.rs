@@ -9,7 +9,7 @@
 //! ([`accounts`]), what the personal agent's line is told ([`agent_line`]), the person's
 //! pending asks ([`asks`]), a
 //! session's transcript as folded from its events ([`session`]), the agent's Markdown
-//! ([`markdown`]), what starting a session picks ([`starting`]), the Tasks board ([`tasks`]), the terminal emulator
+//! ([`markdown`]), replies in the agent's chat ([`replies`]), what starting a session picks ([`starting`]), the Tasks board ([`tasks`]), the terminal emulator
 //! ([`term`]), integrations and bots ([`integrations`]), skills ([`skills`]), keyboard
 //! shortcuts ([`shortcuts`]) and the fleet's people, devices and passkeys ([`people`]) and
 //! the login an approval shows ([`waiting`]), and reaching a hub through herder on this
@@ -50,6 +50,7 @@ pub mod passage;
 pub mod paste;
 pub mod people;
 pub mod project_settings;
+pub mod replies;
 pub mod session;
 pub mod shortcuts;
 pub mod sign_in_words;

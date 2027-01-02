@@ -1907,6 +1907,153 @@ async fn the_agents_chat_stays_where_its_header_was_dragged() {
     root.remove();
 }
 
+/// Has the agent answer the person's last message, "Thanks. Does the release still go out
+/// today?", with two replies that quote it.
+fn replies(demo: &mut serde_json::Value, id: &str) {
+    let machine = &mut demo["machines"][0];
+    let log = machine["logs"][0].as_array_mut().unwrap();
+    let mut seq = log.len();
+    let reply = |item: &str, text: &str, quote: &str| {
+        serde_json::json!({
+            "type": "item_added",
+            "item": {
+                "id": item, "turn_id": "t6",
+                "body": { "type": "assistant_message", "text": text },
+                "reply_to": { "item_id": "i17", "quote": quote },
+            },
+        })
+    };
+    for body in [
+        serde_json::json!({ "type": "turn_started", "turn_id": "t6" }),
+        reply(
+            "r1",
+            "It goes out at 18:00.\nThe checklist passed.",
+            "release still go out",
+        ),
+        reply("r2", "Staging is green too.", "go out today"),
+        serde_json::json!({
+            "type": "item_added",
+            "item": { "id": "r3", "turn_id": "t6",
+                "body": { "type": "assistant_message", "text": "(quiet)" } },
+        }),
+        serde_json::json!({ "type": "turn_completed", "turn_id": "t6" }),
+    ] {
+        seq += 1;
+        log.push(serde_json::json!({
+            "session_id": id, "seq": seq, "at": "2026-12-22T09:20:00Z", "body": body,
+        }));
+    }
+    machine["machine"]["sessions"][0]["head_seq"] = seq.into();
+}
+
+#[wasm_bindgen_test]
+async fn the_agents_replies_quote_what_they_answer_and_are_answered() {
+    let (root, handle, _) = agent_app(|demo, id| {
+        replies(demo, id);
+        let answers = demo["machines"][0]["answers"].as_array_mut().unwrap();
+        for (text, to) in [("Thanks", "r1"), ("Hold it", "i17")] {
+            answers.push(serde_json::json!({
+                "command": {
+                    "type": "send_prompt", "session_id": id, "text": text,
+                    "reply_to": { "item_id": to },
+                },
+                "result": { "type": "applied" },
+            }));
+        }
+    });
+    click(&root, ".agent-line-open").await;
+    let said = find_text(&root, ".agent-chat .entry.said", "It goes out at 18:00.").await;
+    // The reply quotes the person's words it answers; the quiet line after it is left out.
+    let quote = said.query_selector(".reply-quote").unwrap().unwrap();
+    assert_eq!(quote.text_content().unwrap(), "Yourelease still go out");
+    let chat = find(&root, ".agent-chat .transcript").await;
+    assert!(!chat.text_content().unwrap().contains("(quiet)"));
+    // Its quote goes to the message, which shows it for a moment.
+    quote.unchecked_into::<HtmlElement>().click();
+    find_text(&root, ".agent-chat .entry.user.flash", "Does the release").await;
+    // Under that message, how many replies it got.
+    find_text(
+        &root,
+        ".agent-chat button[data-action=replies]",
+        "2 replies",
+    )
+    .await;
+
+    // R on a message replies to it; the composer says to what, and Escape takes it back
+    // without closing the chat.
+    press_in(&said, "r");
+    let bar = find(&root, ".agent-chat .reply-bar").await;
+    assert_eq!(
+        bar.query_selector(".reply-bar-line")
+            .unwrap()
+            .unwrap()
+            .text_content()
+            .unwrap(),
+        "It goes out at 18:00."
+    );
+    find_text(&root, ".agent-chat .reply-bar-who", "Replying to Juniper").await;
+    press_in(&find(&root, ".agent-chat textarea").await, "Escape");
+    gone(&root, ".agent-chat .reply-bar").await;
+    find(&root, ".agent-chat").await;
+    // Reply sends the message it answers, and the bar goes with it.
+    said.query_selector("button[data-action=reply]")
+        .unwrap()
+        .unwrap()
+        .unchecked_into::<HtmlElement>()
+        .click();
+    find(&root, ".agent-chat .reply-bar").await;
+    let textarea = find(&root, ".agent-chat textarea").await;
+    type_into(&textarea, "Thanks");
+    click(&root, ".agent-chat button.send:not(:disabled)").await;
+    gone(&root, ".agent-chat .reply-bar").await;
+    gloo_timers::future::sleep(Duration::from_millis(300)).await;
+    let left = find(&root, ".agent-chat textarea").await;
+    assert_eq!(left.unchecked_into::<HtmlTextAreaElement>().value(), "");
+
+    // The replies view: the message and only its replies, and what is written there answers it.
+    click(&root, ".agent-chat button[data-action=replies]").await;
+    find_text(&root, ".agent-chat .replies-head", "Replies").await;
+    find(
+        &root,
+        ".agent-chat textarea[placeholder=\"Reply to your message\"]",
+    )
+    .await;
+    let shown = find(&root, ".agent-chat .transcript")
+        .await
+        .text_content()
+        .unwrap();
+    for wanted in [
+        "Does the release",
+        "2 replies",
+        "It goes out at 18:00.",
+        "Staging is green",
+    ] {
+        assert!(shown.contains(wanted), "{wanted} in {shown}");
+    }
+    assert!(!shown.contains("padding fix"), "{shown}");
+    type_into(&find(&root, ".agent-chat textarea").await, "Hold it");
+    click(&root, ".agent-chat button.send:not(:disabled)").await;
+    gloo_timers::future::sleep(Duration::from_millis(300)).await;
+    let left = find(&root, ".agent-chat textarea").await;
+    assert_eq!(left.unchecked_into::<HtmlTextAreaElement>().value(), "");
+    assert!(
+        root.query_selector(".agent-chat .composer-error")
+            .unwrap()
+            .is_none()
+    );
+    find_text(
+        &root,
+        ".agent-chat button[data-action=replies-back]",
+        "Juniper",
+    )
+    .await;
+    click(&root, ".agent-chat button[data-action=replies-back]").await;
+    gone(&root, ".agent-chat .replies-head").await;
+    find_text(&root, ".agent-chat .transcript", "padding fix").await;
+    drop(handle);
+    root.remove();
+}
+
 #[wasm_bindgen_test]
 async fn a_message_from_the_agents_chat_names_a_page_only_when_it_was_added() {
     let (root, handle, _) = agent_app(|demo, id| {

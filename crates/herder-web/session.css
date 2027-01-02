@@ -272,6 +272,169 @@
   font-size: var(--text-meta);
 }
 
+/* Replies in the personal agent's chat (#1782): the agent's messages in bubbles on the left,
+   the person's on the right; a reply quotes what it answers at the top of its bubble. */
+/* Its actions keep room beside the widest bubble. */
+.entry.said {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: var(--radius-xl);
+}
+
+.entry.said:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.said-bubble {
+  min-width: 0;
+  max-width: calc(100% - 64px);
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--foreground);
+  white-space: normal;
+  gap: 2px;
+}
+
+.said-actions {
+  display: flex;
+  flex: none;
+  visibility: hidden;
+}
+
+.said-actions .icon-button {
+  width: 28px;
+  height: 28px;
+  font-size: var(--text-page);
+}
+
+.entry.said:hover .said-actions,
+.entry.said:focus-within .said-actions,
+.entry.said.replying .said-actions {
+  visibility: visible;
+}
+
+.reply-quote {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  max-width: 100%;
+  margin: 2px 0 4px;
+  padding: 0 0 0 8px;
+  border-left: 2px solid var(--text-tertiary);
+  text-align: left;
+  white-space: nowrap;
+  line-height: 1.35;
+}
+
+.reply-quote:disabled {
+  cursor: default;
+}
+
+.reply-quote-who {
+  font-size: var(--text-meta);
+  font-weight: 550;
+  color: var(--text-tertiary);
+}
+
+.reply-quote-text {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--text-body);
+  color: var(--muted-foreground);
+}
+
+/* A quote's message, as the quote brings it into view. */
+.entry.flash .bubble {
+  animation: reply-flash 1.6s ease-out;
+}
+
+@keyframes reply-flash {
+  0%,
+  40% {
+    box-shadow: 0 0 0 3px var(--stroke-strong);
+  }
+
+  100% {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+
+.replies-button {
+  padding: 0 8px;
+  font-size: var(--text-meta);
+  color: var(--muted-foreground);
+}
+
+.replies-button:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+}
+
+.replies-count {
+  text-align: center;
+  font-size: var(--text-meta);
+}
+
+.replies-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.back-to-chat {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px 2px 0;
+  border-radius: var(--radius-sm);
+  color: var(--muted-foreground);
+}
+
+.back-to-chat:hover {
+  color: var(--foreground);
+}
+
+.replies-title {
+  font-weight: 600;
+}
+
+/* What the composer replies to, above it. */
+.reply-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px 6px 12px;
+  color: var(--muted-foreground);
+}
+
+.reply-bar-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding-left: 8px;
+  border-left: 2px solid var(--text-tertiary);
+  font-size: var(--text-body);
+  line-height: 1.35;
+}
+
+.reply-bar-who {
+  font-size: var(--text-meta);
+  font-weight: 600;
+}
+
+.reply-bar-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .entry.tool {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);

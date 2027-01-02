@@ -9,18 +9,19 @@ use herder_client_core::{AgentTurn, AgentView, SessionUpdate, agent_turn_after};
 use herder_protocol::{
     AccountId, Answer, Answerer, ApprovalId, ApprovalOutcome, ArtifactVersion, Attachment,
     CommandBody, ErrorClass, EscalationReason, Event, EventBody, Image, Item, ItemBody, ItemId,
-    PermissionMode, Provider, PullRequest, QuestionId, Route, SecretRequest, SecretStoreRequest,
-    SessionId, SessionStatus, Timestamp, TurnId, UserId,
+    PermissionMode, Provider, PullRequest, QUIET_REPLY, QuestionId, ReplyTo, Route, SecretRequest,
+    SecretStoreRequest, SessionId, SessionStatus, Timestamp, TurnId, UserId,
 };
 
 /// What the composer sends: the answer to `question`, the one waiting on the person, else a
 /// prompt. The images go with either: a prompt would wait for the turn, which waits for the
-/// answer.
+/// answer. `reply_to` is the message a prompt replies to; an answer replies to none.
 pub fn composed(
     session_id: SessionId,
     question: Option<QuestionId>,
     text: String,
     images: Vec<Image>,
+    reply_to: Option<ReplyTo>,
 ) -> CommandBody {
     match question {
         Some(question_id) => CommandBody::AnswerQuestion {
@@ -35,7 +36,7 @@ pub fn composed(
             text,
             images,
             files: Vec::new(),
-            reply_to: None,
+            reply_to,
         },
     }
 }
@@ -302,6 +303,7 @@ impl Session {
         let turn = self.entry_turns.get(at).and_then(Option::as_ref);
         let turn = turn.and_then(|id| self.agent_turns.get(id));
         match (&self.entries[at], turn) {
+            (Entry::Item(item), _) if quiet(item) => AgentView::Hidden,
             (Entry::Item(item), Some(turn)) => turn.item_view(item),
             // What a helper reports is for the agent.
             (Entry::Report { .. }, _) => AgentView::Hidden,
@@ -312,6 +314,9 @@ impl Session {
 
     /// The same of `item`, which streams now.
     pub fn streaming_view(&self, item: &Item) -> AgentView {
+        if quiet(item) {
+            return AgentView::Hidden;
+        }
         self.agent_turns
             .get(&item.turn_id)
             .map_or(AgentView::Shown, |turn| turn.item_view(item))
@@ -773,6 +778,12 @@ pub fn first_line(text: &str) -> &str {
         .unwrap_or("")
 }
 
+/// Whether `item` only says the person need hear nothing, as a personal agent ends a turn whose
+/// replies said it all: its chat leaves it out, as it does a note's turn that says so.
+fn quiet(item: &Item) -> bool {
+    matches!(&item.body, ItemBody::AssistantMessage { text } if text.trim() == QUIET_REPLY)
+}
+
 /// Why a child's request is the user's, in words.
 pub fn reason_text(reason: EscalationReason) -> &'static str {
     match reason {
@@ -954,6 +965,55 @@ pub mod tests {
                 assert_eq!(session.streaming_view(&item), AgentView::Hidden);
             }
         }
+    }
+
+    #[test]
+    fn the_agents_quiet_after_its_replies_is_left_out() {
+        let mut session = Session::default();
+        let mut agent = created();
+        if let EventBody::SessionCreated { personal_agent, .. } = &mut agent {
+            *personal_agent = Some(herder_protocol::PersonId::new("p1"));
+        }
+        let says =
+            |id: &str, text: &str| item(id, ItemBody::AssistantMessage { text: text.into() });
+        let mut replied = says("i2", "14 days.");
+        if let EventBody::ItemAdded { item } = &mut replied {
+            item.reply_to = Some(Box::new(crate::replies::reply_to(ItemId::new("i1"))));
+        }
+        let turn = TurnId::new("t1");
+        session.apply(&events(vec![
+            (None, agent),
+            (
+                Some("p1"),
+                item(
+                    "i1",
+                    ItemBody::UserMessage {
+                        text: "Trial length?".into(),
+                        attachments: Vec::new(),
+                    },
+                ),
+            ),
+            (
+                None,
+                EventBody::TurnStarted {
+                    turn_id: turn.clone(),
+                },
+            ),
+            (None, replied),
+            (None, says("i3", " (quiet)\n")),
+            (
+                None,
+                EventBody::TurnCompleted {
+                    turn_id: turn,
+                    usage: None,
+                },
+            ),
+        ]));
+        let views: Vec<AgentView> = (0..3).map(|at| session.entry_view(at)).collect();
+        assert_eq!(
+            views,
+            [AgentView::Shown, AgentView::Shown, AgentView::Hidden]
+        );
     }
 
     #[test]
@@ -1199,6 +1259,7 @@ pub mod tests {
                 question,
                 "This one".into(),
                 images.clone(),
+                Some(crate::replies::reply_to(ItemId::new("a"))),
             )
         };
         assert_eq!(
@@ -1215,7 +1276,8 @@ pub mod tests {
         );
         assert!(matches!(
             send(None),
-            CommandBody::SendPrompt { images: sent, .. } if sent == images
+            CommandBody::SendPrompt { images: sent, reply_to: Some(to), .. }
+                if sent == images && to.item_id == ItemId::new("a")
         ));
     }
 }
