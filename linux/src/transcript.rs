@@ -9,7 +9,7 @@
 //! - Switches: a rule across the transcript. Failures: a card with the bar in `error`.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use adw::prelude::*;
@@ -57,12 +57,22 @@ pub struct Context<'a> {
     pub activity: bool,
     /// Makes a helper of the agent a session of its own.
     pub promote: Rc<dyn Fn(SessionId)>,
+    /// The agent's replies to each message of its chat, by the message's id.
+    pub replies: &'a HashMap<ItemId, Vec<ItemId>>,
+    /// What the chat calls the agent, for the quotes of its messages.
+    pub agent_name: &'a str,
+    /// The message whose replies alone show, when the chat shows one's.
+    pub thread: Option<&'a ItemId>,
 }
 
 impl Context<'_> {
     /// How the entry `at` shows.
     pub fn view(&self, at: usize) -> AgentView {
-        if self.activity {
+        if let Some(pinned) = self.thread
+            && !crate::replies::in_thread(self.session, self.replies, pinned, at)
+        {
+            AgentView::Hidden
+        } else if self.activity {
             AgentView::Shown
         } else {
             self.session.entry_view(at)
@@ -71,7 +81,14 @@ impl Context<'_> {
 
     /// The same of `item`, which streams now.
     pub fn streaming_view(&self, item: &Item) -> AgentView {
-        if self.activity {
+        let answers = |pinned: &ItemId| {
+            item.reply_to
+                .as_ref()
+                .is_some_and(|reply_to| reply_to.item_id == *pinned)
+        };
+        if self.thread.is_some_and(|pinned| !answers(pinned)) {
+            AgentView::Hidden
+        } else if self.activity {
             AgentView::Shown
         } else {
             self.session.streaming_view(item)
@@ -259,6 +276,34 @@ pub fn entry(cx: &Context, entry: &Entry) -> Option<gtk::Widget> {
 /// The widget of `item`; `streaming` marks text still being written.
 pub fn item(cx: &Context, item: &Item, streaming: bool) -> Option<gtk::Widget> {
     let widget: gtk::Widget = match &item.body {
+        ItemBody::UserMessage { text, attachments }
+            if cx.session.personal_agent && item.agent_message.is_none() =>
+        {
+            let images = (!attachments.is_empty()).then(|| cx.gallery.row(attachments));
+            let card = user_message(text, None, images.as_ref());
+            mine(cx, item, card).upcast()
+        }
+        ItemBody::AssistantMessage { text } if cx.session.personal_agent => {
+            let bubble = vbox(6);
+            bubble.add_css_class("card");
+            bubble.add_css_class("agent-bubble");
+            if let Some(quote) = quote_of(cx, item, true) {
+                bubble.append(&quote);
+            }
+            let words = assistant(text, streaming);
+            bubble.append(&words);
+            crate::passage_comment::attach(words.upcast_ref(), cx.bottom);
+            if !streaming {
+                crate::replies::offer_menu(&bubble, &item.id);
+            }
+            let row = vbox(0);
+            row.add_css_class("bubble-row");
+            row.add_css_class("block");
+            row.set_halign(gtk::Align::Start);
+            row.set_margin_end(BUBBLE_GAP);
+            row.append(&bubble);
+            row.upcast()
+        }
         ItemBody::UserMessage { text, attachments } => {
             let images = (!attachments.is_empty()).then(|| cx.gallery.row(attachments));
             // Not the person's words, in a personal agent's chat with its activity.
@@ -303,6 +348,88 @@ pub fn item(cx: &Context, item: &Item, streaming: bool) -> Option<gtk::Widget> {
         ItemBody::Unknown => return None,
     };
     Some(widget)
+}
+
+/// Room a bubble leaves on the side it is not on, as the Mac's and iPhone's leave a fifth.
+const BUBBLE_GAP: i32 = 48;
+
+/// The quote at the top of `item`'s bubble, when it replies to a message; `from_agent` when it
+/// is the agent's.
+fn quote_of(cx: &Context, item: &Item, from_agent: bool) -> Option<gtk::Box> {
+    let reply_to = item.reply_to.as_deref()?;
+    let (who, words) = crate::replies::quoted(cx.session, reply_to, from_agent, cx.agent_name)?;
+    Some(crate::replies::quote(&who, &words, &reply_to.item_id))
+}
+
+/// The person's message in the agent's chat: `card`, the bubble, on the right, with the quote
+/// of what it replies to; under it, how many replies it got, which open them. In the view of
+/// its replies, the count is a caption under it instead.
+fn mine(cx: &Context, item: &Item, card: gtk::Box) -> gtk::Box {
+    card.remove_css_class("block");
+    if let Some(quote) = quote_of(cx, item, false) {
+        card.prepend(&quote);
+    }
+    let row = vbox(4);
+    row.add_css_class("bubble-row");
+    row.add_css_class("block");
+    row.append(&card);
+    let replies = cx.replies.get(&item.id).map_or(0, Vec::len);
+    if cx.thread == Some(&item.id) {
+        row.set_halign(gtk::Align::Fill);
+        card.set_halign(gtk::Align::End);
+        card.set_margin_start(BUBBLE_GAP);
+        if replies > 0 {
+            row.append(
+                &gtk::Label::builder()
+                    .label(crate::replies::count(replies))
+                    .css_classes(["caption", "dim-label", "reply-caption"])
+                    .build(),
+            );
+        }
+    } else {
+        row.set_halign(gtk::Align::End);
+        row.set_margin_start(BUBBLE_GAP);
+        if replies > 0 {
+            let link = gtk::Button::builder()
+                .label(crate::replies::count(replies))
+                .halign(gtk::Align::End)
+                .css_classes(["flat", "caption", "dim-label", "reply-count"])
+                .tooltip_text("Show this message with only its replies")
+                .build();
+            link.set_action_name(Some("session.open-replies"));
+            link.set_action_target_value(Some(&item.id.to_string().to_variant()));
+            row.append(&link);
+        }
+    }
+    row
+}
+
+/// `card`, a prompt of the person's on its way, as the chat shows it: on the right in the
+/// agent's chat, with the quote of what it replies to.
+pub fn sent(
+    cx: &Context,
+    card: gtk::Box,
+    reply_to: Option<&herder_protocol::ReplyTo>,
+) -> gtk::Widget {
+    if !cx.session.personal_agent {
+        return card.upcast();
+    }
+    card.remove_css_class("block");
+    let quote = reply_to.and_then(|reply_to| {
+        let (who, words) = crate::replies::quoted(cx.session, reply_to, false, cx.agent_name)?;
+        Some(crate::replies::quote(&who, &words, &reply_to.item_id))
+    });
+    if let Some(quote) = quote {
+        // After the badge.
+        card.insert_child_after(&quote, card.first_child().as_ref());
+    }
+    let row = vbox(0);
+    row.add_css_class("bubble-row");
+    row.add_css_class("block");
+    row.set_halign(gtk::Align::End);
+    row.set_margin_start(BUBBLE_GAP);
+    row.append(&card);
+    row.upcast()
 }
 
 /// A prompt on a card behind the accent bar, its `images` over its text; `badge` marks one

@@ -31,8 +31,8 @@ use gtk::{gdk, gio, glib, pango};
 use herder_client_core::{AgentView, Machine};
 use herder_protocol::{
     Account, Answer, ApprovalDecision, CommandBody, CommandResult, ItemBody, ItemId,
-    MAX_PROMPT_ATTACHMENT_BYTES, PermissionMode, PullRequest, QuestionId, Route, SessionId,
-    SessionStatus, Timestamp,
+    MAX_PROMPT_ATTACHMENT_BYTES, PermissionMode, PullRequest, QuestionId, ReplyTo, Route,
+    SessionId, SessionStatus, Timestamp,
 };
 
 use crate::checkpoints::CheckpointRail;
@@ -43,6 +43,7 @@ use crate::inspector::Inspector;
 use crate::integrations::model_name;
 use crate::lists::SessionKey;
 use crate::queue::QueueTray;
+use crate::replies::Replying;
 use crate::session::{
     PendingApproval, PendingQuestion, Session, duration, first_line, mode_description, reason_text,
 };
@@ -79,6 +80,9 @@ pub struct SessionView {
     page: adw::NavigationPage,
     /// Says the session's agents act for someone its machine no longer has.
     acts_for: adw::Banner,
+    /// Heads the view of one message's replies, with the way back to the whole chat.
+    thread_bar: gtk::Box,
+    thread_title: adw::WindowTitle,
     title: adw::WindowTitle,
     header: adw::HeaderBar,
     /// The personal agent's mark, beside its name; empty for any other session.
@@ -144,6 +148,11 @@ struct Composer {
     about: gtk::Box,
     about_label: gtk::Label,
     about_off: gtk::Button,
+    /// The agent message the next prompt replies to, over the editor.
+    reply_bar: gtk::Box,
+    reply_title: gtk::Label,
+    reply_line: gtk::Label,
+    reply_off: gtk::Button,
     /// The images attached, over the editor.
     images: gtk::Box,
     images_row: gtk::ScrolledWindow,
@@ -251,6 +260,9 @@ fn toast_on(toasts: &adw::ToastOverlay, message: &str) {
     );
 }
 
+/// What an action on a message does, given its id.
+type OnMessage = dyn Fn(&SessionView, ItemId);
+
 /// How many prompts were sent from here.
 static SENT: AtomicU64 = AtomicU64::new(0);
 
@@ -264,6 +276,8 @@ struct Pending {
     /// The page the person added to it.
     about: Option<String>,
     images: Vec<Attached>,
+    /// The message it replies to.
+    reply_to: Option<ReplyTo>,
 }
 
 /// The refused prompts put back at the front of a session's composer or draft since its last
@@ -436,9 +450,35 @@ struct State {
     people: Option<(PeopleKey, Option<Vec<String>>)>,
     /// The skills its agent may use, for `$` mentions.
     skills: Vec<herder_protocol::SessionSkill>,
+    /// The agent's replies to each message of its chat, by the message's id.
+    replies: HashMap<ItemId, Vec<ItemId>>,
+    /// What the chat calls the agent: its title.
+    chat_name: String,
+    /// The agent message the next prompt replies to, as the composer's bar shows it.
+    replying: Option<Replying>,
+    /// The message of the person's whose replies alone show, when one's do.
+    thread: Option<ItemId>,
 }
 
 impl State {
+    /// What the chat calls the session: the agent by the name its hub has for it, as in the
+    /// lists, and until the hub says it by the one its machine lists it with; any other
+    /// session by its title.
+    fn title(&self) -> String {
+        let listed = || {
+            let key = self.key.as_ref()?;
+            let head = |head: &&herder_protocol::SessionHead| head.session_id == key.session_id;
+            self.heads.iter().find(head)?.title.clone()
+        };
+        Some(&self.session)
+            .filter(|session| session.personal_agent)
+            .and_then(|_| {
+                let named = self.agent_name.clone().filter(|_| self.own_agent);
+                named.or_else(listed)
+            })
+            .unwrap_or_else(|| self.session.title())
+    }
+
     /// The answers held for questions still pending, in the order given.
     fn held_now(&self) -> Vec<(QuestionId, Answer)> {
         self.held
@@ -590,6 +630,10 @@ impl SessionView {
                 acts_for: None,
                 people: None,
                 skills: Vec::new(),
+                replies: HashMap::new(),
+                chat_name: String::new(),
+                replying: None,
+                thread: None,
                 pending: Vec::new(),
                 attached: Vec::new(),
                 loading: 0,
@@ -703,6 +747,8 @@ impl SessionView {
         view.add_top_bar(&header);
         let acts_for = adw::Banner::new("");
         view.add_top_bar(&acts_for);
+        let (thread_bar, thread_title) = thread_bar();
+        view.add_top_bar(&thread_bar);
         view.add_top_bar(
             &adw::Clamp::builder()
                 .maximum_size(860)
@@ -729,6 +775,8 @@ impl SessionView {
             skills,
             page,
             acts_for,
+            thread_bar,
+            thread_title,
             title,
             header,
             mark,
@@ -1074,6 +1122,8 @@ impl SessionView {
                 state.request = None;
                 state.held.clear();
                 state.taken_back = None;
+                state.replying = None;
+                state.thread = None;
                 state.expanded.borrow_mut().clear();
                 state.full.borrow_mut().clear();
                 state.drawn_prs = None;
@@ -1158,7 +1208,19 @@ impl SessionView {
                 }
             }
             state.session = session.clone();
+            state.replies = if session.personal_agent {
+                herder_client_core::replies_to(session.entries.iter().filter_map(
+                    |entry| match entry {
+                        crate::session::Entry::Item(item) => Some(item),
+                        _ => None,
+                    },
+                ))
+            } else {
+                HashMap::new()
+            };
+            state.chat_name = state.title();
         }
+        self.redraw_replying();
         if let Some(draft) = next_draft {
             self.restore_prompt(draft);
         }
@@ -1297,6 +1359,9 @@ impl SessionView {
             }),
             activity: state.activity,
             promote: self.promoter(),
+            replies: &state.replies,
+            agent_name: &state.chat_name,
+            thread: state.thread.as_ref(),
         }
     }
 
@@ -1372,8 +1437,14 @@ impl SessionView {
         if self.state.borrow().agent_name == name {
             return;
         }
-        self.state.borrow_mut().agent_name = name;
+        {
+            let mut state = self.state.borrow_mut();
+            state.agent_name = name;
+            state.chat_name = state.title();
+        }
         self.redraw_chrome();
+        self.redraw_replying();
+        self.redraw_transcript();
     }
 
     /// Redraws the inspector, while it shows.
@@ -1393,7 +1464,7 @@ impl SessionView {
     /// Sends `prompt` again, as the composer sends one.
     fn resend(&self, prompt: String) {
         let Some(key) = self.key() else { return };
-        let pending = self.add_pending(&prompt, prompt.clone(), None, Vec::new());
+        let pending = self.add_pending(&prompt, prompt.clone(), None, Vec::new(), None);
         self.redraw_streaming();
         self.deliver_prompt(key, pending);
     }
@@ -1405,6 +1476,7 @@ impl SessionView {
         text: String,
         about: Option<String>,
         images: Vec<Attached>,
+        reply_to: Option<ReplyTo>,
     ) -> Rc<Pending> {
         let mut state = self.state.borrow_mut();
         // One count for every view, as a prompt may come back in another.
@@ -1415,9 +1487,137 @@ impl SessionView {
             typed: typed.to_owned(),
             about,
             images,
+            reply_to,
         });
         state.pending.push(Rc::clone(&pending));
         pending
+    }
+
+    /// Has the next prompt reply to `replying`, or to nothing, and says so over the editor.
+    fn set_replying(&self, replying: Option<Replying>) {
+        self.state.borrow_mut().replying = replying;
+        self.redraw_replying();
+    }
+
+    /// The composer's reply bar, as the state has it.
+    fn redraw_replying(&self) {
+        let state = self.state.borrow();
+        let c = &self.composer;
+        c.reply_bar.set_visible(state.replying.is_some());
+        if let Some(replying) = &state.replying {
+            c.reply_title
+                .set_label(&format!("Replying to {}", state.chat_name));
+            c.reply_line.set_label(&replying.line);
+        }
+    }
+
+    /// Has the next prompt reply to the agent message `id`, and takes the keyboard to write it.
+    fn reply(&self, id: &ItemId) {
+        let replying = crate::replies::replying_to(&self.state.borrow().session, id);
+        if replying.is_some() {
+            self.set_replying(replying);
+            self.composer.text.grab_focus();
+        }
+    }
+
+    /// Replies to the latest agent message the chat shows, as Ctrl+R does.
+    fn reply_to_latest(&self) {
+        let latest = {
+            let opener = self.child_opener();
+            let state = self.state.borrow();
+            if !state.session.personal_agent || state.read_only.is_some() {
+                return;
+            }
+            let asker = self.failure_asker();
+            let (hooks, agents) = (self.artifact_hooks(&state), self.agent_opener());
+            let shower = self.agents_shower();
+            let cx = self.context(&state, &opener, &asker, &hooks, &agents, &shower);
+            crate::replies::latest(&state.session, |at| cx.view(at) == AgentView::Shown)
+        };
+        if let Some(latest) = latest {
+            self.set_replying(Some(latest));
+            self.composer.text.grab_focus();
+        }
+    }
+
+    /// Shows the person's message `id` on its own, with only its replies; what is written
+    /// now replies to it.
+    fn open_replies(&self, id: ItemId) {
+        {
+            let mut state = self.state.borrow_mut();
+            let Some((_, item)) = state.session.item(&id) else {
+                return;
+            };
+            let at = state.session.added_at(&item.id);
+            let when = at.map(crate::failures::time).unwrap_or_default();
+            let subtitle = if when.is_empty() {
+                "To your message".to_owned()
+            } else {
+                format!("To your message at {when}")
+            };
+            self.thread_title.set_subtitle(&subtitle);
+            state.thread = Some(id);
+        }
+        self.thread_bar.set_visible(true);
+        self.redraw_thread();
+        // The message at the top, its replies under it.
+        let adjustment = self.scroller.vadjustment();
+        glib::idle_add_local_once(move || adjustment.set_value(0.0));
+    }
+
+    /// Back to the whole chat from the view of one message's replies.
+    fn close_replies(&self) {
+        if self.state.borrow_mut().thread.take().is_none() {
+            return;
+        }
+        self.thread_bar.set_visible(false);
+        self.redraw_thread();
+        self.follow.set(true);
+        let adjustment = self.scroller.vadjustment();
+        glib::idle_add_local_once(move || {
+            adjustment.set_value(adjustment.upper() - adjustment.page_size());
+        });
+    }
+
+    fn redraw_thread(&self) {
+        self.follow.set(false);
+        self.redraw_transcript();
+        self.redraw_streaming();
+        self.redraw_chrome();
+        self.checkpoints.refresh();
+    }
+
+    /// Scrolls to the message `id` and marks it for a moment, from a quote of it; leaves the
+    /// view of one message's replies when the message is not in it.
+    fn go_to_message(&self, id: &ItemId) {
+        let drawn = |view: &Self| {
+            let state = view.state.borrow();
+            let (at, _) = state.session.item(id)?;
+            state.drawn.get(at)?.1.clone()
+        };
+        if drawn(self).is_none() && self.state.borrow().thread.is_some() {
+            self.close_replies();
+        }
+        let Some(widget) = drawn(self) else {
+            return;
+        };
+        self.follow.set(false);
+        let scroller = self.scroller.clone();
+        // Once laid out, when the chat was redrawn for it.
+        glib::idle_add_local_once(move || {
+            let Some(content) = scroller.child().and_then(|viewport| viewport.first_child()) else {
+                return;
+            };
+            if let Some(point) = widget.compute_point(&content, &gtk::graphene::Point::zero()) {
+                let adjustment = scroller.vadjustment();
+                let room = (adjustment.page_size() - f64::from(widget.height())).max(0.0) / 3.0;
+                adjustment.set_value(f64::from(point.y()) - room);
+            }
+            widget.add_css_class("reply-flash");
+            glib::timeout_add_local_once(std::time::Duration::from_millis(1200), move || {
+                widget.remove_css_class("reply-flash");
+            });
+        });
     }
 
     fn child_opener(&self) -> Rc<dyn Fn(SessionId)> {
@@ -1547,7 +1747,7 @@ impl SessionView {
                 },
                 crate::children::report_signature(&cx.session.entries, at, cx.heads),
                 failure_signature(&cx, at),
-            );
+            ) + &reply_signature(&cx, entry);
             if let Some((known, widget)) = drawn.get(at)
                 && *known == signature
             {
@@ -1614,11 +1814,16 @@ impl SessionView {
                 }
                 row
             });
-            self.streaming.append(&transcript::user_message(
-                &pending.text,
-                Some(badge),
-                images.as_ref(),
-            ));
+            if state
+                .thread
+                .as_ref()
+                .is_some_and(|pinned| pending.reply_to.as_ref().map(|r| &r.item_id) != Some(pinned))
+            {
+                continue;
+            }
+            let card = transcript::user_message(&pending.text, Some(badge), images.as_ref());
+            self.streaming
+                .append(&transcript::sent(&cx, card, pending.reply_to.as_ref()));
         }
         self.streaming
             .set_visible(self.streaming.first_child().is_some());
@@ -2160,20 +2365,7 @@ impl SessionView {
                 }
             })
             .unwrap_or_default();
-        // The agent goes by the name its hub has for it, as in the lists; until the hub says
-        // it, by the one its machine lists it with.
-        let listed = || {
-            let key = state.key.as_ref()?;
-            let head = |head: &&herder_protocol::SessionHead| head.session_id == key.session_id;
-            state.heads.iter().find(head)?.title.clone()
-        };
-        let title = Some(session)
-            .filter(|session| session.personal_agent)
-            .and_then(|_| {
-                let named = state.agent_name.clone().filter(|_| state.own_agent);
-                named.or_else(listed)
-            })
-            .unwrap_or_else(|| session.title());
+        let title = state.title();
         self.page.set_title(&title);
         self.title.set_title(&title);
         // What a personal agent does on its own does not show, unless a message of its
@@ -2234,7 +2426,9 @@ impl SessionView {
             mode_description(session.permission_mode)
         )));
         let running = session.running() && !unseen;
-        c.placeholder.set_label(&if running {
+        c.placeholder.set_label(&if state.thread.is_some() {
+            "Reply to your message".to_owned()
+        } else if running {
             "Queue a prompt for after this turn".to_owned()
         } else if state.own_agent {
             herder_agent_line::placeholder(&title)
@@ -2671,8 +2865,13 @@ impl SessionView {
         } else {
             self.set_about(None);
         }
-        let pending = self.add_pending(text, sent, about, attached);
+        let reply_to = {
+            let state = self.state.borrow();
+            crate::replies::reply_to(state.replying.as_ref(), state.thread.as_ref())
+        };
+        let pending = self.add_pending(text, sent, about, attached, reply_to);
         buffer.set_text("");
+        self.set_replying(None);
         self.follow.set(true);
         self.redraw_streaming();
         self.redraw_attached();
@@ -2962,7 +3161,7 @@ impl SessionView {
             text: pending.text.clone(),
             images: pending.images.iter().map(|a| a.image.clone()).collect(),
             files: Vec::new(),
-            reply_to: None,
+            reply_to: pending.reply_to.clone(),
         };
         let reply = sender(key.host_id.clone(), command);
         let view = self.clone();
@@ -2985,6 +3184,17 @@ impl SessionView {
                 };
                 if restores {
                     holder.set_about(pending.about.clone());
+                }
+                // And what it replied to, unless the bar shows another reply since.
+                let answered = pending.reply_to.as_ref().and_then(|reply_to| {
+                    let state = holder.state.borrow();
+                    let shown = state.key.as_ref() == Some(&key) && state.replying.is_none();
+                    shown
+                        .then(|| crate::replies::replying_to(&state.session, &reply_to.item_id))
+                        .flatten()
+                });
+                if answered.is_some() {
+                    holder.set_replying(answered);
                 }
                 view.toast_of(&key, &message);
             }
@@ -3044,6 +3254,48 @@ impl SessionView {
             self.redraw_attached();
         }
         self.redraw_streaming();
+    }
+
+    /// The actions of the agent's chat's replies: on a message, by its id, `reply`,
+    /// `copy-message`, `go-to-message` and `open-replies`; and `close-replies`.
+    fn wire_replies(&self) {
+        let with_id = |name: &str, act: Rc<OnMessage>| {
+            let action = gio::SimpleAction::new(name, Some(glib::VariantTy::STRING));
+            let view = self.clone();
+            action.connect_activate(move |_, parameter| {
+                let Some(id) = parameter.and_then(|value| value.str()) else {
+                    return;
+                };
+                let (view, act, id) = (view.clone(), Rc::clone(&act), ItemId::new(id));
+                // After the click: what it came from may be redrawn.
+                glib::idle_add_local_once(move || act(&view, id));
+            });
+            self.actions.add_action(&action);
+        };
+        with_id("reply", Rc::new(|view, id| view.reply(&id)));
+        with_id(
+            "copy-message",
+            Rc::new(|view, id| {
+                let text = {
+                    let state = view.state.borrow();
+                    let item = state.session.item(&id).map(|(_, item)| item);
+                    item.and_then(crate::replies::text).map(str::to_owned)
+                };
+                if let Some(text) = text {
+                    view.page.clipboard().set_text(&text);
+                }
+            }),
+        );
+        with_id("go-to-message", Rc::new(|view, id| view.go_to_message(&id)));
+        with_id("open-replies", Rc::new(Self::open_replies));
+        let close = gio::SimpleAction::new("close-replies", None);
+        let view = self.clone();
+        close.connect_activate(move |_, _| view.close_replies());
+        self.actions.add_action(&close);
+        let view = self.clone();
+        self.composer
+            .reply_off
+            .connect_clicked(move |_| view.set_replying(None));
     }
 
     fn wire(&self) {
@@ -3116,7 +3368,17 @@ impl SessionView {
                 })),
             ));
         }
+        // Ctrl+R replies to the agent's latest message.
+        let view = self.clone();
+        keys.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string("<Control>r"),
+            Some(gtk::CallbackAction::new(move |_, _| {
+                view.reply_to_latest();
+                glib::Propagation::Stop
+            })),
+        ));
         self.page.add_controller(keys);
+        self.wire_replies();
 
         let c = &self.composer;
         // Enter sends, Shift+Enter adds a line.
@@ -3130,6 +3392,17 @@ impl SessionView {
                 && view.paste_images()
             {
                 return glib::Propagation::Stop;
+            }
+            // Escape drops the reply, then leaves the view of one message's replies.
+            if key == gdk::Key::Escape && !view.skills.is_open() {
+                if view.state.borrow().replying.is_some() {
+                    view.set_replying(None);
+                    return glib::Propagation::Stop;
+                }
+                if view.state.borrow().thread.is_some() {
+                    view.close_replies();
+                    return glib::Propagation::Stop;
+                }
             }
             let enter = matches!(key, gdk::Key::Return | gdk::Key::KP_Enter);
             if enter
@@ -3575,6 +3848,18 @@ impl SessionView {
         self.actions.activate_action(name, None);
     }
 
+    /// Activates the action `name` on the message `id`, as its menu or link does.
+    #[cfg(test)]
+    pub fn activate_on(&self, name: &str, id: &str) {
+        self.actions.activate_action(name, Some(&id.to_variant()));
+    }
+
+    /// Presses Ctrl+R.
+    #[cfg(test)]
+    pub fn press_reply(&self) {
+        self.reply_to_latest();
+    }
+
     /// Clicks the button labelled `label` in the transcript.
     #[cfg(test)]
     pub fn click_in_transcript(&self, label: &str) {
@@ -3678,6 +3963,49 @@ impl SessionView {
     #[cfg(test)]
     pub fn stop_for_test(&self) -> bool {
         self.composer.stop.get_visible()
+    }
+
+    /// What the composer's reply bar says, while it shows.
+    #[cfg(test)]
+    pub fn reply_bar_for_test(&self) -> Option<(String, String)> {
+        let c = &self.composer;
+        c.reply_bar
+            .get_visible()
+            .then(|| (c.reply_title.label().into(), c.reply_line.label().into()))
+    }
+
+    /// What the bar over the view of one message's replies says, while it shows.
+    #[cfg(test)]
+    pub fn thread_bar_for_test(&self) -> Option<(String, String)> {
+        self.thread_bar.get_visible().then(|| {
+            (
+                self.thread_title.title().into(),
+                self.thread_title.subtitle().into(),
+            )
+        })
+    }
+
+    /// The composer's placeholder.
+    #[cfg(test)]
+    pub fn placeholder_for_test(&self) -> String {
+        self.composer.placeholder.label().into()
+    }
+
+    /// Presses `key` in the composer.
+    #[cfg(test)]
+    pub fn press_in_composer(&self, key: gdk::Key) {
+        let controllers = self.composer.text.observe_controllers();
+        let key = glib::translate::IntoGlib::into_glib(key);
+        for at in 0..controllers.n_items() {
+            if let Some(keys) = controllers
+                .item(at)
+                .and_downcast::<gtk::EventControllerKey>()
+                .filter(|keys| keys.propagation_phase() == gtk::PropagationPhase::Capture)
+            {
+                let none = gdk::ModifierType::empty();
+                keys.emit_by_name::<bool>("key-pressed", &[&key, &0_u32, &none]);
+            }
+        }
     }
 
     #[cfg(test)]
@@ -4002,6 +4330,7 @@ impl Composer {
             .build();
         about.append(&about_label);
         about.append(&about_off);
+        let (reply_bar, reply_title, reply_line, reply_off) = reply_bar();
         let images = hbox(6);
         let images_row = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Automatic)
@@ -4085,6 +4414,10 @@ impl Composer {
             about,
             about_label,
             about_off,
+            reply_bar,
+            reply_title,
+            reply_line,
+            reply_off,
             images,
             images_row,
             attach,
@@ -4110,6 +4443,7 @@ impl Composer {
         frame.add_css_class("ds-composer");
         frame.add_css_class("composer");
         frame.append(&self.about);
+        frame.append(&self.reply_bar);
         frame.append(&self.images_row);
         let scroller = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -4465,6 +4799,83 @@ fn question_text(text: &str) -> gtk::Widget {
         adjustment.set_value(adjustment.upper() - adjustment.page_size());
     });
     scroll.upcast()
+}
+
+/// What a message's drawing in the agent's chat depends on beyond the message: the replies it
+/// got, whether its replies alone show, and what the agent is called, for its quote.
+fn reply_signature(cx: &Context, entry: &crate::session::Entry) -> String {
+    let crate::session::Entry::Item(item) = entry else {
+        return String::new();
+    };
+    if !cx.session.personal_agent {
+        return String::new();
+    }
+    let replies = cx.replies.get(&item.id).map_or(0, Vec::len);
+    let pinned = cx.thread == Some(&item.id);
+    let named = item.reply_to.as_ref().map(|_| cx.agent_name);
+    format!(" {replies} {pinned} {named:?}")
+}
+
+/// The bar over the view of one message's replies: back to the whole chat, and whose replies
+/// they are.
+// screen: agent-replies
+fn thread_bar() -> (gtk::Box, adw::WindowTitle) {
+    let bar = hbox(6);
+    bar.add_css_class("thread-bar");
+    bar.set_visible(false);
+    let back = gtk::Button::builder()
+        .icon_name("go-previous-symbolic")
+        .tooltip_text("Back to the chat (Escape)")
+        .action_name("session.close-replies")
+        .css_classes(["flat"])
+        .valign(gtk::Align::Center)
+        .build();
+    let title = adw::WindowTitle::new("Replies", "");
+    title.set_hexpand(true);
+    bar.append(&back);
+    bar.append(&title);
+    // As wide as the back button, so the title sits in the middle.
+    let balance = gtk::Box::new(gtk::Orientation::Horizontal, 0);
+    balance.set_size_request(34, -1);
+    bar.append(&balance);
+    (bar, title)
+}
+
+/// The composer's bar saying which agent message the next prompt replies to: who said it and
+/// its first line behind a neutral rule, and a close button.
+// screen: agent-reply-bar
+fn reply_bar() -> (gtk::Box, gtk::Label, gtk::Label, gtk::Button) {
+    let bar = hbox(8);
+    bar.add_css_class("reply-bar");
+    bar.set_visible(false);
+    let icon = gtk::Image::from_icon_name("mail-reply-sender-symbolic");
+    icon.add_css_class("dim-label");
+    let quote = vbox(0);
+    quote.add_css_class("reply-quote");
+    quote.set_hexpand(true);
+    let title = gtk::Label::builder()
+        .xalign(0.0)
+        .ellipsize(pango::EllipsizeMode::End)
+        .css_classes(["caption-heading", "dim-label"])
+        .build();
+    let line = gtk::Label::builder()
+        .xalign(0.0)
+        .single_line_mode(true)
+        .ellipsize(pango::EllipsizeMode::End)
+        .css_classes(["caption", "dim-label"])
+        .build();
+    quote.append(&title);
+    quote.append(&line);
+    let off = gtk::Button::builder()
+        .icon_name("window-close-symbolic")
+        .tooltip_text("Don't reply (Escape)")
+        .css_classes(["flat", "circular"])
+        .valign(gtk::Align::Center)
+        .build();
+    bar.append(&icon);
+    bar.append(&quote);
+    bar.append(&off);
+    (bar, title, line, off)
 }
 
 /// What a failure's drawing depends on beyond its entry: whether it stands, repeats or was
