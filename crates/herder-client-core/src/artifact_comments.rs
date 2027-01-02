@@ -44,7 +44,7 @@ pub struct ArtifactCommentState {
 }
 
 /// Every comment `events`, a session's journal in seq order, sent on its artifacts, in the
-/// order sent, with where each stands.
+/// order first sent, once each, with where each stands.
 pub fn artifact_comment_states(events: &[Event]) -> Vec<ArtifactCommentState> {
     /// A state as folded so far: whether the agent published a version of its artifact
     /// since, and whether the latest `artifact_comment_resolved` resolved it.
@@ -61,7 +61,17 @@ pub fn artifact_comment_states(events: &[Event]) -> Vec<ArtifactCommentState> {
                     artifact_comments, ..
                 } = &item.body
                 {
-                    folded.extend(artifact_comments.iter().map(|comment| Folded {
+                    // A moved session reruns its open prompt: a comment seen already is
+                    // the same comment.
+                    let fresh: Vec<&ArtifactComment> = artifact_comments
+                        .iter()
+                        .filter(|comment| {
+                            !folded
+                                .iter()
+                                .any(|seen| seen.state.comment.comment_id == comment.comment_id)
+                        })
+                        .collect();
+                    folded.extend(fresh.into_iter().map(|comment| Folded {
                         state: ArtifactCommentState {
                             comment: comment.clone(),
                             sent_by: event.by.clone(),

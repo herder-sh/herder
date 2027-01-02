@@ -12,7 +12,8 @@
 //! - `publish_artifact_version` publishes a person's edit as the artifact's next version,
 //!   under the same head check as the agent's. The next prompt the agent gets starts with a
 //!   unified diff of every such edit since its last prompt ([`edits`]), read from the journal
-//!   when the prompt is delivered, so a restart loses none.
+//!   when the prompt is delivered, so a restart loses none; a retry of that prompt tells them
+//!   again.
 
 use std::collections::HashMap;
 
@@ -264,13 +265,13 @@ fn anchor_line(
     }
 }
 
-/// The versions people published in `events` since the agent's last prompt: after the
-/// latest `user_message` of the main conversation other than `prompt_id`'s, whose retry
-/// tells the agent again.
-pub(super) fn edits(events: &[Event], prompt_id: &PromptId) -> Vec<Published> {
-    let since = events
+/// The seq of the agent's last prompt in `events`: the latest `user_message` of the main
+/// conversation other than `prompt_id`'s, whose retry it may be; 0 for none.
+pub(super) fn last_prompt(events: &[Event], prompt_id: &PromptId) -> u64 {
+    events
         .iter()
-        .rposition(|event| match &event.body {
+        .rev()
+        .find(|event| match &event.body {
             EventBody::ItemAdded { item } => {
                 item.parent_call_id.is_none()
                     && matches!(item.body, ItemBody::UserMessage { .. })
@@ -278,10 +279,15 @@ pub(super) fn edits(events: &[Event], prompt_id: &PromptId) -> Vec<Published> {
             }
             _ => false,
         })
-        .map_or(0, |at| at + 1);
+        .map_or(0, |event| event.seq)
+}
+
+/// The versions people published in `events` after the seq `since`.
+pub(super) fn edits(events: &[Event], since: u64) -> Vec<Published> {
     let artifacts = published(events);
-    events[since..]
+    events
         .iter()
+        .filter(|event| event.seq > since)
         .filter_map(|event| match &event.body {
             EventBody::ArtifactPublished {
                 version: Some(version),
