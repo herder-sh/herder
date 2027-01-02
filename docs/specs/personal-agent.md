@@ -908,6 +908,78 @@ No contract changes: the apps have `list_ledger`, `send_prompt` and `answer_ques
 - The full design, with the requests held for the agent (P45.3), is in
   [asks.md](asks.md#the-owners-agent-run-work-runs-in-full-access).
 
+### Decided in #1782
+
+One message with several requests got its answers lost in one stream. Replies now quote what
+they answer, as in Telegram and Messenger ([#1782](https://github.com/herder-sh/herder/issues/1782),
+the approved mockup `docs/mockups/agent-threads.tsx`). This layer is the contract, the daemon,
+the tool, the rules and client-core; the apps build on it in their own PRs.
+
+- **Chat.** The person's bubbles on the right, the agent's on the left, one stream in time
+  order. An agent reply about a request quotes it at the top of its bubble (a thin neutral
+  rule, "You", the words it answers on one line); a tap scrolls to the original and highlights
+  it. Later news on a task arrives as a new reply quoting the same request. The person replies
+  to any agent message (swipe right on iPhone, right-click → Reply or ⌘R on Mac, Reply on hover
+  on the web, right-click → Reply or Ctrl+R on Linux); the composer shows "Replying to ‹name›"
+  with the message and a close button, and the sent bubble quotes it. Under a message of the
+  person's that got replies, a quiet "N replies"; a tap shows the message with only its
+  replies, and what is written there replies to that message. A question's choices stay plain
+  buttons under its bubble until one is chosen. Greetings, summaries across tasks and answers
+  to a message that made no task carry no quote.
+- **[CONTRACT] `ReplyTo { item_id, quote, task }`**, all but `item_id` optional. `Item.reply_to`
+  names the message of the same session's main conversation an `assistant_message` or
+  `user_message` answers; `quote` is the words of it it quotes, one line, at most
+  `MAX_REPLY_QUOTE_CHARS` (200), cut at a word; `task` is the person's task it is about.
+  `SendPrompt.reply_to` is the person's pick: the message, and what of it to quote. Every field
+  is skipped when empty and `PROTOCOL_VERSION` stays: an older peer reads every message and
+  shows it without a quote, and an older daemon takes the prompt as a plain one.
+  `task` goes beyond the issue's sketch: one message usually makes several tasks, all with it
+  in `from`, so the message alone cannot say which task an answer to one of the agent's
+  replies joins.
+- **Quotes are the daemon's.** It keeps the words asked for only when the message holds them
+  (compared with runs of whitespace read as one space, case-sensitive), else quotes the start
+  of the message's first line. What a client sends as `task` is ignored.
+- **The `reply` tool** (personal agent only): `text`, then `task` (a ledger entry, which
+  answers its first `from` message) or `message` (a message id of the person's), not both;
+  with neither, the message the turn answers. Optional `quote`. It refuses an unknown task, a
+  task with no `from`, a message that is not the person's in this conversation (`not_found`),
+  secret-looking text (`not_allowed`) and a call with no turn running. herder journals it as an
+  `assistant_message` of the running turn with `reply_to`: `task` is the one named, else the
+  only task the message made, if just one. It returns the item id, the message and the quote.
+- **A person's reply.** `send_prompt` with `reply_to` is refused with `not_found` unless it names
+  an agent message or a message a person wrote (not a note) in that session. The prompt's
+  `user_message` carries the daemon's `ReplyTo`, with the `task` of the agent reply it answers,
+  and the agent gets `(Replying to your message: "<quote>")` (`my message` for one of the
+  person's own) on the line before the text. The hub, following the journal, adds the prompt's
+  id to that task's `from`, else to the only task that came from the message it answers, as
+  `reply_to_task` does: without touching `updated_at`, so reminders go on as they were.
+- **Slack and Telegram.** A reply is posted as it is journaled, to the thread the turn would
+  answer in (P39.8), its quote as a `>` line first. The first in a chat prompt's thread ends
+  the thread's wait, as the turn's answer did; a turn that replied then ends with its last
+  plain message, if any, and posts nothing for `(quiet)`. A turn started in the app replies in
+  no chat.
+- **Pushes.** A turn's last reply is what it says to the person: a turn that ends `(quiet)`
+  after replies pushes its last reply, and a note's turn with a reply pushes it, as news on a
+  task.
+- **The agent's rules.** Make a task of each request of a message, answer each with its own
+  `reply` to its task, quoting the words that ask for it, one reply per task; post later news on
+  a task (merged, deployed, blocked, needs a decision) with `reply` to its task, never as a bare
+  message; after replying end the turn with only `(quiet)` unless there is something beyond the
+  replies. A greeting needs none; a summary across tasks or the answer to a message that made no
+  task stays a plain message. The hub's note about messages with no task says the same. "Answer
+  with the tasks you made from it, one line each" is gone.
+- **What the chat shows** (`herder-client-core`, version 38). A reply is `Shown` at once, even in
+  a turn a note started that ends `(quiet)`, and such a turn is `Folded` rather than hidden
+  (`AgentTurn::replied`). `replies_to(items)` maps each message to the agent's replies to it, in
+  order, for "N replies" and its view. The agent's status line counts a turn whose replies show
+  as news, with its last reply, even when its last message is `(quiet)`. The FFI exports
+  `Item.reply_to`, `SendPrompt.reply_to`, `AgentTurn.replied` and `replies_to`, all defaulted in
+  Swift.
+- Known limits, left for later: a queued prompt that waits through a daemon restart goes
+  without its quote (the store's queue has no column for it, a store contract of its own); a
+  reply to a task from the Tasks page (`reply_to_task`) still reaches the agent as
+  "(About my task …)" and carries no quote.
+
 ## Contract changes
 
 | Contract | Change |
@@ -926,6 +998,9 @@ No contract changes: the apps have `list_ledger`, `send_prompt` and `answer_ques
 | `herder-protocol` (P39.10a) | `prompt_id` on a forwarded `agent_prompt`: the id the agent's host queues it under; a prompt's `user_message` item carries its queued prompt's id. |
 | Hub store (P39.10a) | `agent_notes` (notes not delivered to an agent yet), `agent_work_threads` and `agent_last_threads` (the chat threads an agent's posts go to). |
 | `herder-protocol`, hub store (P39.13) | `set_personal_agent_enabled` and `PersonalAgent.enabled`; the hub's `personal_agent_integration` table; `always_on` on `HostFacts` and `HubWorkSettings`; `WaitReason::Off` removed. |
+| `herder-protocol` (#1782) | `ReplyTo` (`item_id`, `quote`, `task`), `Item.reply_to`, `SendPrompt.reply_to` and `MAX_REPLY_QUOTE_CHARS`. |
+| `herder-tasktools` (#1782) | The personal agent's `reply` tool (`ReplyInput`, `ReplyOutput`). |
+| `herder-client-core` (#1782) | `AgentTurn::replied` and `replies_to`; `CLIENT_API_VERSION` 38. |
 | `herder-protocol` (P39.11a) | `question_id` on a forwarded `agent_prompt` that answers the agent's question, and `answered` on its result; `agent_stop` from a bot's host through the hub to the agent's host, answered with `agent_prompt_result`. |
 
 ## Layers

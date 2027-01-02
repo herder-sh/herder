@@ -1,4 +1,4 @@
-pub const CLIENT_API_VERSION: u32 = 37;
+pub const CLIENT_API_VERSION: u32 = 38;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewAccount {
@@ -527,6 +527,7 @@ pub struct AgentTurn {
     pub ended: bool,
     pub reply: Option<ItemId>,
     pub quiet: bool,
+    pub replied: Option<ItemId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -545,6 +546,10 @@ impl AgentTurn {
 }
 
 pub fn agent_turn_after(turn: Option<AgentTurn>, event: &Event) -> Option<AgentTurn> {}
+
+pub fn replies_to<'a>(
+    items: impl IntoIterator<Item = &'a Item>,
+) -> HashMap<ItemId, Vec<ItemId>> {}
 
 pub fn note_line(item: &Item) -> String {}
 

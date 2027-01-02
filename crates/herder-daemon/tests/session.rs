@@ -43,7 +43,7 @@ use tokio_util::sync::CancellationToken;
 #[derive(Debug)]
 enum Seen {
     Event(Box<Event>),
-    Snapshot(Item),
+    Snapshot(Box<Item>),
     Delta(ItemId, String),
     Sessions(Vec<SessionHead>),
     Accounts(Vec<Account>),
@@ -56,7 +56,7 @@ impl EventSink for Recorder {
         let _ = self.0.send(Seen::Event(Box::new(event.clone())));
     }
     fn snapshot(&self, _: &SessionId, item: &Item) {
-        let _ = self.0.send(Seen::Snapshot(item.clone()));
+        let _ = self.0.send(Seen::Snapshot(Box::new(item.clone())));
     }
     fn delta(&self, _: &SessionId, item_id: &ItemId, text: &str) {
         let _ = self.0.send(Seen::Delta(item_id.clone(), text.to_owned()));
@@ -282,6 +282,7 @@ impl Daemon {
             text: text.into(),
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         };
         let result = self.manager.handle(by, command).await.unwrap();
         assert_eq!(result, CommandResult::Applied);
@@ -1657,6 +1658,7 @@ async fn commands_for_unknown_sessions_and_accounts_are_not_found() {
         text: "Hi.".into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     let error = daemon.manager.handle(alice(), prompt).await.unwrap_err();
     assert_eq!(error.code, ErrorCode::NotFound);
@@ -2132,6 +2134,7 @@ async fn archive_keeps_the_worktree_for_days_then_removes_it_keeping_the_branche
         text: "Again.".into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     let error = daemon.manager.handle(alice(), prompt).await.unwrap_err();
     assert_eq!(error.code, ErrorCode::Conflict);
@@ -2150,6 +2153,7 @@ async fn archive_keeps_the_worktree_for_days_then_removes_it_keeping_the_branche
         text: "Again.".into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     let error = daemon.manager.handle(alice(), prompt).await.unwrap_err();
     assert_eq!(error.code, ErrorCode::Conflict);
@@ -2366,6 +2370,7 @@ async fn a_session_runs_on_its_accounts_provider_adapter_and_config_dir() {
             text: "First.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         };
         manager.handle(alice(), prompt).await.unwrap();
         loop {
@@ -2969,6 +2974,7 @@ impl Switching {
             text: text.into(),
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         };
         assert_eq!(self.handle(prompt).await, Ok(CommandResult::Applied));
         self.until(|body| {
@@ -3509,6 +3515,7 @@ async fn switching_is_refused_while_a_turn_runs_and_applies_once_it_ends() {
         text: "Work forever.".into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     daemon.handle(prompt).await.unwrap();
     daemon
@@ -4309,6 +4316,7 @@ async fn a_command_resent_after_a_restart_is_not_applied_again() {
         text: text.into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     let sent = daemon
         .manager
@@ -4354,6 +4362,7 @@ impl Switching {
             text: text.into(),
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         };
         assert_eq!(self.handle(prompt).await, Ok(CommandResult::Applied));
     }
@@ -6006,6 +6015,7 @@ fn prompt_with(session_id: &SessionId, text: &str, images: Vec<Image>) -> Comman
         text: text.into(),
         images,
         files: Vec::new(),
+        reply_to: None,
     }
 }
 
@@ -6163,6 +6173,7 @@ async fn a_prompts_files_are_kept_outside_the_worktree_and_their_paths_reach_the
         text: "Sum these up.".into(),
         images: Vec::new(),
         files,
+        reply_to: None,
     };
 
     // Refused up front: a name that is a path, or a file over the limit.

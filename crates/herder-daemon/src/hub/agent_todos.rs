@@ -178,8 +178,9 @@ pub(crate) fn capture(
         }
         text.push_str(
             "\nGo through the whole of each: add a task for every request in it, with the \
-             message's id in `from`, and tell your person the tasks, one line each. When a \
-             message needs none, answer only `(quiet)`.",
+             message's id in `from`, and answer each request with a `reply` to its task, \
+             quoting the words that ask for it, then end with `(quiet)`. When a message needs \
+             no task, answer only `(quiet)`.",
         );
         let line = match uncovered.len() {
             1 => "A message without a task".to_owned(),

@@ -96,6 +96,7 @@ fn item(body: ItemBody) -> Item {
         agent_message: None,
         follow_up: None,
         parent_call_id: None,
+        reply_to: None,
         id: ItemId::new("01J9ITEM"),
         turn_id: TurnId::new("01J9TURN"),
         body,
@@ -331,6 +332,7 @@ fn client_fixtures() -> Vec<ClientMessage> {
             text: "Fix the build".into(),
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         }),
         command(CommandBody::SendPrompt {
             session_id: session_id(),
@@ -340,6 +342,7 @@ fn client_fixtures() -> Vec<ClientMessage> {
                 data: Bytes(b"\x89PNG\r\n\x1a\n".to_vec()),
             }],
             files: Vec::new(),
+            reply_to: None,
         }),
         command(CommandBody::SendPrompt {
             session_id: session_id(),
@@ -349,6 +352,7 @@ fn client_fixtures() -> Vec<ClientMessage> {
                 name: "report.xlsx".into(),
                 data: Bytes(b"PK\x03\x04".to_vec()),
             }],
+            reply_to: None,
         }),
         command(CommandBody::GetAttachment {
             session_id: session_id(),
@@ -3414,6 +3418,7 @@ fn unknown_tags_decode_to_unknown() {
                 agent_message: None,
                 follow_up: None,
                 parent_call_id: None,
+                reply_to: None,
                 id: ItemId::new("i"),
                 turn_id: TurnId::new("t"),
                 body: ItemBody::Unknown,
@@ -4354,6 +4359,7 @@ fn prompts_without_images_keep_their_wire_shape() {
             text: "hi".into(),
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         }
     );
     assert_eq!(serde_json::to_value(&body).unwrap(), prompt);
@@ -4413,6 +4419,7 @@ fn file_attachments_carry_their_name_and_images_none() {
                 name: "a.csv".into(),
                 data: Bytes(b"a,b".to_vec()),
             }],
+            reply_to: None,
         }
     );
     assert_eq!(serde_json::to_value(&body).unwrap(), prompt);
@@ -4431,6 +4438,7 @@ fn a_prompt_with_every_attachment_byte_fits_in_a_message() {
                 name: "a.bin".into(),
                 data: Bytes(vec![0; MAX_PROMPT_ATTACHMENT_BYTES]),
             }],
+            reply_to: None,
         },
         trace: None,
     });
@@ -5678,6 +5686,99 @@ fn follow_up_provenance_is_optional_and_round_trips_with_the_item() {
     assert_eq!((stalled.pr, stalled.head_sha), (None, None));
     let future: FollowUp = serde_json::from_value(json!({ "reason": "deployed" })).unwrap();
     assert_eq!(future.reason, FollowUpReason::Unknown);
+}
+
+#[test]
+fn a_reply_is_optional_on_an_item_and_round_trips() {
+    let plain = item(ItemBody::AssistantMessage {
+        text: "Hello".into(),
+    });
+    assert!(
+        serde_json::to_value(&plain)
+            .unwrap()
+            .get("reply_to")
+            .is_none()
+    );
+    let reply = Item {
+        reply_to: Some(Box::new(ReplyTo {
+            item_id: ItemId::new("01J9PROMPT"),
+            quote: Some("upgrade Stripe to v15".into()),
+            task: Some(LedgerEntryId::new("01J9ENTRY")),
+        })),
+        ..item(ItemBody::AssistantMessage {
+            text: "On it.".into(),
+        })
+    };
+    let json = serde_json::to_value(&reply).unwrap();
+    assert_eq!(
+        json["reply_to"],
+        json!({ "item_id": "01J9PROMPT", "quote": "upgrade Stripe to v15", "task": "01J9ENTRY" })
+    );
+    assert_eq!(serde_json::from_value::<Item>(json).unwrap(), reply);
+    // Only the message is needed.
+    let bare: ReplyTo = serde_json::from_value(json!({ "item_id": "m" })).unwrap();
+    assert_eq!((bare.quote, bare.task), (None, None));
+}
+
+#[test]
+fn an_older_peer_reads_a_reply_as_a_plain_message() {
+    /// `Item` as a peer from before #1782 declares it.
+    #[derive(serde::Deserialize)]
+    struct OlderItem {
+        id: ItemId,
+        turn_id: TurnId,
+        body: ItemBody,
+    }
+    let reply = Item {
+        reply_to: Some(Box::new(ReplyTo {
+            item_id: ItemId::new("01J9PROMPT"),
+            quote: Some("upgrade Stripe".into()),
+            task: None,
+        })),
+        ..item(ItemBody::AssistantMessage {
+            text: "On it.".into(),
+        })
+    };
+    let older: OlderItem = serde_json::from_value(serde_json::to_value(&reply).unwrap()).unwrap();
+    assert_eq!((older.id, older.turn_id), (reply.id, reply.turn_id));
+    assert_eq!(older.body, reply.body);
+    // And this build reads an older peer's item, which has none.
+    let json =
+        serde_json::to_value(item(ItemBody::AssistantMessage { text: "Hi".into() })).unwrap();
+    assert_eq!(serde_json::from_value::<Item>(json).unwrap().reply_to, None);
+}
+
+#[test]
+fn a_prompt_may_reply_to_a_message() {
+    let older = json!({ "type": "send_prompt", "session_id": "s", "text": "Ship it" });
+    let body: CommandBody = serde_json::from_value(older.clone()).unwrap();
+    let CommandBody::SendPrompt { reply_to, .. } = &body else {
+        panic!("{body:?}");
+    };
+    assert_eq!(*reply_to, None);
+    assert_eq!(serde_json::to_value(&body).unwrap(), older);
+    let replying = json!({
+        "type": "send_prompt",
+        "session_id": "s",
+        "text": "Ship it with the 18:00 release",
+        "reply_to": { "item_id": "01J9REPLY", "quote": "Production goes out" }
+    });
+    let body: CommandBody = serde_json::from_value(replying.clone()).unwrap();
+    assert_eq!(
+        body,
+        CommandBody::SendPrompt {
+            session_id: SessionId::new("s"),
+            text: "Ship it with the 18:00 release".into(),
+            images: Vec::new(),
+            files: Vec::new(),
+            reply_to: Some(ReplyTo {
+                item_id: ItemId::new("01J9REPLY"),
+                quote: Some("Production goes out".into()),
+                task: None,
+            }),
+        }
+    );
+    assert_eq!(serde_json::to_value(&body).unwrap(), replying);
 }
 
 #[test]

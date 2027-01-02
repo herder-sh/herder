@@ -9,6 +9,7 @@ fn item(id: String, turn: usize, body: ItemBody) -> Item {
         agent_message: None,
         follow_up: None,
         parent_call_id: None,
+        reply_to: None,
         id: ItemId::new(id),
         turn_id: TurnId::new(format!("turn-{turn}")),
         body,

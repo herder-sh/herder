@@ -67,6 +67,7 @@ fn tools_list_is_the_mcp_shape() {
             "search_history",
             "start_session",
             "promote",
+            "reply",
             "check"
         ]
     );
@@ -430,6 +431,24 @@ fn calls_parse_validate_and_round_trip() {
             }),
         ),
         (
+            json!({ "text": "On it.", "task": "01J9ENTRY", "quote": "upgrade Stripe" }),
+            ToolCall::Reply(ReplyInput {
+                text: "On it.".into(),
+                task: Some(herder_protocol::LedgerEntryId::new("01J9ENTRY")),
+                message: None,
+                quote: Some("upgrade Stripe".into()),
+            }),
+        ),
+        (
+            json!({ "text": "14 days.", "message": "01J9PROMPT" }),
+            ToolCall::Reply(ReplyInput {
+                text: "14 days.".into(),
+                task: None,
+                message: Some(herder_protocol::PromptId::new("01J9PROMPT")),
+                quote: None,
+            }),
+        ),
+        (
             json!({
                 "action": "record",
                 "entry_id": "01J9ENTRY",
@@ -484,6 +503,7 @@ fn calls_parse_validate_and_round_trip() {
             ToolCall::SearchHistory(input) => serde_json::to_value(input),
             ToolCall::StartSession(input) => serde_json::to_value(input),
             ToolCall::Promote(input) => serde_json::to_value(input),
+            ToolCall::Reply(input) => serde_json::to_value(input),
             ToolCall::Check(input) => serde_json::to_value(input),
         };
         assert_eq!(back.unwrap(), arguments);
@@ -812,6 +832,14 @@ fn outputs_match_their_schemas() {
                 run: "/usr/local/bin/herder secret run".into(),
             }),
         ),
+        (
+            Tool::Reply,
+            serde_json::to_value(ReplyOutput {
+                item_id: herder_protocol::ItemId::new("01J9REPLY"),
+                message: herder_protocol::PromptId::new("01J9PROMPT"),
+                quote: "upgrade Stripe".into(),
+            }),
+        ),
         (Tool::Command, serde_json::to_value(CommandResult::Applied)),
         (
             Tool::Command,
@@ -1002,7 +1030,7 @@ fn only_a_bots_sessions_get_the_memory_tools_and_only_an_agent_its_own() {
     assert!(plain.iter().any(|name| name == "check"));
     assert!(bot.iter().any(|name| name == "check"));
     assert!(!agent.iter().any(|name| name == "check"));
-    assert_eq!(agent.len(), plain.len() + 5 - 1);
+    assert_eq!(agent.len(), plain.len() + 6 - 1);
     assert!(!agent.iter().any(|name| name == "remember"));
     for name in [
         "ledger",
@@ -1010,8 +1038,10 @@ fn only_a_bots_sessions_get_the_memory_tools_and_only_an_agent_its_own() {
         "search_history",
         "start_session",
         "promote",
+        "reply",
     ] {
         assert!(agent.iter().any(|tool| tool == name), "{name}");
+        assert!(!plain.iter().any(|tool| tool == name), "{name}");
     }
 }
 

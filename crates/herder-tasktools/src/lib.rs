@@ -25,12 +25,12 @@ pub use tools::{
     CommandInput, EscalateArgs, EscalateInput, EscalateOutput, ForgetInput, ForgetOutput,
     HistoryMatch, LedgerAction, LedgerInput, LedgerOutput, MemoryAction, MemoryFact, MemoryInput,
     MemoryOutput, OverviewInput, OverviewOutput, PromoteInput, PublishInput, PublishOutput,
-    RememberInput, RememberOutput, Request, RequestRef, RequestSecretInput, RequestSecretOutcome,
-    RequestSecretOutput, ScheduleAction, ScheduleInput, ScheduleOutput, SearchHistoryInput,
-    SearchHistoryOutput, SecretEntry, SecretsInput, SecretsOutput, SendInput, SendOutput,
-    SendSessionInput, SendSessionOutput, SpawnInput, SpawnOutput, StartSessionInput,
-    StartSessionOutput, StatusInput, StatusOutput, StoreSecretInput, StoreSecretOutput,
-    WaitForInput, WaitForOutput,
+    RememberInput, RememberOutput, ReplyInput, ReplyOutput, Request, RequestRef,
+    RequestSecretInput, RequestSecretOutcome, RequestSecretOutput, ScheduleAction, ScheduleInput,
+    ScheduleOutput, SearchHistoryInput, SearchHistoryOutput, SecretEntry, SecretsInput,
+    SecretsOutput, SendInput, SendOutput, SendSessionInput, SendSessionOutput, SpawnInput,
+    SpawnOutput, StartSessionInput, StartSessionOutput, StatusInput, StatusOutput,
+    StoreSecretInput, StoreSecretOutput, WaitForInput, WaitForOutput,
 };
 
 /// One of the task tools.
@@ -78,6 +78,9 @@ pub enum Tool {
     StartSession,
     /// Promote a personal agent's helper to a visible session; a personal agent only.
     Promote,
+    /// Answer a message of the person's in the chat, quoting what it answers; a personal
+    /// agent only.
+    Reply,
     /// Check a task of the person's against its acceptance criteria; every session but a
     /// personal agent, whose work a separate session checks.
     Check,
@@ -96,7 +99,7 @@ pub enum Kind {
 
 impl Tool {
     /// Every tool, in `tools/list` order.
-    pub const ALL: [Tool; 22] = [
+    pub const ALL: [Tool; 23] = [
         Tool::Spawn,
         Tool::Send,
         Tool::SendSession,
@@ -118,6 +121,7 @@ impl Tool {
         Tool::SearchHistory,
         Tool::StartSession,
         Tool::Promote,
+        Tool::Reply,
         Tool::Check,
     ];
 
@@ -125,12 +129,13 @@ impl Tool {
     pub const BOT: [Tool; 2] = [Tool::Remember, Tool::Forget];
 
     /// The tools only a personal agent gets.
-    pub const AGENT: [Tool; 5] = [
+    pub const AGENT: [Tool; 6] = [
         Tool::Ledger,
         Tool::Memory,
         Tool::SearchHistory,
         Tool::StartSession,
         Tool::Promote,
+        Tool::Reply,
     ];
 
     /// Whether a session of `kind` gets the tool.
@@ -170,6 +175,7 @@ impl Tool {
             Tool::SearchHistory => "search_history",
             Tool::StartSession => "start_session",
             Tool::Promote => "promote",
+            Tool::Reply => "reply",
             Tool::Check => "check",
         }
     }
@@ -468,6 +474,18 @@ impl Tool {
                  children and you watch it through its ledger entry, added here. Answer its \
                  waiting question or approval first. Returns the session and its entry."
             }
+            Tool::Reply => {
+                "Answer a message of your person's in your chat, quoting the words of it you \
+                 answer at the top of your message, as a chat app's reply does: one `reply` \
+                 per request of a message, to its `task` (or the `message`), with the words \
+                 that ask for it as `quote`. Later news on a task (merged, deployed, blocked, \
+                 needs their decision) is a `reply` to its task too. It is posted at once, to \
+                 the app and to the Slack or Telegram thread your turn answers in; once your \
+                 replies say it all, end the turn with only `(quiet)`. A greeting, a summary \
+                 across tasks and the answer to a message that made no task are plain \
+                 messages. Never put a secret, a login code or a token in it. Fails with \
+                 `not_found` for a task or message herder does not know here."
+            }
             Tool::Check => {
                 "Check a task of your person's against its acceptance criteria, only when you \
                  were asked to check it by its id, and never one you worked on. `read` it, \
@@ -510,6 +528,7 @@ impl Tool {
             Tool::SearchHistory => tool_schema::<SearchHistoryInput>(),
             Tool::StartSession => tool_schema::<StartSessionInput>(),
             Tool::Promote => tool_schema::<PromoteInput>(),
+            Tool::Reply => tool_schema::<ReplyInput>(),
             Tool::Check => tool_schema::<CheckInput>(),
         }
     }
@@ -536,6 +555,7 @@ impl Tool {
             Tool::Memory => tool_schema::<MemoryOutput>(),
             Tool::SearchHistory => tool_schema::<SearchHistoryOutput>(),
             Tool::StartSession | Tool::Promote => tool_schema::<StartSessionOutput>(),
+            Tool::Reply => tool_schema::<ReplyOutput>(),
             Tool::Check => tool_schema::<CheckOutput>(),
             Tool::Command => json_schema!({
                 "type": "object",
@@ -707,6 +727,8 @@ pub enum ToolCall {
     StartSession(StartSessionInput),
     /// `promote`.
     Promote(PromoteInput),
+    /// `reply`.
+    Reply(ReplyInput),
     /// `check`.
     Check(CheckInput),
 }
@@ -750,6 +772,7 @@ impl ToolCall {
             Tool::SearchHistory => serde_json::from_value(arguments).map(ToolCall::SearchHistory),
             Tool::StartSession => serde_json::from_value(arguments).map(ToolCall::StartSession),
             Tool::Promote => serde_json::from_value(arguments).map(ToolCall::Promote),
+            Tool::Reply => serde_json::from_value(arguments).map(ToolCall::Reply),
             Tool::Check => serde_json::from_value(arguments).map(ToolCall::Check),
         };
         call.map_err(|error| {
@@ -788,6 +811,7 @@ impl ToolCall {
             ToolCall::SearchHistory(_) => Tool::SearchHistory,
             ToolCall::StartSession(_) => Tool::StartSession,
             ToolCall::Promote(_) => Tool::Promote,
+            ToolCall::Reply(_) => Tool::Reply,
             ToolCall::Check(_) => Tool::Check,
         }
     }

@@ -948,6 +948,7 @@ impl App {
             text: prompt.clone(),
             images,
             files: Vec::new(),
+            reply_to: None,
         };
         vec![self.send_about(&key, command, Origin::Prompt(key.clone(), prompt))]
     }
@@ -1203,6 +1204,7 @@ mod tests {
                 text: text.into(),
                 images,
                 files: Vec::new(),
+                reply_to: None,
             },
             Origin::Prompt(key("h1", "s2"), text.into()),
         )
@@ -1323,6 +1325,7 @@ mod tests {
                 text: "other".into(),
                 images: vec![image(2)],
                 files: Vec::new(),
+                reply_to: None,
             }
         );
     }
@@ -1781,6 +1784,7 @@ mod tests {
                     text: prompt.clone(),
                     images: Vec::new(),
                     files: Vec::new(),
+                    reply_to: None,
                 },
                 Origin::Prompt(key("h1", "s2"), prompt.clone()),
             )]

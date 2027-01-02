@@ -423,6 +423,7 @@ fn message(id: &str, text: &str) -> Item {
         agent_message: None,
         follow_up: None,
         parent_call_id: None,
+        reply_to: None,
         id: ItemId::new(id),
         turn_id: TurnId::new("t1"),
         body: ItemBody::AssistantMessage { text: text.into() },
@@ -1020,6 +1021,7 @@ async fn a_ping_is_answered_while_a_command_is_applied() {
         text: "hi".into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     client.send(&command("c1", prompt)).await;
     let list = CommandBody::ListDirectory { path: "/".into() };
@@ -1180,6 +1182,7 @@ async fn a_message_over_the_limit_is_refused_and_the_connection_stays() {
                     text,
                     images: Vec::new(),
                     files: Vec::new(),
+                    reply_to: None,
                 },
                 trace: None,
             }))
@@ -1244,6 +1247,7 @@ async fn commands_are_answered_by_the_backend() {
         text: "hi".into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     client.send(&command("c1", prompt)).await;
     assert_eq!(
@@ -1259,6 +1263,7 @@ async fn commands_are_answered_by_the_backend() {
         text: "hi".into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     client.send(&command("c1", prompt)).await;
     assert!(matches!(
@@ -1432,6 +1437,7 @@ async fn a_long_replay_to_a_slow_client_does_not_hold_up_its_commands() {
             text: "hi".into(),
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         },
         trace: None,
     }))
@@ -2034,6 +2040,7 @@ async fn terminals_are_for_owners_only() {
                 text: "hi".into(),
                 images: Vec::new(),
                 files: Vec::new(),
+                reply_to: None,
             },
             trace: None,
         }))
@@ -2091,6 +2098,7 @@ async fn terminals_are_for_owners_only() {
         text: "hi".into(),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     };
     assert!(matches!(
         member.command("c4", prompt).await,
@@ -4429,6 +4437,7 @@ fn realistic_catch_up(daemon: &Daemon, session: &SessionId) {
                 agent_message: None,
                 follow_up: None,
                 parent_call_id: None,
+                reply_to: None,
                 id: ItemId::new(id),
                 turn_id: TurnId::new(format!("t{turn}")),
                 body,
@@ -4515,6 +4524,7 @@ async fn a_compressed_command_is_read_only_after_both_said_deflate() {
                 text: "Please look at this. ".repeat(100),
                 images: Vec::new(),
                 files: Vec::new(),
+                reply_to: None,
             },
             trace: None,
         });

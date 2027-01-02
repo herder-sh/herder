@@ -1,6 +1,6 @@
 # herder-client-core public API
 
-`CLIENT_API_VERSION = 37`
+`CLIENT_API_VERSION = 38`
 
 This is the reviewed reference for the API the TUI, the `herder` CLI and the native apps
 (SwiftUI, GTK4, Compose) build on. The rustdoc of each item is the detailed contract; this file
@@ -91,6 +91,10 @@ says what exists, why, and how it maps to foreign languages.
   hub's asks this person may answer (`PendingAsk`, `AskRequest`), as its `pending_asks`
   message last listed them, and `Client::answer_ask`, which sends `AnswerAsk` to the hub
   (`docs/specs/asks.md`). The FFI mirrors both.
+  #1782 added, compatibly on the wire, replies that quote what they answer: `Item.reply_to`
+  and `SendPrompt.reply_to` (`ReplyTo`, `MAX_REPLY_QUOTE_CHARS`). This API gained
+  `AgentTurn::replied` and `replies_to`, version 38 (a new field breaks struct literals); see
+  [What a personal agent's chat shows](#what-a-personal-agents-chat-shows).
 
 ## Shape, and how it maps to UniFFI
 
@@ -1085,3 +1089,18 @@ session; `Folded`, the note as one line, `note_line(item)`, that opens; or `Hidd
 only a note started is hidden while it runs and when the agent answered it with `(quiet)` or
 nothing; a turn with a message of the person's never is, nor one that failed. A hidden turn
 does not mark the session done. The wire change, `AgentMessage.note`, is additive, as is this.
+
+**Replies** (`docs/specs/personal-agent.md`, Decided in #1782). The agent answers each request
+of a message with a reply: an `assistant_message` whose `Item::reply_to` names the message it
+answers (`ReplyTo::item_id`) and the words of it it quotes (`ReplyTo::quote`, one line, at most
+`MAX_REPLY_QUOTE_CHARS`), which the app shows at the top of its bubble; a tap scrolls to that
+message. A reply is for the person whatever started its turn: `item_view` shows it at once, and
+a turn with one (`AgentTurn::replied`) is at least `Folded`, even a note's that ends `(quiet)`.
+`replies_to(items)` maps each message's id to the agent's replies to it, in order, for the
+"N replies" under a message of the person's and the view of that message with only its replies.
+The person replies to a message with `SendPrompt { reply_to: Some(ReplyTo { item_id, quote,
+task: None }) }`: `quote` is what they picked of it, or `None`; the daemon keeps it only when the
+message holds it, else quotes the message's start, and stamps the result on the prompt's
+`user_message`. A prompt written in the view of one message's replies replies to that message.
+`ReplyTo::task` is the daemon's (the task a reply is about), ignored when a client sends it. An
+older daemon ignores `reply_to` and takes the prompt as a plain one.
