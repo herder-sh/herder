@@ -190,9 +190,10 @@ The owner has not reviewed these yet. Change them here before they are built:
   turn does not resume.
 - A run that ended while the host was disconnected from the hub is saved with its end. After a
   restart the host leaves its session alone and reports the end once it is connected. After the
-  lease ran out the hub still takes `done` from the run's last host until another host takes the
-  run over, and until the job's deadline; a host about to report it declines an offer of the same
-  run. A `failed` that late is dropped: the run is offered again. Once another host has the run,
+  lease ran out the hub still takes `done` from the run's last host, if it knows the session,
+  until another host takes the run over or the job's deadline passes. A host about to report
+  `done` declines an offer of the same run, and reports it even if the hub took the run back. A
+  `failed` that late is dropped: the run is offered again. Once another host has the run,
   the work is done again. So it is when the end is sent into a connection that is already dead, as
   nothing acknowledges it (#1757).
 - The daemon saves the runs once more before it exits, after any prompt then being sent to a

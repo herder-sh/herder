@@ -596,7 +596,7 @@ impl Schedules {
     }
 
     /// Records what `host` reports of a run it holds, or held last while no other host has
-    /// taken the run since: its work is done, and need not be done again. Tells [`Self::on_run_end`] of a
+    /// taken the run since: work it did need not be done again. Tells [`Self::on_run_end`] of a
     /// job's run that ended, and [`Self::on_task_run`] of a task's run that started or ended.
     async fn update(&self, host: &HostId, run_id: RunId, update: RunUpdate) -> anyhow::Result<()> {
         let (holder, now) = (host.clone(), self.now());
@@ -604,10 +604,14 @@ impl Schedules {
             let Some(mut run) = store.run(&run_id)? else {
                 return Ok((None, None));
             };
-            // One that failed after its lease ran out is left for the host that takes it over.
-            let takes = match run.state {
-                RunState::Running => true,
-                RunState::Pending => !matches!(update, RunUpdate::Failed { .. }),
+            let waits = run.state == RunState::Pending;
+            let takes = match (run.state, &update) {
+                (RunState::Running, _) => true,
+                // Kept for the end that may follow it.
+                (RunState::Pending, RunUpdate::Started { .. }) => true,
+                // Without its session nobody could find what it did.
+                (RunState::Pending, RunUpdate::Done) => run.session_id.is_some(),
+                // One that failed is left for the host that takes it over.
                 _ => false,
             };
             if !takes || run.host_id.as_ref() != Some(&holder) {
@@ -625,6 +629,8 @@ impl Schedules {
             match run.run_for.schedule_id() {
                 // A tracker task's run is in no job.
                 None if ends => Ok((None, Some(TaskRunEvent::Ended(run)))),
+                // A session that may be over by now is not announced.
+                None if waits => Ok((None, None)),
                 None => Ok((None, Some(TaskRunEvent::Started(run)))),
                 Some(schedule_id) if ends => {
                     Ok((store.schedule(schedule_id)?.map(|job| (job, run)), None))

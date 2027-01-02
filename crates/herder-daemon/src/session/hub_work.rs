@@ -587,8 +587,12 @@ impl HubWork {
     }
 
     /// The run is not this host's any more: it is forgotten, and a session it started stops.
-    /// One not started yet never starts.
+    /// One not started yet never starts. One done here is kept until the hub is told, which
+    /// takes that while no other host has the run.
     pub(crate) fn withdrawn(&self, sessions: &SessionManager, run_id: &RunId) {
+        if self.lock().get(run_id).is_some_and(Held::done_unsent) {
+            return;
+        }
         self.give_up(sessions, run_id, "the hub took it back");
     }
 
@@ -785,7 +789,8 @@ impl HubWork {
 
     /// Holds `run`, which the daemon had when it last stopped, again, unless its lease ran out
     /// meanwhile: another host may have it. Which take of it this is. One that ended is held
-    /// whatever its lease, only to tell the hub its end: a hub that handed it on ignores that.
+    /// whatever its lease, only to tell the hub its end: a hub ignores that once another host has
+    /// the run.
     fn hold_again(&self, run: &SavedRun) -> Option<u64> {
         if run.ended.is_none() && run.fence.is_none_or(|fence| fence <= self.now()) {
             return None;
@@ -1600,6 +1605,8 @@ mod tests {
         let take = working_on(&work, &sessions, &offer, "session-1");
         assert!(work.report(&offer.run_id, take, RunUpdate::Done));
         let run_id = offer.run_id.clone();
+        // The hub's lease on it ran out just as the host was back.
+        work.withdrawn(&sessions, &run_id);
         assert_eq!(
             work.offered(&sessions, offer, true),
             HostMessage::DeclineRun {
