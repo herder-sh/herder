@@ -170,6 +170,16 @@ enum Latest {
 }
 
 impl MainWindow {
+    /// Settings: You, then the shortcuts.
+    fn settings(&self) -> adw::PreferencesDialog {
+        let hub = self.hub.clone();
+        shortcuts::settings(
+            Rc::clone(&self.keymap),
+            self.window.application(),
+            move |dialog| dialog.add(&hub.you_page(dialog)),
+        )
+    }
+
     /// The window, in `app` unless it is a test's.
     pub fn new(app: Option<&adw::Application>) -> Self {
         // Tests share a process under `cargo test`: a test's window starts with no machine
@@ -780,8 +790,7 @@ impl MainWindow {
         add(
             "settings",
             Box::new(|this| {
-                shortcuts::settings(Rc::clone(&this.keymap), this.window.application())
-                    .present(Some(&this.window));
+                this.settings().present(Some(&this.window));
             }),
         );
         add(
@@ -3093,7 +3102,7 @@ impl MainWindow {
 
     /// Opens Settings, as Ctrl+, does.
     pub fn open_settings_for_test(&self) -> adw::PreferencesDialog {
-        let dialog = shortcuts::settings(Rc::clone(&self.keymap), self.window.application());
+        let dialog = self.settings();
         dialog.present(Some(&self.window));
         dialog
     }

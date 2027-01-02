@@ -540,6 +540,15 @@ struct OpenAccount {
     page: adw::PreferencesPage,
 }
 
+/// Settings' You page, while open: its dialog, the page, its groups and what they draw.
+#[derive(Clone)]
+struct OpenYou {
+    dialog: glib::WeakRef<adw::PreferencesDialog>,
+    page: adw::PreferencesPage,
+    groups: Vec<adw::PreferencesGroup>,
+    drawn: Option<String>,
+}
+
 /// What Hub draws: its structure, each Remote access card by its line and marks, and what
 /// needs you, the updates and your devices.
 type Drawn = (Structure, Vec<String>, String);
@@ -574,6 +583,8 @@ struct HubState {
     account: Option<OpenAccount>,
     /// The groups on the login's page.
     account_groups: Vec<adw::PreferencesGroup>,
+    /// Settings' You page, while its dialog is open.
+    you: Option<OpenYou>,
     /// The newest herder release, once asked.
     latest: Option<String>,
     /// Told what the hub says of the person's agent, from a hub's page.
@@ -926,7 +937,8 @@ impl HubPage {
                 self.ask(&hub.host_id, CommandBody::GetRemoteAccess);
             }
         }
-        if showing {
+        // You asks too while Settings shows it, so machines that connect later are heard.
+        if showing || self.state.borrow().you.is_some() {
             self.ask_people(&machines);
         }
         let local = self.state.borrow().local;
@@ -965,6 +977,7 @@ impl HubPage {
         let providers = provider_accounts(&machines);
         let logins = crate::providers::groups(&machines);
         self.show_account(&machines);
+        self.show_you();
         let dark = adw::StyleManager::default().is_dark();
         let local = {
             let state = self.state.borrow();
@@ -1511,15 +1524,11 @@ impl HubPage {
         person: &crate::directory::Person,
         device: &crate::directory::Device,
     ) {
-        let (machines, people, sender) = {
+        let (machines, people) = {
             let state = self.state.borrow();
-            (
-                state.all.clone(),
-                state.people.clone(),
-                state.sender.clone(),
-            )
+            (state.all.clone(), state.people.clone())
         };
-        let (Some(directory), Some(sender)) = (Directory::new(&machines, &people), sender) else {
+        let Some(directory) = Directory::new(&machines, &people) else {
             return;
         };
         let removal = crate::people::sign_out_removal(&directory, person, device);
@@ -1534,19 +1543,35 @@ impl HubPage {
             .iter()
             .map(|m| (m.host_id.clone(), m.name.clone()))
             .collect();
+        self.revoke(anchor, &removal, paired, names);
+    }
+
+    /// Asks `removal`, then unpairs each device of `paired` from its machine, one machine at a
+    /// time: each asks your Mac or iPhone to approve it, as this app has no passkey. The sheet
+    /// `anchor` is on closes; what failed is said, by the machine's name in `names`.
+    fn revoke(
+        &self,
+        anchor: &gtk::Widget,
+        removal: &crate::destructive::Removal,
+        paired: Vec<(HostId, Vec<String>)>,
+        names: HashMap<HostId, String>,
+    ) {
+        let Some(sender) = self.state.borrow().sender.clone() else {
+            return;
+        };
         let sheet = anchor
             .ancestor(adw::Dialog::static_type())
-            .and_downcast::<adw::Dialog>();
+            .and_downcast::<adw::Dialog>()
+            // Settings stays open: its You page draws again once the machines say.
+            .filter(|sheet| !sheet.is::<adw::PreferencesDialog>());
         let page = self.clone();
-        crate::destructive::confirm(anchor, &removal, move || {
-            // The sheet showed the device; it goes, and People lists what the machines say.
+        crate::destructive::confirm(anchor, removal, move || {
             if let Some(sheet) = &sheet {
                 sheet.close();
             }
             let (sender, paired, names, page) =
                 (sender.clone(), paired.clone(), names.clone(), page.clone());
             glib::spawn_future_local(async move {
-                // One machine at a time: each asks your Mac or iPhone to approve it.
                 let mut failed: Vec<String> = Vec::new();
                 for (host_id, ids) in &paired {
                     for id in ids {
@@ -1564,6 +1589,8 @@ impl HubPage {
                     }
                     page.state.borrow_mut().asked_people.remove(host_id);
                 }
+                let machines = page.state.borrow().all.clone();
+                page.ask_people(&machines);
                 page.refresh();
                 if !failed.is_empty() {
                     let alert = adw::AlertDialog::builder()
@@ -1576,6 +1603,97 @@ impl HubPage {
                 }
             });
         });
+    }
+
+    /// Settings' You page for `dialog`: drawn now from what the machines said of their people,
+    /// and again as they say more.
+    pub fn you_page(&self, dialog: &adw::PreferencesDialog) -> adw::PreferencesPage {
+        let page = crate::you::page();
+        self.state.borrow_mut().you = Some(OpenYou {
+            dialog: dialog.downgrade(),
+            page: page.clone(),
+            groups: Vec::new(),
+            drawn: None,
+        });
+        // Forgotten as Settings closes, so a closed dialog is neither redrawn nor kept.
+        let state = Rc::downgrade(&self.state);
+        dialog.connect_closed(move |_| {
+            if let Some(state) = state.upgrade() {
+                state.borrow_mut().you = None;
+            }
+        });
+        let machines = self.state.borrow().all.clone();
+        self.ask_people(&machines);
+        self.show_you();
+        page
+    }
+
+    /// Draws the You page again when what it shows changed; forgets it once its dialog is gone.
+    fn show_you(&self) {
+        let Some(open) = self.state.borrow().you.clone() else {
+            return;
+        };
+        let Some(dialog) = open.dialog.upgrade() else {
+            self.state.borrow_mut().you = None;
+            return;
+        };
+        let (machines, people) = {
+            let state = self.state.borrow();
+            (state.all.clone(), state.people.clone())
+        };
+        let you = Directory::new(&machines, &people).map(|d| crate::you::You::new(&d, &people));
+        let now = format!("{you:?}");
+        if open.drawn.as_deref() == Some(now.as_str()) {
+            return;
+        }
+        for group in &open.groups {
+            open.page.remove(group);
+        }
+        let groups = match &you {
+            Some(you) => {
+                let (adder, signer) = (self.clone(), self.clone());
+                let actions = crate::you::Actions {
+                    add_device: Rc::new(move || {
+                        adder.add(None);
+                    }),
+                    sign_out: Rc::new(move |anchor, device| signer.sign_out_mine(anchor, device)),
+                };
+                crate::you::groups(&dialog, you, &actions)
+            }
+            None => crate::you::asking(),
+        };
+        for group in &groups {
+            open.page.add(group);
+        }
+        if let Some(open) = self.state.borrow_mut().you.as_mut() {
+            open.groups = groups;
+            open.drawn = Some(now);
+        }
+    }
+
+    /// Asks, then signs one of your devices out of the machines it is on that you own.
+    fn sign_out_mine(&self, anchor: &gtk::Widget, device: &crate::directory::Device) {
+        let (machines, people) = {
+            let state = self.state.borrow();
+            (state.all.clone(), state.people.clone())
+        };
+        let Some(directory) = Directory::new(&machines, &people) else {
+            return;
+        };
+        let you = crate::you::You::new(&directory, &people);
+        let removal = crate::you::sign_out_removal(&you, device);
+        let owned = you.owned_hosts(device);
+        let paired: Vec<(HostId, Vec<String>)> = device
+            .paired
+            .iter()
+            .filter(|(host, _)| owned.contains(host))
+            .map(|(host, ids)| (host.clone(), ids.clone()))
+            .collect();
+        let names: HashMap<HostId, String> = machines
+            .iter()
+            .map(|m| (m.host_id.clone(), m.name.clone()))
+            .collect();
+        self.revoke(anchor, &removal, paired, names);
     }
 
     /// Devices: yours, and adding one.

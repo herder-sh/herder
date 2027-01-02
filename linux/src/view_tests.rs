@@ -5124,7 +5124,10 @@ pub fn hub_people(host_id: &HostId) -> CommandResult {
     let device = |id: &str, client: &str| serde_json::json!({ "device_id": format!("{id}-{host_id}"), "client": client, "paired_at": "2026-11-01T00:00:00Z", "online": true });
     CommandResult::People {
         people: serde_json::from_value(serde_json::json!([
-            { "person_id": "me", "name": "Robin", "role": "owner", "passkeys": [],
+            { "person_id": "me", "name": "Robin", "role": "owner",
+              "passkeys": [{ "credential_id": "cHJvYmU", "public_key": "k",
+                             "aaguid": "bada5566-a7aa-401f-bd96-45619a55120d",
+                             "added_at": "2026-11-01T00:00:00Z" }],
               "devices": [device("gtk", "herder-gtk/0.27.4"), device("ios", "herder-ios/0.27.4")] },
             { "person_id": "sam", "name": "Sam", "role": "member", "passkeys": [],
               "devices": [device("sam-mac", "herder-macos/0.27.4")] },
@@ -10649,4 +10652,122 @@ fn hub_overview_says_when_herder_on_this_computer_isnt_running() {
     let texts = window.hub_texts();
     assert!(!has(&texts, crate::local_herder::LINE), "{texts:?}");
     assert!(!has(&texts, reaches), "{texts:?}");
+}
+
+#[gtk::test]
+fn settings_opens_on_you_with_passkeys_devices_and_recovery() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    let sent: Rc<RefCell<Vec<(HostId, CommandBody)>>> = Rc::default();
+    let log = Rc::clone(&sent);
+    window.set_sender(Rc::new(move |host_id: HostId, command| {
+        log.borrow_mut().push((host_id.clone(), command.clone()));
+        Box::pin(async move { hub_answers(&host_id, &command) })
+    }));
+    window.set_ops(Rc::new(RemoteOps(Rc::default())));
+    window.show_machines(&hub_fleet());
+    window.root().present();
+    let dialog = window.open_settings_for_test();
+    let labels = || {
+        let mut labels = Vec::new();
+        crate::window::collect_labels_for_test(dialog.upcast_ref(), &mut labels);
+        labels
+    };
+    // Its machines are asked who you are, and You draws once they say.
+    until("you", || {
+        settle(Duration::from_millis(10));
+        labels().iter().any(|l| l == "Robin")
+    });
+    assert_eq!(
+        dialog.visible_page().map(|p| p.title().to_string()),
+        Some("You".to_owned())
+    );
+    let texts = labels();
+    let at = |wanted: &str| {
+        texts
+            .iter()
+            .position(|t| t == wanted)
+            .unwrap_or_else(|| panic!("{wanted} in {texts:?}"))
+    };
+    let order = [
+        at("Robin"),
+        at("Owner of 3 machines"),
+        at(&crate::providers::counted("Passkeys", 1)),
+        at("1Password"),
+        at("Added 1 Nov 2026"),
+        at("Add a passkey…"),
+        at(&crate::providers::counted("Devices", 2)),
+        at("Linux"),
+        at("This device"),
+        at("iPhone"),
+        at("Add a device…"),
+        at("Approve a sign-in…"),
+        at("If you lose your devices"),
+        at("Add a second passkey so losing one never locks you out"),
+    ];
+    assert!(order.is_sorted(), "{texts:?}");
+    // Signing the iPhone out asks, then unpairs it from each machine you own.
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(dialog.upcast_ref(), &mut buttons);
+    buttons
+        .into_iter()
+        .find(|b| b.label().as_deref() == Some("Sign out…"))
+        .expect("the iPhone's Sign out")
+        .emit_clicked();
+    let confirm = window
+        .root()
+        .visible_dialog()
+        .and_downcast::<adw::AlertDialog>()
+        .expect("the confirmation");
+    confirm.emit_by_name::<()>("response", &[&crate::destructive::CONFIRM]);
+    confirm.force_close();
+    settle(Duration::from_millis(20));
+    let revoked = sent
+        .borrow()
+        .iter()
+        .filter(|(_, command)| {
+            matches!(command, CommandBody::RevokeDevice { device_id, assertion: None }
+                if device_id.as_str().starts_with("ios-"))
+        })
+        .count();
+    assert_eq!(revoked, 3);
+    // Recovery says what to do if you lose your devices.
+    let mut rows: Vec<adw::ActionRow> = Vec::new();
+    crate::window::find_all_for_test(dialog.upcast_ref(), &mut rows);
+    rows.into_iter()
+        .find(|row| {
+            let mut labels = Vec::new();
+            crate::window::collect_labels_for_test(row.upcast_ref(), &mut labels);
+            labels.iter().any(|l| l == "If you lose your devices")
+        })
+        .expect("Recovery")
+        .emit_activate();
+    settle(Duration::from_millis(20));
+    assert!(
+        labels().iter().any(|l| l == "Lost every device"),
+        "{:?}",
+        labels()
+    );
+    dialog.force_close();
+}
+
+#[gtk::test]
+fn you_hears_machines_that_connect_after_settings_opened() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    window.set_sender(Rc::new(move |host_id: HostId, command| {
+        Box::pin(async move { hub_answers(&host_id, &command) })
+    }));
+    window.set_ops(Rc::new(RemoteOps(Rc::default())));
+    window.root().present();
+    // Settings opens before any machine is there to ask, so You waits.
+    let dialog = window.open_settings_for_test();
+    settle(Duration::from_millis(50));
+    window.show_machines(&hub_fleet());
+    until("you", || {
+        settle(Duration::from_millis(10));
+        let mut labels = Vec::new();
+        crate::window::collect_labels_for_test(dialog.upcast_ref(), &mut labels);
+        labels.iter().any(|l| l == "Robin")
+    });
 }

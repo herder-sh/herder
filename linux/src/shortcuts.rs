@@ -362,12 +362,14 @@ pub fn cheat_sheet(keymap: &Keymap) -> adw::Dialog {
         .build()
 }
 
-/// herder's settings (Ctrl+,): its Shortcuts page.
+/// herder's settings (Ctrl+,): the pages `first` adds, then its Shortcuts page.
 pub fn settings(
     keymap: Rc<RefCell<Keymap>>,
     app: Option<gtk::Application>,
+    first: impl FnOnce(&adw::PreferencesDialog),
 ) -> adw::PreferencesDialog {
     let dialog = adw::PreferencesDialog::builder().title("Settings").build();
+    first(&dialog);
     let page = ShortcutsSettings::new(keymap, app, dialog.clone());
     dialog.add(&page.page);
     dialog

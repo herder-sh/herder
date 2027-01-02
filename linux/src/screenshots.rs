@@ -4955,4 +4955,23 @@ fn manage_screenshots() {
     let settings = window.open_settings_for_test();
     settle(Duration::from_millis(1000));
     capture(&settings, &dir.join("settings.png"));
+    // You's passkey and recovery pages, each pushed over You and popped back.
+    for (title, name) in [
+        ("1Password", "passkey"),
+        ("If you lose your devices", "recovery"),
+    ] {
+        let mut rows: Vec<adw::ActionRow> = Vec::new();
+        crate::window::find_all_for_test(settings.upcast_ref(), &mut rows);
+        if let Some(row) = rows.into_iter().find(|r| {
+            let mut labels = Vec::new();
+            crate::window::collect_labels_for_test(r.upcast_ref(), &mut labels);
+            labels.iter().any(|l| l == title)
+        }) {
+            row.emit_activate();
+            settle(Duration::from_millis(600));
+            capture(&settings, &dir.join(format!("{name}.png")));
+            settings.pop_subpage();
+            settle(Duration::from_millis(300));
+        }
+    }
 }
