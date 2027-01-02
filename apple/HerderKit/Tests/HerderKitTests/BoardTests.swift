@@ -402,7 +402,7 @@ struct BoardTests {
         ]).projects[0]
         // A child is no task of its own; an archived one counts.
         #expect(ProjectSessions.status(live: project.live, archived: project.archived)
-            == "1 waiting for you · 1 working · 4 tasks")
+            == "1 needs you · 1 working · 4 tasks")
         // A narrow pane's: the state's label goes, as the count stands for it.
         #expect(ProjectSessions.shortStatus(live: project.live, archived: project.archived) == "1 needs you · 4 tasks")
         let quiet = projectLists([idle.model([created(task: "Idle")])]).projects[0]
@@ -433,14 +433,16 @@ struct BoardTests {
         #expect(TaskTree(lead: lead, children: [child, child]).agentsLabel == "2 agents")
     }
 
-    @Test func aRowWaitingOnARequestShownAboveSaysOnlyThatItWaits() {
+    @Test func aRowWaitingOnARequestShownAboveSaysWhatIsAsked() {
         let lead = SessionSummary(
             key: SessionKey(hostId: "h", sessionId: "01A"), title: "Upgrade date-fns", project: "web", branch: "",
             machine: "m", state: .needsYou, activity: "Run npm install", age: "")
         let tree = TaskTree(lead: lead, children: [])
         #expect(tree.waiting?.key == lead.key)
         // The card above the Board says what it asks; the row doesn't again.
-        #expect(tree.line(context: "web", asked: true) == "web · Waiting for you")
+        #expect(tree.line(context: "web", asked: "Approval") == "web · Approval")
+        #expect(PendingRequest.Kind.approval(summary: "Run npm install").word == "Approval")
+        #expect(PendingRequest.Kind.question(text: "Which?", choices: [], multiSelect: false).word == "Question")
         // Where no card shows it, as in a project's list, the row says it.
         #expect(tree.line(context: "web") == "web · Run npm install")
         #expect(TaskTree(lead: SessionSummary(key: lead.key, title: "t", project: "", branch: "", machine: "m",

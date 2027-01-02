@@ -104,7 +104,7 @@ import Testing
         }
         let one = [bot("draugelis", .connected)]
         #expect(IntegrationStatus.bots(one, kind: .slack, asking: false, failed: false)
-            == IntegrationStatus(text: "1 workspace · Connected", tone: .success))
+            == IntegrationStatus(text: "1 workspace · Connected", tone: .neutral))
         // None of the kind: Set up, once every machine has answered.
         #expect(IntegrationStatus.bots(one, kind: .telegram, asking: false, failed: false)
             == IntegrationStatus(text: "Not set up", setUp: true))

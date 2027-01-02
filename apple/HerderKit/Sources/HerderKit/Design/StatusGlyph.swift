@@ -3,33 +3,39 @@ import QuartzCore
 import SwiftUI
 
 /// A session's state as one small mark: the same set everywhere, so state reads at a glance.
+/// Only needs you is coloured (the attention dot) and only a failure red; working, waiting,
+/// done and idle are grey.
 struct StatusGlyph: View {
     let state: SessionState
     var size: CGFloat = 10
-    /// Whether running pulses; the sidebar holds still, as the TUI's does.
+    /// Whether working spins; the sidebar holds still, as the TUI's does.
     var pulses = true
 
     var body: some View {
         ZStack {
             switch state {
             case .running:
-                if pulses { RunningPulse(diameter: size * 2) }
-                Circle().fill(Theme.running).frame(width: size, height: size)
+                if pulses {
+                    WorkingSpinner(diameter: size + 2)
+                } else {
+                    Circle().trim(from: 0, to: 0.7)
+                        .stroke(Theme.running, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .frame(width: size, height: size)
+                }
             case .needsYou:
-                Circle().fill(Theme.attention).frame(width: size + 4, height: size + 4)
-                    .overlay(Text("!").font(.system(size: size, weight: .black)).foregroundStyle(.ground))
+                Circle().fill(Theme.attention).frame(width: size * 0.8, height: size * 0.8)
             case .waiting:
-                Circle().strokeBorder(Theme.waiting, style: StrokeStyle(lineWidth: 2, dash: [2, 2]))
-                    .frame(width: size + 2, height: size + 2)
+                Image(systemName: "clock").font(.system(size: size, weight: .medium))
+                    .foregroundStyle(Theme.waiting)
             case .idle:
                 Circle().strokeBorder(Theme.idle, lineWidth: 1.5).frame(width: size, height: size)
             case .done:
-                Image(systemName: "checkmark").font(.system(size: size, weight: .heavy))
+                Image(systemName: "checkmark").font(.system(size: size, weight: .bold))
                     .foregroundStyle(Theme.success)
             case .error:
-                Circle().fill(Theme.failure).frame(width: size + 2, height: size + 2)
-                    .overlay(Image(systemName: "xmark").font(.system(size: size * 0.6, weight: .heavy))
-                        .foregroundStyle(.ground))
+                Image(systemName: "exclamationmark.circle").font(.system(size: size + 2, weight: .semibold))
+                    .foregroundStyle(Theme.failure)
             case .archived:
                 Image(systemName: "archivebox").font(.system(size: size)).foregroundStyle(Theme.tertiary)
             case .moved:
@@ -42,26 +48,49 @@ struct StatusGlyph: View {
     }
 }
 
-/// The halo of a running mark: a ring that grows from half its size and fades, over and over.
-/// Core Animation runs it on its own. An animation of SwiftUI's that repeats forever, a symbol
-/// effect too, renders the whole window again every frame, and with a long transcript open that
-/// takes most of the main thread.
+/// A machine that doesn't answer, as a dashed circle in tertiary: neutral, as nobody has to act
+/// for it to come back. "Offline · 13 min ago" goes beside it.
+struct OfflineGlyph: View {
+    var size: CGFloat = 10
+
+    var body: some View {
+        Circle().strokeBorder(Theme.idle, style: StrokeStyle(lineWidth: 1.5, dash: [2, 2]))
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Working: a grey arc that turns. Core Animation runs it on its own. An animation of SwiftUI's
+/// that repeats forever, a symbol effect too, renders the whole window again every frame, and
+/// with a long transcript open that takes most of the main thread.
+struct WorkingSpinner: View {
+    let diameter: CGFloat
+
+    var body: some View {
+        PulseHalo(color: Theme.running, arc: true).frame(width: diameter, height: diameter)
+    }
+}
+
+/// The halo of a working child's dot: a grey ring that grows from half its size and fades, over
+/// and over, on Core Animation as `WorkingSpinner` turns.
 struct RunningPulse: View {
     let diameter: CGFloat
     var opacity = 0.35
 
     var body: some View {
-        PulseHalo(color: Theme.running.opacity(opacity)).frame(width: diameter, height: diameter)
+        PulseHalo(color: Theme.running.opacity(opacity), arc: false).frame(width: diameter, height: diameter)
     }
 }
 
 private struct PulseHalo {
     let color: Color
+    /// A turning arc rather than a growing disc.
+    let arc: Bool
 }
 
 #if os(iOS)
 extension PulseHalo: UIViewRepresentable {
-    func makeUIView(context: Context) -> PulseHaloView { PulseHaloView() }
+    func makeUIView(context: Context) -> PulseHaloView { PulseHaloView(arc: arc) }
     func updateUIView(_ view: PulseHaloView, context: Context) {
         view.color = color.resolve(in: context.environment).cgColor
     }
@@ -70,11 +99,16 @@ extension PulseHalo: UIViewRepresentable {
 private final class PulseHaloView: UIView {
     private let halo = CAShapeLayer()
 
+    private let arc: Bool
+
     var color: CGColor? {
-        didSet { halo.fillColor = color }
+        didSet {
+            if arc { halo.strokeColor = color } else { halo.fillColor = color }
+        }
     }
 
-    init() {
+    init(arc: Bool) {
+        self.arc = arc
         super.init(frame: .zero)
         isUserInteractionEnabled = false
         layer.addSublayer(halo)
@@ -85,18 +119,20 @@ private final class PulseHaloView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        halo.place(in: bounds)
+        halo.place(in: bounds, arc: arc)
     }
 
     // Core Animation drops a layer's animations as it leaves the window.
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil { halo.pulse() }
+        // A layer added by hand draws at 1x unless told the screen's scale.
+        halo.contentsScale = traitCollection.displayScale
+        if window != nil { arc ? halo.turn() : halo.pulse() }
     }
 }
 #else
 extension PulseHalo: NSViewRepresentable {
-    func makeNSView(context: Context) -> PulseHaloView { PulseHaloView() }
+    func makeNSView(context: Context) -> PulseHaloView { PulseHaloView(arc: arc) }
     func updateNSView(_ view: PulseHaloView, context: Context) {
         view.color = color.resolve(in: context.environment).cgColor
     }
@@ -105,11 +141,16 @@ extension PulseHalo: NSViewRepresentable {
 private final class PulseHaloView: NSView {
     private let halo = CAShapeLayer()
 
+    private let arc: Bool
+
     var color: CGColor? {
-        didSet { halo.fillColor = color }
+        didSet {
+            if arc { halo.strokeColor = color } else { halo.fillColor = color }
+        }
     }
 
-    init() {
+    init(arc: Bool) {
+        self.arc = arc
         super.init(frame: .zero)
         wantsLayer = true
         layer?.addSublayer(halo)
@@ -123,24 +164,50 @@ private final class PulseHaloView: NSView {
 
     override func layout() {
         super.layout()
-        halo.place(in: bounds)
+        halo.place(in: bounds, arc: arc)
     }
 
     // Core Animation drops a layer's animations as it leaves the window.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window != nil { halo.pulse() }
+        // A layer added by hand draws at 1x unless told the screen's scale.
+        halo.contentsScale = window?.backingScaleFactor ?? 2
+        if window != nil { arc ? halo.turn() : halo.pulse() }
     }
 }
 #endif
 
 private extension CAShapeLayer {
-    func place(in bounds: CGRect) {
+    func place(in bounds: CGRect, arc: Bool) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         frame = bounds
-        path = CGPath(ellipseIn: bounds, transform: nil)
+        if arc {
+            // Three quarters of a circle, inset by its line so the stroke stays clear of the edge.
+            let width: CGFloat = 1.5
+            let path = CGMutablePath()
+            path.addArc(center: CGPoint(x: bounds.midX, y: bounds.midY),
+                        radius: max(0, min(bounds.width, bounds.height) / 2 - width),
+                        startAngle: 0, endAngle: .pi * 1.5, clockwise: false)
+            self.path = path
+            fillColor = nil
+            lineWidth = width
+            lineCap = .round
+        } else {
+            path = CGPath(ellipseIn: bounds, transform: nil)
+        }
         CATransaction.commit()
+    }
+
+    func turn() {
+        let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+        turn.fromValue = 0
+        turn.toValue = Double.pi * 2
+        turn.duration = 1
+        turn.repeatCount = .infinity
+        // Else the app going to the background ends it for good.
+        turn.isRemovedOnCompletion = false
+        add(turn, forKey: "turn")
     }
 
     func pulse() {

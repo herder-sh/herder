@@ -55,7 +55,7 @@ struct QuestionRecord: View {
         switch question.answeredBy {
         case .user?: "Answered"
         case .primary?: "Answered by the primary"
-        case nil: question.routedTo == .user ? "Waiting for you" : "Waiting for the primary"
+        case nil: question.routedTo == .user ? "Needs you" : "Waiting for the primary"
         }
     }
 }

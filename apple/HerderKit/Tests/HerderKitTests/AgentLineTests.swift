@@ -130,7 +130,7 @@ import AppKit
         fleet.personalAgent?.enabled = true
         #expect(AgentLine.now(fleet) == AgentLine(text: "Starting…"))
         fleet.personalAgent?.waiting = "no online machine runs hub work"
-        #expect(AgentLine.now(fleet) == AgentLine(text: "Waiting: no online machine runs hub work", tone: .attention))
+        #expect(AgentLine.now(fleet) == AgentLine(text: "Waiting: no online machine runs hub work"))
         #expect(CommandRoute(.agentChat, fleet: fleet, item: .board) == .agentChat(toggles: true))
         #expect(CommandRoute(.openAgentChat, fleet: fleet, item: .board) == .agentChat(toggles: false))
         // Off, but one still listed: its requests stay in reach.
@@ -170,7 +170,7 @@ import AppKit
         let quiet = try AgentSample.fleet(Chat.turn("t1", [Chat.note("t1")], Chat.runs("t1"), ends: false))
         #expect(AgentLine.now(quiet) == AgentLine(text: "Ready"))
         let limited = try AgentSample.fleet([.sessionStatusChanged(status: .waitingForCapacity, retryAt: nil)])
-        #expect(AgentLine.now(limited) == AgentLine(text: "Waiting for capacity"))
+        #expect(AgentLine.now(limited) == AgentLine(text: "Waiting for its turn"))
         let signedOut = try AgentSample.fleet([.sessionStatusChanged(status: .needsLogin, retryAt: nil)])
         #expect(AgentLine.now(signedOut) == AgentLine(text: "Needs sign-in", tone: .attention, badge: .needsYou))
         let failed = try AgentSample.fleet([.sessionStatusChanged(status: .error, retryAt: nil)])

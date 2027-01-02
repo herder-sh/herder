@@ -80,7 +80,7 @@ enum TaskState: Hashable {
     var label: String {
         switch self {
         case .working: "Working"
-        case .waitingForYou: "Waiting for you"
+        case .waitingForYou: "Needs you"
         case .idle: "Idle"
         }
     }
@@ -284,7 +284,7 @@ private struct NeedsYou: View {
         let requests = fleet.lists.requests.filter { $0.session.matches(query) }
         if !requests.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                SectionHeading(title: "Needs you", count: requests.count)
+                SectionHeading(title: "Needs you", count: requests.count, needsYou: true)
                     .padding(.bottom, -2)
                     .frame(maxWidth: .infinity, minHeight: Theme.sectionHeight, alignment: .bottomLeading)
                 // Pinned, so many scroll on their own and leave the tasks room below.
@@ -404,8 +404,8 @@ struct BoardView: View {
         // Needs you above shows what the task's sessions ask, an agent it spawned's too: the row
         // doesn't again.
         let keys = Set(([tree.lead] + tree.children).map(\.key))
-        let asked = tree.waiting != nil
-            && fleet.lists.requests.contains { keys.contains($0.session.key) && $0.session.matches(query) }
+        let asked = tree.waiting == nil ? nil
+            : fleet.lists.requests.first { keys.contains($0.session.key) && $0.session.matches(query) }?.kind.word
         return TaskListRow(tree: tree, fleet: fleet, selection: selection, context: tree.project, asked: asked) {
             tree.toggleArchived(fleet: fleet, undoManager: undoManager)
         }
@@ -616,10 +616,10 @@ struct UnfoldedTasks {
 
 extension TaskTree {
     /// What its row's second line says: `context`, then what the task is doing. With `asked`,
-    /// the request its waiting session asks shows as a card above the list, so the row says
-    /// only that it waits, rather than the request a second time.
-    func line(context: String, asked: Bool = false) -> String {
-        [context, asked ? TaskState.waitingForYou.label : activity].filter { !$0.isEmpty }.joined(separator: " · ")
+    /// the request its waiting session asks shows as a card above the list, so the row says only
+    /// what kind it is ("Approval", "Question"), rather than the request a second time.
+    func line(context: String, asked: String? = nil) -> String {
+        [context, asked ?? activity].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// "1 agent", "3 agents".
@@ -646,8 +646,9 @@ struct TaskListRow: View {
     /// What its line says before what the task is doing: the Board's project, a project's
     /// branch.
     let context: String
-    /// Whether the request its waiting session asks shows as a card above the list.
-    let asked: Bool
+    /// What the request its waiting session asks is ("Question", "Approval"), when it shows as
+    /// a card above the list.
+    let asked: String?
     let toggle: () -> Void
     /// The open task as the row was made, which its highlight follows: the binding's value is
     /// the same for the row before and after a change, so it cannot tell them apart.
@@ -657,7 +658,7 @@ struct TaskListRow: View {
     @Environment(\.pages) private var pages
     @Environment(\.sessionPath) private var path
 
-    init(tree: TaskTree, fleet: Fleet, selection: Binding<SessionKey?>?, context: String, asked: Bool = false,
+    init(tree: TaskTree, fleet: Fleet, selection: Binding<SessionKey?>?, context: String, asked: String? = nil,
          toggle: @escaping () -> Void) {
         self.tree = tree
         self.fleet = fleet
@@ -740,7 +741,7 @@ private struct TaskRow: View {
     let fleet: Fleet
     let selection: Binding<SessionKey?>?
     let context: String
-    let asked: Bool
+    let asked: String?
     /// Whether it is the Mac's keyboard row.
     let current: Bool
     let unfolded: Bool
@@ -914,7 +915,8 @@ private struct TaskAgentRow: View {
     }
 }
 
-/// Where a task stands as one small mark: working ◐, waiting for you a small amber dot, idle ○.
+/// Where a task stands as one small mark: working a grey spinner, needs you the attention dot,
+/// idle a hollow circle.
 struct TaskGlyph: View {
     let state: TaskState
 
@@ -922,8 +924,7 @@ struct TaskGlyph: View {
         Group {
             switch state {
             case .working:
-                Image(systemName: "circle.lefthalf.filled").font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.running)
+                StatusGlyph(state: .running, size: 6)
             case .waitingForYou:
                 Circle().fill(Theme.attention).frame(width: 7, height: 7)
             case .idle:
@@ -1017,9 +1018,10 @@ struct ArchivedDisclosure: View {
 struct TaskSectionHeading: View {
     let title: String
     let count: Int
+    var needsYou = false
 
     var body: some View {
-        SectionHeading(title: title, count: count)
+        SectionHeading(title: title, count: count, needsYou: needsYou)
             .padding(.bottom, 6)
             .frame(maxWidth: .infinity, minHeight: Theme.sectionHeight, alignment: .bottomLeading)
             .taskListRow()

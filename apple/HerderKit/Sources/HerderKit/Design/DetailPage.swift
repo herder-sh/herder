@@ -219,7 +219,7 @@ private struct SectionIndex: View {
                         .lineLimit(1)
                         .padding(.horizontal, 10)
                         .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                        .background(selected ? Theme.raised : .clear, in: .rect(cornerRadius: 6))
+                        .background(selected ? Theme.selected : .clear, in: .rect(cornerRadius: Radius.sm))
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)

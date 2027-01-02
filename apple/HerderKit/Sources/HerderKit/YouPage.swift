@@ -495,7 +495,7 @@ struct YouHeader: View {
 
     var body: some View {
         HStack(spacing: Space.p16) {
-            Avatar(name: you.person.name, id: you.person.id, size: 52)
+            Avatar(name: you.person.name, size: 52)
             VStack(alignment: .leading, spacing: Space.p4) {
                 Text(you.person.name).font(Theme.page).foregroundStyle(Theme.text).lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)

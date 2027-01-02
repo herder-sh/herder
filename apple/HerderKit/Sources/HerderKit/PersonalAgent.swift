@@ -40,7 +40,8 @@ extension SessionModel {
     }
 }
 
-/// The personal agent's own mark: the first letter of its name on the accent.
+/// The personal agent's own mark: the first letter of its name on the neutral monogram disc, as
+/// a person's; its name beside it says whose it is.
 struct AgentMark: View {
     let name: String
     let size: CGFloat
@@ -50,12 +51,12 @@ struct AgentMark: View {
     }
 
     var body: some View {
-        Circle().fill(Theme.accent)
+        Circle().fill(Theme.monogram)
             .frame(width: size, height: size)
             .overlay {
                 Text(Self.initial(name))
                     .font(.system(size: size * 0.48, weight: .bold))
-                    .foregroundStyle(Theme.onAccent)
+                    .foregroundStyle(Theme.onMonogram)
             }
             .accessibilityHidden(true)
     }

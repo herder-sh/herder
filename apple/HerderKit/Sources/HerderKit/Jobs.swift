@@ -193,12 +193,12 @@ enum JobWords {
     /// A run's outcome, and the tone of its dot.
     static func outcome(_ state: RunState) -> (text: String, tone: Tone) {
         switch state {
-        case .pending: ("Waiting for a machine", .info)
-        case .running: ("Running", .info)
-        case .done: ("Done", .success)
+        case .pending: ("Waiting for a machine", .neutral)
+        case .running: ("Working", .neutral)
+        case .done: ("Done", .neutral)
         case .failed: ("Failed", .danger)
-        case .skipped: ("Skipped: the previous run was still going", .warning)
-        case .missed: ("Missed: no machine took it in time", .warning)
+        case .skipped: ("Skipped: the previous run was still going", .neutral)
+        case .missed: ("Missed: no machine took it in time", .neutral)
         }
     }
 

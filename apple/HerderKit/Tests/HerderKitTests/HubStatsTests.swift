@@ -106,7 +106,7 @@ struct HubStatsTests {
         #expect(stats.count(.needsYou) == 1)
         #expect(stats.count(.idle) == 1)
         #expect(stats.count(.archived) == 1)
-        #expect(HubOverview.breakdown(stats.byState) == "1 running · 1 needs you · 1 idle · 1 archived")
+        #expect(HubOverview.breakdown(stats.byState) == "1 working · 1 needs you · 1 idle · 1 archived")
     }
 
     @Test func eachHostHasItsOwnCountAndTopProjects() throws {

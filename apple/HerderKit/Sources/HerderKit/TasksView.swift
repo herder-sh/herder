@@ -782,7 +782,7 @@ struct DoneLink: View {
     }
 }
 
-/// A column's title: its name and count; Needs you's count in a system-red badge.
+/// A column's title: its name and count; Needs you's count after the attention dot.
 private struct ColumnTitle: View {
     let column: BoardColumn
     let count: Int
@@ -817,7 +817,7 @@ private struct AreaChip: View {
             }
             .padding(.horizontal, Space.p8)
             .frame(minHeight: ControlHeight.md)
-            .background(selected ? Theme.raised : .clear, in: .capsule)
+            .background(selected ? Theme.selected : .clear, in: .capsule)
             .contentShape(.capsule)
             .hitTarget()
         }

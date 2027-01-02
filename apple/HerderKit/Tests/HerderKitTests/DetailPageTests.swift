@@ -228,15 +228,7 @@ private struct SamplePage: View {
 #endif
 
 struct SettingsPatternTests {
-    @Test func aPersonsAvatarColourComesFromTheirIdAlone() {
-        #expect(Avatar.colorIndex("U04SAM0001") == Avatar.colorIndex("U04SAM0001"))
-        // Pinned, so a change to the hash that would recolour everyone fails here.
-        #expect(Avatar.colorIndex("") == 4)
-        #expect(Avatar.colorIndex("a") == 5)
-        // The demo's people, whose ids differ in a few letters, get fills of their own.
-        #expect(["U04SAM0001", "U04KIM0003", "U04ALEX002"].map(Avatar.colorIndex) == [0, 3, 4])
-        let ids = (0..<60).map { "U\($0)" }
-        #expect(Set(ids.map(Avatar.colorIndex)).count == Theme.avatars.count)
+    @Test func aPersonsMonogramIsTheirInitials() {
         #expect(Avatar.initials("Sam") == "S")
         #expect(Avatar.initials("Alex Kim") == "AK")
         #expect(Avatar.initials(" ") == "?")
