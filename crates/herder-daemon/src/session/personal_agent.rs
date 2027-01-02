@@ -165,6 +165,7 @@ impl SessionManager {
                 text: prompt,
                 images: Vec::new(),
                 files: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         )
         .await
@@ -522,6 +523,7 @@ impl SessionManager {
                             text: input.prompt.clone(),
                             images: Vec::new(),
                             files: Vec::new(),
+                            artifact_comments: Vec::new(),
                         },
                     )
                     .await

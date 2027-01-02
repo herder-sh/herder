@@ -898,6 +898,7 @@ mod tests {
                     text: "/etc is fine".into(),
                     images: Vec::new(),
                     files: Vec::new(),
+                    artifact_comments: Vec::new()
                 },
                 origin: Origin::Prompt(key("h1", "s2"), "/etc is fine".into()),
             }]

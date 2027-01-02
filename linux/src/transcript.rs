@@ -259,7 +259,9 @@ pub fn entry(cx: &Context, entry: &Entry) -> Option<gtk::Widget> {
 /// The widget of `item`; `streaming` marks text still being written.
 pub fn item(cx: &Context, item: &Item, streaming: bool) -> Option<gtk::Widget> {
     let widget: gtk::Widget = match &item.body {
-        ItemBody::UserMessage { text, attachments } => {
+        ItemBody::UserMessage {
+            text, attachments, ..
+        } => {
             let images = (!attachments.is_empty()).then(|| cx.gallery.row(attachments));
             // Not the person's words, in a personal agent's chat with its activity.
             let card = user_message(text, None, images.as_ref());

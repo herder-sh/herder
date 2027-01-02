@@ -851,6 +851,7 @@ impl Runner {
             text,
             images,
             files,
+            artifact_comments: Vec::new(),
         };
         self.sent
             .entry(session_id.clone())

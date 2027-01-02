@@ -742,6 +742,7 @@ fn limit_reset_frames() {
                         body: herder_protocol::ItemBody::UserMessage {
                             text: "Continue with a smaller change.".into(),
                             attachments: Vec::new(),
+                            artifact_comments: Vec::new(),
                         },
                     },
                 },

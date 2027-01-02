@@ -923,6 +923,7 @@ fn prompt(session_id: &SessionId, number: u64) -> CommandBody {
         text: format!("Prompt {number}."),
         images: Vec::new(),
         files: Vec::new(),
+        artifact_comments: Vec::new(),
     }
 }
 
@@ -1535,7 +1536,7 @@ impl World {
             let text = format!("Prompt {number}.");
             let sent = count(&|body| {
                 matches!(body, EventBody::ItemAdded { item }
-                    if item.body == ItemBody::UserMessage { text: text.clone(), attachments: Vec::new() })
+                    if item.body == ItemBody::UserMessage { text: text.clone(), attachments: Vec::new(), artifact_comments: Vec::new()  })
             });
             assert_eq!(sent, 1, "{text} is in the journal {sent} times");
         }

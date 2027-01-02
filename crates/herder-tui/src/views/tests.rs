@@ -35,6 +35,7 @@ pub(super) fn mid_turn() -> App {
             ItemBody::UserMessage {
                 text: "Add a health endpoint and test it.".into(),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         ),
         added(
@@ -198,6 +199,7 @@ pub(super) fn herd() -> App {
             ItemBody::UserMessage {
                 text: "Add a health endpoint and test it.".into(),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         ),
         added(
@@ -546,6 +548,7 @@ fn an_approval_is_prompted_and_badged() {
             ItemBody::UserMessage {
                 text: "Clean the build.".into(),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         ),
         fake::approval("a1", "Bash: rm -rf target"),
@@ -579,6 +582,7 @@ fn a_prompts_images_show_under_it() {
                         name: None,
                     },
                 ],
+                artifact_comments: Vec::new(),
             },
         ),
     ]);
@@ -616,6 +620,7 @@ fn a_prompts_files_show_by_name_and_images_count_without_them() {
                     attachment("01J9A", 2048, Some("report.xlsx")),
                     attachment("01J9B", 1024, None),
                 ],
+                artifact_comments: Vec::new(),
             },
         ),
     ]);
@@ -742,6 +747,7 @@ fn a_sent_prompt_shows_on_the_next_frame_and_its_item_replaces_it() {
     let message = ItemBody::UserMessage {
         text: "ship the echo".into(),
         attachments: Vec::new(),
+        artifact_comments: Vec::new(),
     };
     let events = vec![fake::started("turn-1"), added("i9", message)];
     fake::feed(&mut app, "h1", "s2", update("s2", 3, events, Vec::new()));
@@ -2310,6 +2316,7 @@ fn a_follow_up_shows_as_from_herder() {
         ItemBody::UserMessage {
             text: "CI failed on #7: test. Find out why, fix it and push.".into(),
             attachments: Vec::new(),
+            artifact_comments: Vec::new(),
         },
     );
     follow_up.follow_up = Some(herder_protocol::FollowUp {
@@ -2324,6 +2331,7 @@ fn a_follow_up_shows_as_from_herder() {
             ItemBody::UserMessage {
                 text: "Fix the build.".into(),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         ),
         herder_protocol::EventBody::ItemAdded { item: follow_up },
@@ -2436,7 +2444,7 @@ fn long_transcript(turns: usize) -> App {
                 &id(0),
                 ItemBody::UserMessage {
                     text: format!("Step {turn}: add a health endpoint and test it, then document it."),
-                    attachments: Vec::new(),
+                    attachments: Vec::new(), artifact_comments: Vec::new()
                 },
             ),
             added(
@@ -3261,6 +3269,7 @@ fn tabs_in_prompts_and_answers_show_as_four_spaces() {
             ItemBody::UserMessage {
                 text: "a\tb".into(),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         ),
         added(

@@ -1145,6 +1145,7 @@ mod tests {
             ItemBody::UserMessage {
                 text: text.into(),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         )
     }

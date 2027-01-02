@@ -25,9 +25,9 @@ use std::sync::Arc;
 
 use herder_client_core as client_core;
 use herder_client_core::{
-    AgentTurn, AgentView, CheckCount, FleetLink, GatewayState, LoginUri, Machine, NeedsYou,
-    NewAccount, OwnUri, RouteChoice, RouteKind, SessionUpdate, TaskStage, TerminalEvent,
-    WireGuardTunnel,
+    AgentTurn, AgentView, ArtifactCommentState, CheckCount, FleetLink, GatewayState, LoginUri,
+    Machine, NeedsYou, NewAccount, OwnUri, RouteChoice, RouteKind, SessionUpdate, TaskStage,
+    TerminalEvent, WireGuardTunnel,
 };
 use herder_protocol::{
     AccountId, CommandBody, CommandResult, ErrorInfo, Event, HostId, Item, LedgerEntry,
@@ -318,6 +318,13 @@ pub fn agent_turn_view(turn: AgentTurn) -> AgentView {
 #[uniffi::export]
 pub fn agent_item_view(turn: AgentTurn, item: Item) -> AgentView {
     turn.item_view(&item)
+}
+
+/// Every comment `events`, a session's journal in seq order, sent on its artifacts, in the
+/// order sent, with where each stands: sent, addressed, open or resolved.
+#[uniffi::export]
+pub fn artifact_comment_states(events: Vec<Event>) -> Vec<ArtifactCommentState> {
+    client_core::artifact_comment_states(&events)
 }
 
 /// The Tasks board's stage column for `entry`; none for a dropped task, which it hides.

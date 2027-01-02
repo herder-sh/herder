@@ -65,6 +65,8 @@ id! {
     ArtifactId,
     /// Identifies an immutable version of a web artifact; opaque to receivers.
     ArtifactVersionId,
+    /// Identifies a person's comment on an artifact; a ULID string the client makes, opaque.
+    ArtifactCommentId,
     /// Identifies a person's request to edit a web artifact, on its hub; a ULID string, opaque.
     ArtifactEditId,
     /// Identifies a scheduled job on its hub; a ULID string, opaque to receivers.

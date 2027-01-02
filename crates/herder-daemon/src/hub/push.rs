@@ -672,6 +672,7 @@ mod tests {
                     ItemBody::UserMessage {
                         text: "Why?".into(),
                         attachments: Vec::new(),
+                        artifact_comments: Vec::new(),
                     },
                 ),
             ),
@@ -761,6 +762,7 @@ mod tests {
                 ItemBody::UserMessage {
                     text,
                     attachments: Vec::new(),
+                    artifact_comments: Vec::new(),
                 },
             );
             if let EventBody::ItemAdded { item } = &mut body {

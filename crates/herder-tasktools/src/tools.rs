@@ -465,6 +465,24 @@ pub struct PublishInput {
     /// it whenever the subject is one you already published; omit it only for a new subject.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifact: Option<String>,
+    /// With `artifact`, your answer to each comment the user sent on it, by its id (`c1`,
+    /// `c2`, … as the prompt listed them): whether this version changed that part, and what
+    /// you did or why you left it. Answer every comment you were sent on the artifact.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<PublishComment>,
+}
+
+/// An answer to one comment on an artifact, with the version `publish` adds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PublishComment {
+    /// The comment's id, as the prompt listed it (`c1`), or its full comment id.
+    pub id: String,
+    /// Whether this version changes the part the comment is about.
+    pub changed: bool,
+    /// What you changed, or why you did not, in one sentence.
+    #[serde(default)]
+    pub note: String,
 }
 
 /// Result of `publish`: the artifact is in the thread.

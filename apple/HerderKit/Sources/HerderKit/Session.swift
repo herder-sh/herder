@@ -356,7 +356,7 @@ struct SessionModel {
             parent = nil
             parentHost = nil
         case .itemAdded, .childSpawned, .childReported, .sessionForked, .artifactPublished, .summaryChanged, .threadLinked,
-             .unknown:
+             .artifactCommentResolved, .unknown:
             break
         }
         agent?.fold(event)
@@ -387,7 +387,7 @@ struct SessionModel {
             if case .toolResult(let callId, let output, _) = item.body {
                 toolOutputs["\(item.turnId)/\(item.parentCallId ?? "")/\(callId)"] = ToolCall.read(output)
             }
-            if item.parentCallId == nil, case .userMessage(let text, _) = item.body {
+            if item.parentCallId == nil, case .userMessage(let text, _, _) = item.body {
                 prompts.append((event.seq, item.id))
                 // Only a message journaled after it was sent is it: a copy folding its journal
                 // from the start passes the same words sent before.
@@ -437,7 +437,7 @@ struct SessionModel {
             } else {
                 log.append(.handoff(handoff))
             }
-        case .artifactPublished(let title, let attachment, let version, let url, let expiresAt):
+        case .artifactPublished(let title, let attachment, let version, let url, let expiresAt, _):
             let artifact = Artifact(id: event.seq, title: title, attachment: attachment, url: url,
                                     expiresAt: expiresAt, version: version)
             log.append(.artifact(artifact))
@@ -447,7 +447,7 @@ struct SessionModel {
         case .prLinked(let pr): notice("Pull request #\(pr.number) linked: \(pr.title)")
         case .prUnlinked(let number): notice("Pull request #\(number) unlinked")
         case .sessionCreated, .sessionStatusChanged, .prUpdated,
-             .titleChanged, .summaryChanged, .sessionPromoted, .threadLinked, .unknown:
+             .titleChanged, .summaryChanged, .sessionPromoted, .threadLinked, .artifactCommentResolved, .unknown:
             break
         }
     }
@@ -457,7 +457,7 @@ struct SessionModel {
     private mutating func failed(_ turnId: TurnId, _ error: TurnError, seq: UInt64) {
         let prompt = log.lazy.reversed().compactMap { entry -> String? in
             guard case .item(let item) = entry, item.turnId == turnId, item.parentCallId == nil,
-                  case .userMessage(let text, _) = item.body else { return nil }
+                  case .userMessage(let text, _, _) = item.body else { return nil }
             return text
         }.first
         if let index = log.lastIndex(where: { $0.openFailure != nil || $0.retriedFailure != nil }),
@@ -553,7 +553,7 @@ struct SessionModel {
             add(kind, turn: turnId)
         case .itemAdded(let item) where item.parentCallId == nil:
             switch item.body {
-            case .userMessage(let text, _): add(.prompt(text, from: item.agentMessage?.senderSessionId), turn: item.turnId)
+            case .userMessage(let text, _, _): add(.prompt(text, from: item.agentMessage?.senderSessionId), turn: item.turnId)
             case .toolCall(let name, _):
                 if let index = toolMoments[item.turnId], case .tools(var counts) = moments[index].kind {
                     counts[name, default: 0] += 1
@@ -587,7 +587,7 @@ struct SessionModel {
         case .prUnlinked(let number): add(.prUnlinked(number))
         case .titleChanged(let title, _): add(.titled(title))
         case .sessionStatusChanged, .turnStarted, .itemAdded, .approvalEscalated, .questionEscalated, .artifactPublished,
-             .summaryChanged, .sessionPromoted, .threadLinked, .unknown:
+             .summaryChanged, .sessionPromoted, .threadLinked, .artifactCommentResolved, .unknown:
             break
         }
     }
@@ -663,7 +663,7 @@ struct SessionModel {
         case .turnFailed(_, let error): return "Turn failed: \(firstLine(error.message))"
         case .itemAdded(let item) where item.parentCallId == nil:
             switch item.body {
-            case .userMessage(let text, _):
+            case .userMessage(let text, _, _):
                 if let sender = item.agentMessage?.senderSessionId {
                     return "From agent \(sender): \(firstLine(text))"
                 }
@@ -694,8 +694,9 @@ struct SessionModel {
         case .summaryChanged(let summary): return "Summary: \(firstLine(summary))"
         case .sessionPromoted: return "Promoted to its own session"
         case .sessionForked(let fromSession, let fromHost): return "Machine: from \(fromHost) (\(fromSession))"
-        case .artifactPublished(let title, _, _, _, _): return "Published: \(title)"
+        case .artifactPublished(let title, _, _, _, _, _): return "Published: \(title)"
         case .threadLinked(let thread): return "Thread linked: \(thread.botId) in \(thread.channelId)"
+        case .artifactCommentResolved(_, _, let resolved): return resolved ? "Comment resolved" : "Comment reopened"
         case .unknown: return "Event"
         }
     }
@@ -866,7 +867,7 @@ extension ItemBody {
     /// The text of a message, reasoning or tool output.
     var text: String? {
         switch self {
-        case .userMessage(let text, _), .assistantMessage(let text), .reasoning(let text): text
+        case .userMessage(let text, _, _), .assistantMessage(let text), .reasoning(let text): text
         case .toolResult(_, let output, _): output
         case .toolCall, .unknown: nil
         }

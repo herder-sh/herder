@@ -139,7 +139,7 @@ pub struct Session {
 }
 
 /// A prompt waiting for its session's next turn.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct QueuedPrompt {
     /// The prompt's id, as clients see it in the session's queue.
     pub prompt_id: PromptId,
@@ -151,6 +151,8 @@ pub struct QueuedPrompt {
     pub text: String,
     /// Images it carries, kept by the daemon apart from the store.
     pub attachments: Vec<Attachment>,
+    /// Comments on artifacts it carries.
+    pub artifact_comments: Vec<herder_protocol::ArtifactComment>,
     /// Whether another immediate failover retry is disabled for this prompt.
     pub retry: bool,
     /// Earliest time to retry after a usage limit; ordinary prompts have no deadline.
@@ -535,8 +537,8 @@ impl Store {
         tx.prepare_cached("DELETE FROM queued_prompts WHERE session_id = ?1")?
             .execute([session.as_str()])?;
         let mut insert = tx.prepare_cached(
-            "INSERT INTO queued_prompts (session_id, position, by, text, attachments, retry, retry_at, agent_message, prompt_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO queued_prompts (session_id, position, by, text, attachments, retry, retry_at, agent_message, prompt_id, artifact_comments)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         )?;
         for (position, prompt) in prompts.iter().enumerate() {
             if let Some(message) = &prompt.agent_message {
@@ -557,6 +559,7 @@ impl Store {
                     .map(serde_json::to_string)
                     .transpose()?,
                 prompt.prompt_id.as_str(),
+                serde_json::to_string(&prompt.artifact_comments)?,
             ])?;
         }
         drop(insert);
@@ -778,7 +781,7 @@ impl Store {
 }
 
 const QUEUED_SELECT: &str = "SELECT by, text, attachments, retry, retry_at, agent_message,
-    prompt_id, session_id FROM queued_prompts";
+    prompt_id, session_id, artifact_comments FROM queued_prompts";
 
 /// A queued prompt from a row of [`QUEUED_SELECT`].
 fn queued_prompt(row: &Row<'_>) -> rusqlite::Result<QueuedPrompt> {
@@ -796,6 +799,9 @@ fn queued_prompt(row: &Row<'_>) -> rusqlite::Result<QueuedPrompt> {
         text: row.get(1)?,
         attachments: serde_json::from_str(&attachments).map_err(|err| {
             rusqlite::Error::FromSqlConversionFailure(2, Type::Text, Box::new(err))
+        })?,
+        artifact_comments: serde_json::from_str(&row.get::<_, String>(8)?).map_err(|err| {
+            rusqlite::Error::FromSqlConversionFailure(8, Type::Text, Box::new(err))
         })?,
         retry: row.get(3)?,
         retry_at: row.get::<_, Option<SqlTime>>(4)?.map(|at| at.0),

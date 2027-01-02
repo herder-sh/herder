@@ -293,6 +293,7 @@ fn the_composer_sends_prompts_which_wait_marked_until_they_join() {
             text: "Also add a changelog entry.".to_owned(),
             files: Vec::new(),
             images: Vec::new(),
+            artifact_comments: Vec::new()
         }]
     );
     // A turn runs: the prompt waits, queued.
@@ -303,6 +304,7 @@ fn the_composer_sends_prompts_which_wait_marked_until_they_join() {
         herder_protocol::ItemBody::UserMessage {
             text: "Also add a changelog entry.".to_owned(),
             attachments: Vec::new(),
+            artifact_comments: Vec::new(),
         },
     );
     let mut update = crate::session::tests::events(vec![(Some("dev"), message)]);
@@ -426,12 +428,14 @@ fn the_composer_attaches_images_and_sends_them_with_the_prompt() {
                 text: "The layout is off here.".to_owned(),
                 files: Vec::new(),
                 images: vec![image(blue)],
+                artifact_comments: Vec::new()
             },
             CommandBody::SendPrompt {
                 session_id: SessionId::new("s-api"),
                 text: String::new(),
                 files: Vec::new(),
                 images: vec![image(red)],
+                artifact_comments: Vec::new()
             },
         ]
     );
@@ -461,6 +465,7 @@ fn a_prompt_sent_while_its_image_loads_takes_the_image() {
                 media_type: "image/png".to_owned(),
                 data: Bytes(red),
             }],
+            artifact_comments: Vec::new()
         }]
     );
 }

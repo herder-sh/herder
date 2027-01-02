@@ -188,6 +188,7 @@ async fn share(daemons: &[support::FakeDaemon]) -> Result<(String, SessionId)> {
                 text: "Run the tests.".into(),
                 images: Vec::new(),
                 files: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         )
         .await?;

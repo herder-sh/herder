@@ -921,6 +921,8 @@ fn target(command: &CommandBody) -> Option<&SessionId> {
         | CommandBody::UnarchiveSession { session_id }
         | CommandBody::PromoteSession { session_id }
         | CommandBody::SendPrompt { session_id, .. }
+        | CommandBody::ResolveArtifactComment { session_id, .. }
+        | CommandBody::PublishArtifactVersion { session_id, .. }
         | CommandBody::GetAttachment { session_id, .. }
         | CommandBody::GetLatestEvents { session_id }
         | CommandBody::Interrupt { session_id }

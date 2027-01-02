@@ -169,6 +169,7 @@ mod tests {
                     body: ItemBody::UserMessage {
                         text: "Go on.".into(),
                         attachments: Vec::new(),
+                        artifact_comments: Vec::new(),
                     },
                 },
             },

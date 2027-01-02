@@ -13,6 +13,7 @@
 //!   that is absent from the schema and never sent; [`Provider`] keeps unknown names verbatim.
 
 mod areas;
+mod artifact_comments;
 mod asks;
 mod attachment;
 pub mod bot_agents;
@@ -45,6 +46,12 @@ mod usage;
 mod web_artifacts;
 
 pub use areas::{AreaLink, MAX_AREA_NAME_CHARS, MAX_PROJECT_AREAS, ProjectArea, ProjectAreaChange};
+pub use artifact_comments::{
+    ArtifactAnchor, ArtifactBox, ArtifactComment, ArtifactCommentReply, MAX_ANCHOR_CONTEXT_CHARS,
+    MAX_ANCHOR_ELEMENT_HTML_BYTES, MAX_ANCHOR_ELEMENT_TEXT_CHARS, MAX_ANCHOR_QUOTE_BYTES,
+    MAX_ANCHOR_SELECTOR_BYTES, MAX_ARTIFACT_COMMENT_BYTES, MAX_ARTIFACT_COMMENT_NOTE_BYTES,
+    MAX_ARTIFACT_COMMENTS,
+};
 pub use asks::{AskRequest, PendingAsk};
 pub use attachment::{
     Attachment, FILE_MEDIA_TYPE, IMAGE_MEDIA_TYPES, IMAGE_NOT_BACKED_UP, Image, MAX_FILE_BYTES,
@@ -69,9 +76,10 @@ pub use hub_sessions::{
     SessionMessageOutcome, SessionMessageRefusal, SessionMessageResult,
 };
 pub use ids::{
-    AccountId, ApprovalId, AreaId, ArtifactEditId, ArtifactId, ArtifactVersionId, AttachmentId,
-    BotId, BrowserSessionId, CommandId, DeviceId, FactId, HostId, ItemId, LedgerEntryId, PersonId,
-    PlacementId, PromptId, QuestionId, RunId, ScheduleId, SessionId, TerminalId, TurnId, UserId,
+    AccountId, ApprovalId, AreaId, ArtifactCommentId, ArtifactEditId, ArtifactId,
+    ArtifactVersionId, AttachmentId, BotId, BrowserSessionId, CommandId, DeviceId, FactId, HostId,
+    ItemId, LedgerEntryId, PersonId, PlacementId, PromptId, QuestionId, RunId, ScheduleId,
+    SessionId, TerminalId, TurnId, UserId,
 };
 pub use people::{
     AssertionResponse, CODE_ALPHABET, DeviceCard, HostChallenge, LeftoverDecision,

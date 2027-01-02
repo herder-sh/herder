@@ -35,6 +35,7 @@ pub fn composed(
             text,
             images,
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         },
     }
 }
@@ -687,6 +688,7 @@ impl Session {
                 url,
                 expires_at,
                 version,
+                ..
             } => Some(Entry::Artifact(Artifact {
                 title: title.clone(),
                 name: attachment
@@ -702,6 +704,7 @@ impl Session {
             EventBody::TitleChanged { .. }
             | EventBody::SummaryChanged { .. }
             | EventBody::ThreadLinked { .. }
+            | EventBody::ArtifactCommentResolved { .. }
             | EventBody::Unknown => None,
         };
         self.entries.extend(entry);
@@ -971,6 +974,7 @@ pub mod tests {
                     ItemBody::UserMessage {
                         text: "Run the tests.".into(),
                         attachments: Vec::new(),
+                        artifact_comments: Vec::new(),
                     },
                 ),
             ),

@@ -527,7 +527,9 @@ fn conversation(items: impl IntoIterator<Item = Item>) -> String {
         .into_iter()
         .filter_map(|mut item| {
             match &mut item.body {
-                ItemBody::UserMessage { text, attachments } => {
+                ItemBody::UserMessage {
+                    text, attachments, ..
+                } => {
                     attachments.clear();
                     cut(text);
                 }
@@ -611,6 +613,7 @@ mod tests {
             ItemBody::UserMessage {
                 text: text.into(),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         )
     }

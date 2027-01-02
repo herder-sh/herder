@@ -24,6 +24,7 @@ fn turn(n: usize, output_chars: usize) -> Vec<Item> {
             ItemBody::UserMessage {
                 text: format!("Request {n}"),
                 attachments: Vec::new(),
+                artifact_comments: Vec::new(),
             },
         ),
         item(
@@ -104,13 +105,15 @@ fn a_200_turn_session_fits_keeping_the_opening_request_and_the_newest_turns() {
         ItemBody::UserMessage {
             text: "Request 1".into(),
             attachments: Vec::new(),
+            artifact_comments: Vec::new()
         }
     );
     assert_eq!(
         seed[1].body,
         ItemBody::UserMessage {
             text: NOTE.into(),
-            attachments: Vec::new()
+            attachments: Vec::new(),
+            artifact_comments: Vec::new()
         }
     );
     assert_eq!(
@@ -186,6 +189,7 @@ fn a_newest_turn_too_big_alone_loses_its_oldest_items_in_whole_tool_pairs() {
         ItemBody::UserMessage {
             text: "Request 2".into(),
             attachments: Vec::new(),
+            artifact_comments: Vec::new(),
         },
     )];
     for n in 0..50 {

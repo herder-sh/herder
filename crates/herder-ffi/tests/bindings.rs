@@ -116,6 +116,7 @@ fn a_client_signs_in_and_streams_a_session_without_a_runtime_of_its_callers() {
             text: "Say hello.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         },
     ))
     .unwrap();

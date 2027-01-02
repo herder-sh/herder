@@ -428,6 +428,7 @@ impl Daemon {
             text: "Plan.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         };
         self.sessions
             .handle(self.owner.clone(), prompt)

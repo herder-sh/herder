@@ -211,6 +211,7 @@ mod tests {
         let body = ItemBody::UserMessage {
             text: "text".into(),
             attachments: Vec::new(),
+            artifact_comments: Vec::new(),
         };
         item(turn, id, body, note)
     }

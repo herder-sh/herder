@@ -603,6 +603,7 @@ impl World {
             text: "Go.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         };
         assert_eq!(self.command(command).await, Ok(CommandResult::Applied));
         for _ in 0..500 {
@@ -1342,6 +1343,7 @@ async fn a_follow_up_waits_while_the_session_needs_the_user() {
         text: "Go.".into(),
         images: Vec::new(),
         files: Vec::new(),
+        artifact_comments: Vec::new(),
     };
     assert_eq!(world.command(prompt).await, Ok(CommandResult::Applied));
     world.settled(&session_id, 1, SessionStatus::NeedsYou).await;

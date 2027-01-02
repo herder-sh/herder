@@ -91,6 +91,13 @@ says what exists, why, and how it maps to foreign languages.
   hub's asks this person may answer (`PendingAsk`, `AskRequest`), as its `pending_asks`
   message last listed them, and `Client::answer_ask`, which sends `AnswerAsk` to the hub
   (`docs/specs/asks.md`). The FFI mirrors both.
+  P48.1 added, compatibly, `artifact_comment_states` (`ArtifactCommentState`,
+  `ArtifactCommentStatus`): where each comment a session's prompts sent on its artifacts
+  stands (sent, addressed, open or resolved), folded from the journal once here so every app
+  agrees (`docs/specs/artifact-comments.md`). Sending comments, resolving one and publishing
+  a person's edit are protocol commands sent with `Client::send`: `SendPrompt`'s
+  `artifact_comments`, `ResolveArtifactComment` and `PublishArtifactVersion`, answered with
+  `ArtifactVersionPublished`. The FFI exports `artifact_comment_states`.
 
 ## Shape, and how it maps to UniFFI
 

@@ -93,6 +93,7 @@ impl Adapter for Echo {
                                             body: ItemBody::UserMessage {
                                                 text: "pretend human".into(),
                                                 attachments: vec![],
+                                                artifact_comments: Vec::new(),
                                             },
                                         },
                                     })
@@ -374,6 +375,7 @@ impl Daemon {
             text: "Plan.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         };
         self.manager.handle(user_id, prompt).await.unwrap();
         for _ in 0..250 {
@@ -873,6 +875,7 @@ async fn with_one_turn_allowed_a_primary_waiting_for_its_child_lets_the_child_ru
         text: "Hang.".into(),
         images: Vec::new(),
         files: Vec::new(),
+        artifact_comments: Vec::new(),
     };
     daemon.manager.handle(alice(), prompt).await.unwrap();
     daemon
@@ -1735,6 +1738,7 @@ async fn independent_agent_messages_queue_deduplicate_and_survive_restart() {
             text: "Hang.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         })
         .await;
     daemon
@@ -1814,6 +1818,7 @@ async fn agent_messages_wait_in_the_queue_like_prompts_and_can_be_edited() {
             text: "Hang.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         })
         .await;
     daemon
@@ -1835,6 +1840,7 @@ async fn agent_messages_wait_in_the_queue_like_prompts_and_can_be_edited() {
             text: "Later.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         })
         .await;
     let queue = async || {
@@ -1894,6 +1900,7 @@ async fn agent_messages_wait_in_the_queue_like_prompts_and_can_be_edited() {
             text: "Also.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         })
         .await;
     let ids: Vec<_> = queue()
@@ -2020,6 +2027,7 @@ async fn queued_agent_message_cannot_gain_permissions_after_restart() {
             text: "Hang.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            artifact_comments: Vec::new(),
         })
         .await;
     daemon
@@ -2691,6 +2699,7 @@ async fn storing(dir: &Path) -> (Daemon, SessionId) {
         text: "Hang.".into(),
         images: Vec::new(),
         files: Vec::new(),
+        artifact_comments: Vec::new(),
     };
     daemon.manager.handle(alice(), hang).await.unwrap();
     daemon
