@@ -3059,6 +3059,27 @@ impl MainWindow {
         self.hub.set_local_herder_for_test(local, problem);
     }
 
+    /// Opens Settings, as Ctrl+, does.
+    pub fn open_settings_for_test(&self) -> adw::PreferencesDialog {
+        let dialog = shortcuts::settings(Rc::clone(&self.keymap), self.window.application());
+        dialog.present(Some(&self.window));
+        dialog
+    }
+
+    /// The row on Hub titled `title`, in the section or page it shows.
+    pub fn hub_row_for_test(&self, title: &str) -> Option<adw::ActionRow> {
+        let page = self.hub.widget().visible_page()?;
+        let mut rows: Vec<adw::ActionRow> = Vec::new();
+        find_all_for_test(page.upcast_ref(), &mut rows);
+        rows.into_iter().find(|row| {
+            row.title() == title || {
+                let mut labels = Vec::new();
+                collect_labels(row.upcast_ref(), &mut labels);
+                labels.first().map(String::as_str) == Some(title)
+            }
+        })
+    }
+
     pub fn hub_section_for_test(&self, section: crate::hub::Section) {
         self.hub.show_section(section);
     }
@@ -3785,12 +3806,20 @@ mod tests {
         window.pick_for_test(Section::Hub);
         window.hub_section_for_test(crate::hub::Section::Providers);
         window.flush();
-        assert!(window.hub_texts().iter().any(|t| t == "Provider accounts"));
+        assert!(
+            window
+                .hub_texts()
+                .iter()
+                .any(|t| t == crate::providers::INTRO)
+        );
         window.pick_for_test(Section::Board);
         window.pick_for_test(Section::Hub);
         window.flush();
         let texts = window.hub_texts();
-        assert!(!texts.iter().any(|t| t == "Provider accounts"), "{texts:?}");
+        assert!(
+            !texts.iter().any(|t| t == crate::providers::INTRO),
+            "{texts:?}"
+        );
         assert!(texts.iter().any(|t| t == "Remote access"), "{texts:?}");
         // A machine's page left open is closed too.
         let (machines, _) = fleet();
