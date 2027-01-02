@@ -992,13 +992,13 @@ fn migrations_create_reopen_and_refuse_newer_schemas() {
 
     Connection::open(&path)
         .unwrap()
-        .pragma_update(None, "user_version", 25)
+        .pragma_update(None, "user_version", 26)
         .unwrap();
     assert!(matches!(
         Store::open(&path),
         Err(Error::TooNew {
-            found: 25,
-            supported: 24
+            found: 26,
+            supported: 25
         })
     ));
 }
