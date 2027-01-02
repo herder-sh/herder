@@ -157,9 +157,14 @@ public final class Fleet {
     /// Where each machine last said it backs up, so its page shows that at once; see
     /// `backupLink(of:)`.
     var backupLinks: [HostId: BackupLink] = [:]
-    /// The provider logins each hub the user owns last listed, by the hub, with the state each
-    /// is in; see `refreshProviderLogins`.
+    /// The provider logins each of `loginHubs` last listed, by the hub, with the state each is
+    /// in; see `refreshProviderLogins`. None for a hub that went away since, or did not answer.
     var providerLogins: [HostId: [ProviderLogin]] = [:]
+    /// When each hub listed them.
+    @ObservationIgnored var providerLoginsListed: [HostId: Date] = [:]
+    /// How often a page that shows them asks for them again: no hub says when a login expires or
+    /// a cooldown ends. Shorter in tests.
+    @ObservationIgnored var providerLoginsPoll = Duration.seconds(30)
     /// What each hub last said of its remote access (`remoteAccess(of:)`), so Hub's Needs you
     /// knows a hub that runs no way in from outside.
     var remoteOffers: [HostId: Herder.RemoteAccess] = [:]
@@ -230,6 +235,9 @@ public final class Fleet {
         if ownChanged { ownChanges += 1 } else { headChanges += 1 }
         let history = WorkloadHistory.recording(machines, into: workloadHistory)
         if history != workloadHistory { workloadHistory = history }
+        // A hub that went away no longer says how its logins stand.
+        let telling = loginHubs
+        for hub in Array(providerLogins.keys) where !telling.contains(hub) { keep(nil, of: hub) }
         listsChanged()
     }
 

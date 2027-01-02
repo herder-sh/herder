@@ -84,10 +84,13 @@ struct UsageReport: Equatable {
     /// Every model with usage in the period, most expensive first.
     private(set) var models: [ModelRow] = []
 
-    init(_ machines: [MachineUsage]) {
+    /// The answers of `machines`; `fleet` says which hub each one's hub logins are on.
+    init(_ machines: [MachineUsage], in fleet: [Machine] = []) {
         var models: [String: ModelRow] = [:]
         for machine in machines {
-            let keys = Dictionary(machine.accounts.map { ($0.accountId, ProviderAccounts.key($0)) }) { first, _ in first }
+            let keys = Dictionary(machine.accounts.map {
+                ($0.accountId, ProviderAccounts.key($0, on: machine.hostId, in: fleet))
+            }) { first, _ in first }
             for total in machine.totals {
                 self.total.add(total)
                 let model = ModelRow(provider: total.provider, model: total.model)

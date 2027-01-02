@@ -320,7 +320,7 @@ struct MachinePage: View {
             }
             ForEach(Array(listed.enumerated()), id: \.element.accountId) { index, account in
                 if index > 0 { RowDivider() }
-                accountRow(account, login: logins[ProviderAccounts.key(account)])
+                accountRow(account, login: logins[ProviderAccounts.key(account, on: hostId, in: fleet.machines)])
             }
             RowDivider()
             HStack(spacing: Space.p12) {
@@ -382,7 +382,7 @@ struct MachinePage: View {
     private func accountRow(_ account: Account, login: ProviderAccounts.Login?) -> some View {
         DataRow(title: Self.title(account.provider, account.label),
                 subtitle: account.email ?? "",
-                open: { pages.open(.account(loginId: ProviderAccounts.key(account))) }) {
+                open: { pages.open(.account(loginId: ProviderAccounts.key(account, on: hostId, in: fleet.machines))) }) {
             ProviderMark(provider: account.provider, size: 16).frame(width: 18)
         } accessories: {
             if account.fallback { Badge("Fallback") }

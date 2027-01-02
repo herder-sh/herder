@@ -181,7 +181,7 @@ struct AccountPage: View {
                 dangerZone(login, rows: rows)
             } else if let login, let name = login.hubLogin {
                 // Where it lives comes first: one email can be a hub login and a machine login.
-                fromHub(login, rows: rows).detailSection("Hub")
+                fromHub(login).detailSection("Hub")
                 limits(login).detailSection("Limits")
                 usage(login).detailSection(period.title)
                 machines(login, rows: rows).detailSection("Machines")
@@ -213,7 +213,7 @@ struct AccountPage: View {
         }
         .task { await fleet.refreshUsage(over: period) }
         .task(id: login?.hubLogin == nil ? [] : fleet.loginHubs) {
-            if login?.hubLogin != nil { await fleet.refreshProviderLogins() }
+            if login?.hubLogin != nil { await fleet.pollProviderLogins() }
         }
         .task(id: login?.endpoint) {
             // Whether each machine reaches the hub's logins at this endpoint, to offer its key.
@@ -293,8 +293,8 @@ struct AccountPage: View {
 
     /// Where a hub login's name and fallback mark are set: on the hub, once for every host.
     /// Its owners get a link to the hub's Logins tab; a member only reads where they are.
-    @ViewBuilder private func fromHub(_ login: ProviderAccounts.Login, rows: [AccountMachine]) -> some View {
-        let hub = Self.hub(of: rows.compactMap { $0.account == nil ? nil : $0.place.hostId }, in: fleet.machines)
+    @ViewBuilder private func fromHub(_ login: ProviderAccounts.Login) -> some View {
+        let hub = fleet.machines.first { $0.hostId == login.hub?.hostId }
         VStack(alignment: .leading, spacing: Space.p8) {
             SectionHeader("Hub").frame(minHeight: Theme.sectionHeight)
             if login.signedOutOnHub {
@@ -319,9 +319,21 @@ struct AccountPage: View {
             : "Its name and fallback setting are the hub’s. Only the hub’s owners see its state, sign it in again, change or remove it."
     }
 
-    /// The hub that serves `hosts`: the one listing the first of them as its host.
+    /// The hub that serves `hosts`: of those that list one of them, the one that heard from it
+    /// last, as a hub keeps listing a machine that moved to another. Of a hub saved twice, as
+    /// under an old host id, the connected one.
     nonisolated static func hub(of hosts: [HostId], in machines: [Machine]) -> Machine? {
-        machines.first { hub in hub.hosts.contains { hosts.contains($0.hostId) } }
+        let listing = machines.filter { hub in hub.hosts.contains { hosts.contains($0.hostId) } }
+        guard listing.count > 1 else { return listing.first }
+        let heard = listing.map { hub in
+            hub.hosts.filter { hosts.contains($0.hostId) }.compactMap { Timestamp.date($0.lastSeen) }.max() ?? .distantPast
+        }
+        guard let latest = heard.max(), let at = heard.firstIndex(of: latest) else { return nil }
+        let hub = listing[at]
+        guard hub.connection != .connected, !hub.fingerprint.isEmpty else { return hub }
+        return listing.first {
+            $0.connection == .connected && $0.fingerprint.caseInsensitiveCompare(hub.fingerprint) == .orderedSame
+        } ?? hub
     }
 
     // MARK: Endpoint
@@ -385,7 +397,7 @@ struct AccountPage: View {
 
     /// The week's cost and tokens on every machine, and how often the login ran out.
     private func usage(_ login: ProviderAccounts.Login) -> some View {
-        let report = fleet.usageCache[period].map { UsageReport($0.machines) }
+        let report = fleet.usageCache[period].map { UsageReport($0.machines, in: fleet.machines) }
         let usage = report?.logins[login.id] ?? UsageReport.Login()
         return VStack(alignment: .leading, spacing: Space.p8) {
             SectionHeader(period.title).frame(minHeight: Theme.sectionHeight)
