@@ -4796,3 +4796,147 @@ fn local_herder_screenshots() {
     settle(Duration::from_millis(800));
     capture(&window.root(), &dir.join("hub.png"));
 }
+
+/// [`crate::view_tests::hub_fleet`] with provider accounts to show: one login on two machines
+/// with its usage, a Codex login, and one signed out.
+pub fn manage_fleet() -> Vec<Machine> {
+    let mut fleet = crate::view_tests::hub_fleet();
+    let signed_in = |id: &str, provider: Provider, label: &str, email: &str, used: [f64; 2]| {
+        let mut account = account(
+            id,
+            provider,
+            label,
+            vec![usage("five_hour", used[0]), usage("seven_day", used[1])],
+        );
+        account.email = Some(email.to_owned());
+        account
+    };
+    for machine in &mut fleet {
+        match machine.host_id.as_str() {
+            "trash-can-01" => {
+                let mut ops = account("claude-ops", Provider::Claude, "ops", Vec::new());
+                ops.email = Some("ops@example.com".to_owned());
+                ops.needs_login = Some(
+                    Timestamp::from_second(Timestamp::now().as_second() - 3 * 3600)
+                        .expect("a time"),
+                );
+                machine.accounts = vec![
+                    signed_in(
+                        "claude-main",
+                        Provider::Claude,
+                        "main",
+                        "ada@example.com",
+                        [38.0, 61.0],
+                    ),
+                    ops,
+                ];
+            }
+            "work-mbp" => {
+                machine.accounts = vec![
+                    signed_in(
+                        "claude-main",
+                        Provider::Claude,
+                        "main",
+                        "ada@example.com",
+                        [38.0, 61.0],
+                    ),
+                    signed_in(
+                        "codex-main",
+                        Provider::Codex,
+                        "codex",
+                        "ada@example.com",
+                        [12.0, 30.0],
+                    ),
+                ];
+            }
+            _ => {}
+        }
+    }
+    fleet
+}
+
+/// Linux's management screens: Hub's Providers, Devices and the Settings dialog, at
+/// 1200×760: `cargo test -p herder-gtk manage_screenshots -- --ignored` writes them to
+/// `docs/screenshots/linux-manage/`, or to `HERDER_SHOTS_DIR`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn manage_screenshots() {
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let dir = std::env::var("HERDER_SHOTS_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| out_dir("linux-manage"));
+    std::fs::create_dir_all(&dir).expect("the screenshot dir");
+    let window = MainWindow::new(None);
+    window.set_size(1200, 760);
+    window.present();
+    window.set_sender(std::rc::Rc::new(|host_id, command| {
+        Box::pin(async move { crate::view_tests::hub_answers(&host_id, &command) })
+    }));
+    window.set_ops(std::rc::Rc::new(crate::view_tests::RemoteOps(
+        std::rc::Rc::default(),
+    )));
+    window.show_machines(&manage_fleet());
+    window.pick_for_test(crate::lists::Section::Hub);
+    settle(Duration::from_millis(1500));
+    window.flush();
+    for section in crate::hub::Section::ALL {
+        window.hub_section_for_test(section);
+        settle(Duration::from_millis(800));
+        let name = section.title().to_lowercase();
+        capture(&window.root(), &dir.join(format!("hub-{name}.png")));
+    }
+    window.hub_section_for_test(crate::hub::Section::Providers);
+    settle(Duration::from_millis(400));
+    if window.hub_row_for_test("ada@example.com").is_some() {
+        for (title, name) in [
+            ("ada@example.com", "account"),
+            ("ops@example.com", "account-signed-out"),
+        ] {
+            window
+                .hub_row_for_test(title)
+                .expect("the login's row")
+                .emit_activate();
+            settle(Duration::from_millis(800));
+            capture(&window.root(), &dir.join(format!("{name}.png")));
+            window.hub_pop_to_root_for_test();
+            settle(Duration::from_millis(400));
+        }
+        let mut buttons: Vec<gtk::Button> = Vec::new();
+        crate::window::find_all_for_test(window.root().upcast_ref(), &mut buttons);
+        buttons
+            .into_iter()
+            .find(|b| b.label().as_deref() == Some("Sign in again") && b.is_mapped())
+            .expect("Sign in again")
+            .emit_clicked();
+        settle(Duration::from_millis(800));
+        let mut dialogs: Vec<adw::Dialog> = Vec::new();
+        crate::window::find_all_for_test(window.root().upcast_ref(), &mut dialogs);
+        let dialog = dialogs
+            .into_iter()
+            .rfind(|d| d.title().starts_with("Sign in "))
+            .expect("the sign-in dialog");
+        // It opens on an entry, which broadway can't present: its content draws in a window
+        // of its own.
+        let content = dialog.child().expect("its content");
+        dialog.set_child(None::<&gtk::Widget>);
+        content.add_css_class("background");
+        let own = adw::Window::builder()
+            .default_width(620)
+            .default_height(520)
+            .content(&content)
+            .build();
+        own.present();
+        settle(Duration::from_millis(1500));
+        capture(&content, &dir.join("sign-in-again.png"));
+        own.close();
+        dialog.force_close();
+        settle(Duration::from_millis(400));
+    }
+    let settings = window.open_settings_for_test();
+    settle(Duration::from_millis(1000));
+    capture(&settings, &dir.join("settings.png"));
+}

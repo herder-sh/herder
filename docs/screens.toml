@@ -688,14 +688,14 @@ web = "crates/herder-web/src/welcome.rs:AddMachine"
 id = "providers"
 name = "Providers"
 apple = "ProvidersView"
-linux = { todo = "P26.49" }
+linux = "linux/src/providers.rs:section"
 web = "crates/herder-web/src/providers_view.rs:Providers"
 
 [[screen]]
 id = "account-page"
 name = "Account page"
 apple = "AccountPage"
-linux = { todo = "P26.49" }
+linux = "linux/src/providers.rs:AccountPage"
 web = "crates/herder-web/src/providers_view.rs:AccountPage"
 
 [[screen]]

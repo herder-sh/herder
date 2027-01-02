@@ -3180,6 +3180,25 @@ pub struct RemoteOps(pub Rc<RefCell<Vec<String>>>);
 
 impl crate::machines::MachineOps for RemoteOps {
     fn reconnect(&self, _: HostId) {}
+    fn log_in_account(
+        &self,
+        host_id: HostId,
+        account_id: herder_protocol::AccountId,
+        on_event: Box<dyn Fn(crate::providers::LoginEvent)>,
+    ) -> Option<crate::providers::LoginInput> {
+        self.0
+            .borrow_mut()
+            .push(format!("log in {account_id} on {host_id}"));
+        on_event(crate::providers::LoginEvent::Output(
+            b"\x1b[1mBrowser didn't open? Use the url below to sign in:\x1b[0m\r\n\r\n\
+              https://claude.ai/oauth/authorize?code=true&client_id=demo\r\n\r\n\
+              Paste code here if prompted > "
+                .to_vec(),
+        ));
+        // What is typed goes nowhere: the fake login never reads it.
+        let (input, _) = tokio::sync::mpsc::unbounded_channel();
+        Some(input)
+    }
     fn rename(&self, _: HostId, _: String) -> Result<(), String> {
         Ok(())
     }
@@ -5209,17 +5228,17 @@ fn hub_says_what_needs_you_the_updates_and_your_devices() {
     settle(Duration::from_millis(20));
     open_section("Providers");
     assert!(toggle("Providers").is_active() && !toggle("Overview").is_active());
-    let providers = crate::hub::provider_accounts(&hub_fleet());
-    assert!(!providers.is_empty(), "the fleet has accounts");
-    let (label, _) = &providers[0].accounts[0];
-    // Checked without printing the account: it is a login's label.
-    let texts = window.hub_texts();
-    let heading = texts.iter().position(|t| t == "Provider accounts");
-    let row = texts.iter().position(|t| t == label);
-    assert!(
-        matches!((heading, row), (Some(heading), Some(row)) if heading < row),
-        "Providers lists the first account under its heading"
-    );
+    // Providers: what is signed out under Needs you, then each provider's logins.
+    let counted = crate::providers::counted;
+    in_order(&[
+        "Needs you",
+        "Claude · ops is signed out on trash-can-01",
+        "Sign in again",
+        &counted("Claude", 1),
+        "ops",
+        "Machine login · trash-can-01",
+        "Signed out",
+    ]);
     toggle("Overview").set_active(true);
     settle(Duration::from_millis(20));
 
@@ -5238,25 +5257,80 @@ fn hub_says_what_needs_you_the_updates_and_your_devices() {
         *ops.borrow(),
         ["install claude trash-can-01", "install codex trash-can-01"]
     );
-    // Sign in… opens the account's machine.
+    // Sign in… opens Providers, whose Sign in again runs the provider's login on the machine.
     buttons(&window, "Sign in…")[0].emit_clicked();
     settle(Duration::from_millis(50));
-    assert!(has(&window.hub_texts(), "trash-can-01"));
-    assert!(!has(&window.hub_texts(), "Needs you"));
-    // An account's row opens its machine's page.
-    window.hub_pop_to_root_for_test();
-    settle(Duration::from_millis(20));
-    toggle("Providers").set_active(true);
-    settle(Duration::from_millis(20));
+    assert!(toggle("Providers").is_active());
+    buttons(&window, "Sign in again")[0].emit_clicked();
+    settle(Duration::from_millis(50));
+    assert_eq!(
+        ops.borrow().last().map(String::as_str),
+        Some("log in claude-ops on trash-can-01")
+    );
+    // A login's row opens its page: its limits and the machines it is on, each with its state.
     window
-        .hub_rows()
-        .into_iter()
-        .find(|row| row.title() == label.as_str())
-        .expect("the account's row")
+        .hub_row_for_test("ops")
+        .expect("the login's row")
         .emit_activate();
     settle(Duration::from_millis(50));
-    assert!(has(&window.hub_texts(), &providers[0].machine));
-    assert!(!has(&window.hub_texts(), "Provider accounts"));
+    in_order(&[
+        "ops",
+        "Claude · on 1 machine · primary",
+        "Limits",
+        "No limits reported yet",
+        &counted("Machines", 1),
+        "trash-can-01",
+        "Rotation",
+        "Remove account",
+    ]);
+    assert!(
+        window
+            .hub_texts()
+            .iter()
+            .any(|t| t.starts_with("Signed out · ")),
+        "{:?}",
+        window.hub_texts()
+    );
+    // Rotation makes it fallback-only, keeping its label and login dir.
+    let rotation: adw::ComboRow = all_in::<adw::ComboRow>(&window)
+        .into_iter()
+        .find(|row| row.title() == "Rotation" && row.is_mapped())
+        .expect("Rotation");
+    rotation.set_selected(1);
+    settle(Duration::from_millis(20));
+    assert!(sent.borrow().iter().any(|(host, command)| {
+        *host == HostId::new("trash-can-01")
+            && *command
+                == CommandBody::SetAccountSettings {
+                    account_id: herder_protocol::AccountId::new("claude-ops"),
+                    label: "ops".to_owned(),
+                    config_dir: None,
+                    fallback: Some(true),
+                    endpoint: None,
+                    key: None,
+                    key_secret: None,
+                }
+    }));
+    // Remove… asks, then removes it from its machine.
+    buttons(&window, "Remove…")[0].emit_clicked();
+    let dialog = window
+        .root()
+        .visible_dialog()
+        .and_downcast::<adw::AlertDialog>()
+        .expect("the confirmation");
+    dialog.emit_by_name::<()>("response", &[&crate::destructive::CONFIRM]);
+    dialog.force_close();
+    settle(Duration::from_millis(20));
+    assert!(sent.borrow().iter().any(|(host, command)| {
+        *host == HostId::new("trash-can-01")
+            && *command
+                == CommandBody::RemoveAccount {
+                    account_id: herder_protocol::AccountId::new("claude-ops"),
+                }
+    }));
+    window.hub_pop_to_root_for_test();
+    settle(Duration::from_millis(20));
+    assert!(has(&window.hub_texts(), &counted("Claude", 1)));
 }
 
 #[gtk::test]

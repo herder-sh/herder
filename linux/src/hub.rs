@@ -16,8 +16,8 @@ use herder_client_core::{
     ConnectionState, FleetMachine, GatewayState, Machine, RouteKind, route_kind,
 };
 use herder_protocol::{
-    CommandBody, CommandResult, HostId, PersonInfo, RemoteAccess, Role, Timestamp, UpdateWhen,
-    WireGuardSettings,
+    AccountId, CommandBody, CommandResult, HostId, PersonInfo, RemoteAccess, Role, Timestamp,
+    UpdateWhen, WireGuardSettings,
 };
 
 use crate::add_device::{Choice, Fleet};
@@ -525,6 +525,17 @@ pub fn provider_accounts(machines: &[Machine]) -> Vec<ProviderAccounts> {
         .collect()
 }
 
+/// A login's page, while open.
+#[derive(Clone)]
+struct OpenAccount {
+    key: crate::providers::LoginKey,
+    /// Its accounts, which find it again when its title changes.
+    accounts: Vec<(HostId, AccountId)>,
+    /// What it draws, as last drawn.
+    drawn: String,
+    page: adw::PreferencesPage,
+}
+
 /// What Hub draws: its structure, each Remote access card by its line and marks, and what
 /// needs you, the updates and your devices.
 type Drawn = (Structure, Vec<String>, String);
@@ -555,6 +566,10 @@ struct HubState {
     asked_people: HashSet<HostId>,
     /// A hub's page, while open.
     hub_page: Option<hub_page::HubPage>,
+    /// A login's page, while open: the login, its groups as drawn, and the page they are on.
+    account: Option<OpenAccount>,
+    /// The groups on the login's page.
+    account_groups: Vec<adw::PreferencesGroup>,
     /// The newest herder release, once asked.
     latest: Option<String>,
     /// Told what the hub says of the person's agent, from a hub's page.
@@ -662,7 +677,11 @@ impl HubPage {
         let shown = this.clone();
         this.nav.connect_map(move |_| shown.refresh());
         let closed = this.clone();
-        this.nav.connect_popped(move |_, _| {
+        this.nav.connect_popped(move |_, popped| {
+            if popped.tag().as_deref() == Some("account") {
+                closed.state.borrow_mut().account = None;
+                closed.state.borrow_mut().account_groups.clear();
+            }
             closed.state.borrow_mut().open = None;
             closed.state.borrow_mut().remote_page = None;
             closed.state.borrow_mut().hub_page = None;
@@ -940,6 +959,8 @@ impl HubPage {
             .collect();
         let section = self.state.borrow().section;
         let providers = provider_accounts(&machines);
+        let logins = crate::providers::groups(&machines);
+        self.show_account(&machines);
         let dark = adw::StyleManager::default().is_dark();
         let local = {
             let state = self.state.borrow();
@@ -953,7 +974,7 @@ impl HubPage {
             structure,
             cards,
             format!(
-                "{section:?} {problems:?} {directory:?} {left:?} {failures:?} {providers:?} {dark} {local:?}"
+                "{section:?} {problems:?} {directory:?} {left:?} {failures:?} {providers:?} {logins:?} {dark} {local:?}"
             ),
         );
         if self.state.borrow().drawn.as_ref() == Some(&drawn) {
@@ -1034,8 +1055,8 @@ impl HubPage {
                     ops.install_provider(cell.host_id, cell.provider, Box::new(|_| {}));
                 }
             }
-            // The account's page is not on Linux yet: its machine's lists its accounts.
-            Fix::SignIn { host_id } => self.open(host_id),
+            // Providers lists what is signed out, each with its Sign in again.
+            Fix::SignIn { .. } => self.show_section(Section::Providers),
             Fix::InstallDeveloperTools { host_id } => {
                 let Some(sender) = sender else {
                     return;
@@ -1314,7 +1335,10 @@ impl HubPage {
             }
             Section::Devices => vec![self.devices(directory)],
             Section::Machines => self.machine_groups(structure, left),
-            Section::Providers => vec![self.providers(providers)],
+            Section::Providers => {
+                let machines = self.state.borrow().all.clone();
+                crate::providers::section(&machines, &self.provider_actions())
+            }
         };
         for group in &groups {
             self.page.add(group);
@@ -1510,30 +1534,6 @@ impl HubPage {
             groups.push(group);
         }
         groups
-    }
-
-    /// Providers: each machine's accounts; a row opens its machine's page, where they are
-    /// added and removed.
-    fn providers(&self, providers: &[ProviderAccounts]) -> adw::PreferencesGroup {
-        let group = design::group("Provider accounts", None);
-        if providers.is_empty() {
-            group.set_description(Some(
-                "No accounts yet. Add one from a machine’s page: Machines › the machine.",
-            ));
-        }
-        for machine in providers {
-            for (label, about) in &machine.accounts {
-                let row = opening_row(
-                    label,
-                    &format!("{about} · {}", machine.machine),
-                    "dialog-password-symbolic",
-                );
-                let (page, host_id) = (self.clone(), machine.host_id.clone());
-                row.connect_activated(move |_| page.open(&host_id));
-                group.add(&row);
-            }
-        }
-        group
     }
 
     fn hub_row(&self, hub: &HubEntry) -> adw::ActionRow {
@@ -1752,6 +1752,177 @@ impl HubPage {
         });
     }
 
+    /// What Providers and a login's page do.
+    fn provider_actions(&self) -> crate::providers::Actions {
+        let (opener, machine_opener) = (self.clone(), self.clone());
+        let (signer, remover, setter) = (self.clone(), self.clone(), self.clone());
+        crate::providers::Actions {
+            open: Rc::new(move |key| opener.open_account(key)),
+            open_machine: Rc::new(move |host_id| machine_opener.open(host_id)),
+            sign_in: Rc::new(move |anchor, login, place| signer.sign_in(anchor, login, place)),
+            remove: Rc::new(move |anchor, place| remover.remove_account(anchor, place)),
+            set_fallback: Rc::new(move |key, fallback| setter.set_fallback(key, fallback)),
+        }
+    }
+
+    /// Opens a login's page.
+    pub fn open_account(&self, key: &crate::providers::LoginKey) {
+        let machines = self.state.borrow().all.clone();
+        let Some(login) = crate::providers::find(&machines, key) else {
+            return;
+        };
+        let page = adw::PreferencesPage::new();
+        let view = adw::ToolbarView::new();
+        view.add_top_bar(&adw::HeaderBar::new());
+        view.set_content(Some(&page));
+        self.pop_to_root();
+        self.nav.push(
+            &adw::NavigationPage::builder()
+                .title(&login.title)
+                .tag("account")
+                .child(&view)
+                .build(),
+        );
+        {
+            let mut state = self.state.borrow_mut();
+            state.account = Some(OpenAccount {
+                key: key.clone(),
+                accounts: login.accounts(),
+                drawn: String::new(),
+                page,
+            });
+            state.account_groups.clear();
+        }
+        self.show_account(&machines);
+    }
+
+    /// Draws the open login's page again when what it shows changed; goes back to Providers
+    /// once its last account is gone.
+    fn show_account(&self, machines: &[Machine]) {
+        let Some(open) = self.state.borrow().account.clone() else {
+            return;
+        };
+        let found = crate::providers::find(machines, &open.key)
+            .or_else(|| crate::providers::find_holding(machines, &open.accounts));
+        let Some(login) = found else {
+            self.state.borrow_mut().account = None;
+            self.pop_to_root();
+            return;
+        };
+        let now = format!("{login:?}");
+        if now == open.drawn {
+            return;
+        }
+        let old = std::mem::take(&mut self.state.borrow_mut().account_groups);
+        for group in old {
+            open.page.remove(&group);
+        }
+        let groups = crate::providers::AccountPage::groups(&login, &self.provider_actions());
+        for group in &groups {
+            open.page.add(group);
+        }
+        let mut state = self.state.borrow_mut();
+        state.account_groups = groups;
+        if let Some(open) = state.account.as_mut() {
+            open.key = login.key();
+            open.accounts = login.accounts();
+            open.drawn = now;
+        }
+    }
+
+    /// Signs the account of `place` in again, in a login terminal on its machine.
+    fn sign_in(
+        &self,
+        anchor: &gtk::Widget,
+        login: &crate::providers::Login,
+        place: &crate::providers::Place,
+    ) {
+        let Some(ops) = self.machines.ops() else {
+            return;
+        };
+        let (host_id, account_id) = (place.host_id.clone(), place.account.account_id.clone());
+        let dialog = crate::providers::sign_in_dialog(login, place, move |on_event| {
+            ops.log_in_account(host_id, account_id, on_event)
+        });
+        dialog.present(Some(anchor));
+    }
+
+    /// Asks, then removes the account of `place` from its machine; the daemon refuses while
+    /// sessions there still use it, which is said.
+    fn remove_account(&self, anchor: &gtk::Widget, place: &crate::providers::Place) {
+        let Some(sender) = self.state.borrow().sender.clone() else {
+            return;
+        };
+        let removal = crate::machines::account_removal(&place.account, &place.machine);
+        let (host_id, account_id) = (place.host_id.clone(), place.account.account_id.clone());
+        let page = self.page.clone();
+        crate::destructive::confirm(anchor, &removal, move || {
+            let reply = sender(
+                host_id.clone(),
+                CommandBody::RemoveAccount {
+                    account_id: account_id.clone(),
+                },
+            );
+            let page = page.clone();
+            glib::spawn_future_local(async move {
+                if let Err(err) = reply.await {
+                    let alert = adw::AlertDialog::builder()
+                        .heading("The account wasn’t removed")
+                        .body(err)
+                        .close_response("ok")
+                        .build();
+                    alert.add_response("ok", "OK");
+                    alert.present(Some(&page));
+                }
+            });
+        });
+    }
+
+    /// Makes the login of `key` fallback-only, or primary, on every machine you can change it
+    /// on. A refusal draws the page again as the machines have it, and says why.
+    fn set_fallback(&self, key: &crate::providers::LoginKey, fallback: bool) {
+        let (machines, sender) = {
+            let state = self.state.borrow();
+            (state.all.clone(), state.sender.clone())
+        };
+        let (Some(login), Some(sender)) = (crate::providers::find(&machines, key), sender) else {
+            return;
+        };
+        for place in login.editable().filter(|p| p.account.fallback != fallback) {
+            let account = &place.account;
+            let reply = sender(
+                place.host_id.clone(),
+                CommandBody::SetAccountSettings {
+                    account_id: account.account_id.clone(),
+                    label: account.label.clone(),
+                    config_dir: account.config_dir.clone(),
+                    fallback: Some(fallback),
+                    endpoint: None,
+                    key: None,
+                    key_secret: None,
+                },
+            );
+            let hub = self.clone();
+            glib::spawn_future_local(async move {
+                // Done, the machine's accounts come back with the change.
+                if let Err(err) = reply.await {
+                    if let Some(open) = hub.state.borrow_mut().account.as_mut() {
+                        open.drawn.clear();
+                    }
+                    let machines = hub.state.borrow().all.clone();
+                    hub.show_account(&machines);
+                    let alert = adw::AlertDialog::builder()
+                        .heading("That change didn’t go through")
+                        .body(err)
+                        .close_response("ok")
+                        .build();
+                    alert.add_response("ok", "OK");
+                    alert.present(Some(&hub.page));
+                }
+            });
+        }
+    }
+
     /// Opens the machine's page.
     pub fn open(&self, host_id: &HostId) {
         let Some(machine) = self
@@ -1769,7 +1940,12 @@ impl HubPage {
         let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
         content.add_css_class("machine-page");
         content.append(&holder);
-        self.pop_to_root();
+        // From a login's page, the machine's opens over it, so Back returns to the login.
+        let over_account =
+            self.nav.visible_page().and_then(|p| p.tag()).as_deref() == Some("account");
+        if !over_account {
+            self.pop_to_root();
+        }
         content.append(&self.sections.open(host_id));
         let view = adw::ToolbarView::new();
         view.add_top_bar(&adw::HeaderBar::new());

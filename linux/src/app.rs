@@ -11,12 +11,13 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 use herder_client_core::{
     Client, Demo, Error, FleetLink, FleetMachine, GatewayState, Machine, RouteChoice,
-    WireGuardTunnel,
+    TerminalEvent, WireGuardTunnel,
 };
-use herder_protocol::{ErrorCode, HostId, Provider};
+use herder_protocol::{AccountId, ErrorCode, HostId, Provider};
 
 use crate::lists::{self, SessionKey};
 use crate::machines::{self, MachineOps};
+use crate::providers::{LoginEvent, LoginInput};
 use crate::theme;
 use crate::window::MainWindow;
 
@@ -359,6 +360,60 @@ impl MachineOps for Fleet {
                     .unwrap_or_else(|_| Err("it stopped".to_owned())),
             );
         });
+    }
+
+    fn log_in_account(
+        &self,
+        host_id: HostId,
+        account_id: AccountId,
+        on_event: Box<dyn Fn(LoginEvent)>,
+    ) -> Option<LoginInput> {
+        /// Wide enough that a CLI never wraps its link.
+        const COLS: u16 = 200;
+        const ROWS: u16 = 40;
+        let client = self.0.clone();
+        let (input, mut typed) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+        let (events, mut shown) = tokio::sync::mpsc::unbounded_channel::<LoginEvent>();
+        tokio::spawn(async move {
+            let stream = match client.log_in_account(host_id, account_id, COLS, ROWS).await {
+                Ok(stream) => stream,
+                Err(err) => {
+                    let _ = events.send(LoginEvent::Ended(Err(describe(err))));
+                    return;
+                }
+            };
+            loop {
+                tokio::select! {
+                    event = stream.next() => match event {
+                        Some(TerminalEvent::Output { data }) => {
+                            let _ = events.send(LoginEvent::Output(data));
+                        }
+                        Some(TerminalEvent::Reattached) => {
+                            let _ = events.send(LoginEvent::Restart);
+                        }
+                        Some(TerminalEvent::Closed { exit_code }) => {
+                            let _ = events.send(LoginEvent::Ended(Ok(exit_code)));
+                            break;
+                        }
+                        None => {
+                            let _ = events.send(LoginEvent::Ended(Err("It stopped.".to_owned())));
+                            break;
+                        }
+                    },
+                    // The dialog closed: the login detaches, and runs on until it ends there.
+                    data = typed.recv() => match data {
+                        Some(data) => stream.input(data),
+                        None => break,
+                    },
+                }
+            }
+        });
+        glib::spawn_future_local(async move {
+            while let Some(event) = shown.recv().await {
+                on_event(event);
+            }
+        });
+        Some(input)
     }
 
     fn set_addresses(&self, host_id: HostId, addresses: Vec<String>) -> Result<(), String> {

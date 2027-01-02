@@ -51,6 +51,21 @@ pub trait MachineOps {
         provider: Provider,
         done: Box<dyn FnOnce(Result<(), String>)>,
     );
+    /// Logs `account_id` on `host_id` in again: runs its provider's own login in a login
+    /// terminal there, which `on_event` follows as it prints and ends. What it answers types
+    /// into it; `None` when it could not start, which `on_event` is told.
+    fn log_in_account(
+        &self,
+        host_id: HostId,
+        account_id: AccountId,
+        on_event: Box<dyn Fn(crate::providers::LoginEvent)>,
+    ) -> Option<crate::providers::LoginInput> {
+        let _ = (host_id, account_id);
+        on_event(crate::providers::LoginEvent::Ended(Err(
+            "Signing in isn’t available here.".to_owned(),
+        )));
+        None
+    }
     /// Sets the machine's addresses, in the order they are tried.
     fn set_addresses(&self, host_id: HostId, addresses: Vec<String>) -> Result<(), String>;
     /// Puts `address` first and reconnects through it now; `done` says why when it failed or

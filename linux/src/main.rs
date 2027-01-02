@@ -131,6 +131,8 @@ mod provider_logos;
 #[cfg(target_os = "linux")]
 mod provider_versions;
 #[cfg(target_os = "linux")]
+mod providers;
+#[cfg(target_os = "linux")]
 mod prs;
 #[cfg(target_os = "linux")]
 mod queue;
