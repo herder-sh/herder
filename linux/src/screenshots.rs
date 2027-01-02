@@ -1937,7 +1937,7 @@ fn screenshot_bots() -> Vec<herder_protocol::Bot> {
         }))
         .expect("a bot")
     };
-    vec![
+    let mut bots: Vec<herder_protocol::Bot> = vec![
         bot(
             "trash-can",
             serde_json::json!([
@@ -1965,7 +1965,15 @@ fn screenshot_bots() -> Vec<herder_protocol::Bot> {
             ]),
             None,
         ),
-    ]
+    ];
+    // #payments works on api, whatever the default.
+    bots[0]
+        .channel_bindings
+        .push(herder_protocol::ChannelBinding {
+            channel_id: "C04PAY0001".to_owned(),
+            project_id: herder_protocol::ProjectId::new("p-api"),
+        });
+    bots
 }
 
 /// A bot's page on a machine linked to a hub, in dark and light, where every message goes to
@@ -2115,6 +2123,24 @@ fn bots_screenshots() {
         settle(Duration::from_millis(400));
     };
     capture(&window.root(), &dir.join("bot-page.png"));
+    // Channels, the group under New threads.
+    if let Some(group) = window
+        .integrations_rows()
+        .iter()
+        .find(|each| each.title() == "C04PAY0001")
+        .and_then(|row| row.ancestor(adw::PreferencesGroup::static_type()))
+        && let Some(scrolled) = group
+            .ancestor(gtk::ScrolledWindow::static_type())
+            .and_downcast::<gtk::ScrolledWindow>()
+        && let Some(at) = group.compute_point(&scrolled, &graphene::Point::new(0.0, 0.0))
+    {
+        let scroll = scrolled.vadjustment();
+        scroll.set_value(scroll.value() + f64::from(at.y()) - 120.0);
+        settle(Duration::from_millis(600));
+        capture(&window.root(), &dir.join("bot-channels.png"));
+        scroll.set_value(0.0);
+        settle(Duration::from_millis(300));
+    }
     dialog("Memory", "bot-knowledge.png");
     dialog("Kim", "bot-person.png");
 

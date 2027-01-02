@@ -17,9 +17,9 @@ use adw::prelude::*;
 use gtk::{gdk, glib};
 use herder_client_core::{ConnectionState, Machine};
 use herder_protocol::{
-    Bot, BotDefaults, BotId, BotKind, BotState, BotStatus, BotUser, CommandBody, CommandResult,
-    HostId, PermissionMode, PersonalAgent, Provider, Role, ScheduledJobs, SecretRef, SecretValue,
-    Tracker, TrackerIntegration, WebArtifacts,
+    Bot, BotDefaults, BotId, BotKind, BotState, BotStatus, BotUser, ChannelBinding, CommandBody,
+    CommandResult, HostId, PermissionMode, PersonalAgent, Project, ProjectId, Provider, Role,
+    ScheduledJobs, SecretRef, SecretValue, Tracker, TrackerIntegration, WebArtifacts,
 };
 
 use crate::design::Tone;
@@ -2645,7 +2645,10 @@ impl BotPage {
 
         match integrations.hub_of(&host_id) {
             Some(hub) => groups.push(Self::personal_agents(&hub)),
-            None => groups.push(Self::new_threads(integrations, machine, bot)),
+            None => {
+                groups.push(Self::new_threads(integrations, machine, bot));
+                groups.push(Self::channels(integrations, machine, bot));
+            }
         }
 
         // About.
@@ -2708,6 +2711,88 @@ impl BotPage {
             .build();
         row.add_prefix(&gtk::Image::from_icon_name("dialog-information-symbolic"));
         group.add(&row);
+        group
+    }
+
+    /// The channels with a project of their own: each one's project, to change or take back
+    /// to the default, and adding one.
+    fn channels(
+        integrations: &IntegrationsPage,
+        machine: &Machine,
+        bot: &Bot,
+    ) -> adw::PreferencesGroup {
+        let host_id = machine.host_id.clone();
+        let bot_id = bot.bot_id.clone();
+        let add = crate::design::button("Add…", crate::design::Kind::Secondary);
+        add.set_tooltip_text(Some("Add channel"));
+        let page = integrations.clone();
+        let (host, id) = (host_id.clone(), bot_id.clone());
+        add.connect_clicked(move |button| page.add_channel(button, &host, &id));
+        let title = crate::providers::counted("Channels", bot.channel_bindings.len());
+        let group = crate::design::group(&title, Some(&add));
+        if bot.channel_bindings.is_empty() {
+            let row = adw::ActionRow::builder()
+                .title("Every channel uses the default project")
+                .build();
+            row.add_css_class("dim-label");
+            group.add(&row);
+        }
+        let projects = machine.projects.clone();
+        for binding in &bot.channel_bindings {
+            let mut labels: Vec<String> = projects.iter().map(|p| p.name.clone()).collect();
+            let at = match projects
+                .iter()
+                .position(|p| p.project_id == binding.project_id)
+            {
+                Some(at) => at,
+                // A project this machine no longer lists stays named as it is.
+                None => {
+                    labels.push(binding.project_id.to_string());
+                    labels.len() - 1
+                }
+            };
+            let strings: Vec<&str> = labels.iter().map(String::as_str).collect();
+            let row = adw::ComboRow::builder()
+                .title(glib::markup_escape_text(&binding.channel_id))
+                .model(&gtk::StringList::new(&strings))
+                .selected(at as u32)
+                .build();
+            let page = integrations.clone();
+            let (host, id, channel) = (host_id.clone(), bot_id.clone(), binding.channel_id.clone());
+            let picks = projects.clone();
+            row.connect_selected_notify(move |row| {
+                let Some(project) = picks.get(row.selected() as usize) else {
+                    return;
+                };
+                let project = project.project_id.clone();
+                page.change(&host, &id, |bot| {
+                    if let Some(binding) = bot
+                        .channel_bindings
+                        .iter_mut()
+                        .find(|b| b.channel_id == channel)
+                    {
+                        binding.project_id = project;
+                    }
+                });
+            });
+            let remove = crate::design::button("Remove…", crate::design::Kind::Danger);
+            remove.set_valign(gtk::Align::Center);
+            let page = integrations.clone();
+            let (host, id) = (host_id.clone(), bot_id.clone());
+            let removal = channel_removal(bot, binding, &machine.name, &projects);
+            let channel = binding.channel_id.clone();
+            remove.connect_clicked(move |button| {
+                let page = page.clone();
+                let (host, id, channel) = (host.clone(), id.clone(), channel.clone());
+                crate::design::confirm_destructive(button, &removal, move || {
+                    page.change(&host, &id, |bot| {
+                        bot.channel_bindings.retain(|b| b.channel_id != channel);
+                    });
+                });
+            });
+            row.add_suffix(&remove);
+            group.add(&row);
+        }
         group
     }
 
@@ -2874,6 +2959,82 @@ impl BotRole {
 }
 
 impl IntegrationsPage {
+    /// Gives a channel of the bot a project of its own: its ID and the project.
+    fn add_channel(&self, anchor: &impl IsA<gtk::Widget>, host_id: &HostId, bot_id: &BotId) {
+        let projects = self
+            .state
+            .borrow()
+            .machines
+            .iter()
+            .find(|m| &m.host_id == host_id)
+            .map(|m| m.projects.clone())
+            .unwrap_or_default();
+        let bot_name = self
+            .bot(host_id, bot_id)
+            .map(|b| b.name)
+            .unwrap_or_default();
+        let channel_id = adw::EntryRow::builder()
+            .title("Channel ID")
+            .activates_default(true)
+            .build();
+        channel_id.add_css_class("monospace");
+        let mut labels = vec!["Pick a project".to_owned()];
+        labels.extend(projects.iter().map(|p| p.name.clone()));
+        let strings: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let project = adw::ComboRow::builder()
+            .title("Project")
+            .model(&gtk::StringList::new(&strings))
+            .build();
+        let rows = gtk::ListBox::builder()
+            .selection_mode(gtk::SelectionMode::None)
+            .build();
+        rows.add_css_class("boxed-list");
+        rows.append(&channel_id);
+        rows.append(&project);
+        let message = gtk::Label::builder()
+            .wrap(true)
+            .xalign(0.0)
+            .visible(false)
+            .build();
+        let fields = gtk::Box::new(gtk::Orientation::Vertical, 6);
+        fields.append(&rows);
+        fields.append(&message);
+        let dialog = adw::AlertDialog::builder()
+            .heading("Add channel")
+            .body(format!(
+                "Slack shows the ID at the bottom of the channel’s details. New threads in the \
+                 channel work on the project; “@{bot_name} use ‹project›” in the channel does \
+                 the same."
+            ))
+            .extra_child(&fields)
+            .default_response("add")
+            .close_response("cancel")
+            .build();
+        dialog.add_responses(&[("cancel", "Cancel"), ("add", "Add")]);
+        dialog.set_response_appearance("add", adw::ResponseAppearance::Suggested);
+        let close = crate::answer_dialog::stays_open(&dialog);
+        let page = self.clone();
+        let (host, id) = (host_id.clone(), bot_id.clone());
+        dialog.connect_response(Some("add"), move |_, _| {
+            let bound = page
+                .bot(&host, &id)
+                .map(|bot| bot.channel_bindings)
+                .unwrap_or_default();
+            let picked = (project.selected() as usize)
+                .checked_sub(1)
+                .and_then(|at| projects.get(at))
+                .map(|p| &p.project_id);
+            match channel(&channel_id.text(), picked, &bound) {
+                Ok(binding) => {
+                    close();
+                    page.change(&host, &id, |bot| bot.channel_bindings.push(binding));
+                }
+                Err(why) => show(&message, &why, true),
+            }
+        });
+        dialog.present(Some(anchor));
+    }
+
     /// Adds a person to the bot: their member ID, which the chat does not list for the bot,
     /// and name. They start as an approver, and an owner when they are the bot's first.
     fn add_person(&self, anchor: &impl IsA<gtk::Widget>, host_id: &HostId, bot_id: &BotId) {
@@ -2924,6 +3085,64 @@ impl IntegrationsPage {
         });
         dialog.present(Some(anchor));
     }
+}
+
+/// A project's name among `projects`, else its id.
+fn project_name(projects: &[Project], id: &ProjectId) -> String {
+    projects
+        .iter()
+        .find(|p| &p.project_id == id)
+        .map_or_else(|| id.to_string(), |p| p.name.clone())
+}
+
+/// Taking a channel back to the bot's default project, stated in full.
+pub(crate) fn channel_removal(
+    bot: &Bot,
+    binding: &ChannelBinding,
+    machine: &str,
+    projects: &[Project],
+) -> crate::design::DestructiveAction {
+    let fallback = bot
+        .defaults
+        .project_id
+        .as_ref()
+        .map_or_else(|| "a chat".to_owned(), |id| project_name(projects, id));
+    crate::design::DestructiveAction {
+        verb: "Remove".to_owned(),
+        object: "channel".to_owned(),
+        identity: binding.channel_id.clone(),
+        detail: String::new(),
+        scope: crate::design::Scope::Bot(bot.name.clone(), machine.to_owned()),
+        preposition: "from".to_owned(),
+        consequences: vec![format!(
+            "Its own project: new threads in it start on the default, {fallback}, instead of {}.",
+            project_name(projects, &binding.project_id)
+        )],
+        recovery: Some("Add the channel again under Channels.".to_owned()),
+        irreversible: None,
+    }
+}
+
+/// The binding a channel ID and project make, unless the channel has one already.
+fn channel(
+    id: &str,
+    project: Option<&ProjectId>,
+    bound: &[ChannelBinding],
+) -> Result<ChannelBinding, String> {
+    let id = id.trim().to_uppercase();
+    let Some(project) = project else {
+        return Err("Give the channel ID and pick a project.".to_owned());
+    };
+    if id.is_empty() {
+        return Err("Give the channel ID and pick a project.".to_owned());
+    }
+    if bound.iter().any(|b| b.channel_id == id) {
+        return Err(format!("{id} has a project already; change it in its row."));
+    }
+    Ok(ChannelBinding {
+        channel_id: id,
+        project_id: project.clone(),
+    })
 }
 
 /// The person a member ID and name make: every switch but Notify on, and Owner too when they
@@ -3256,6 +3475,36 @@ mod tests {
         );
         setup.name.clear();
         assert_eq!(setup.bot_id(), "studio");
+    }
+
+    #[test]
+    fn a_channel_gets_one_project_and_removing_it_names_the_default() {
+        let web = ProjectId::new("web");
+        let bound = channel(" c04web0001 ", Some(&web), &[]).expect("a binding");
+        assert_eq!(bound.channel_id, "C04WEB0001");
+        assert_eq!(
+            channel("C04WEB0001", Some(&web), std::slice::from_ref(&bound))
+                .err()
+                .as_deref(),
+            Some("C04WEB0001 has a project already; change it in its row.")
+        );
+        assert!(channel("", Some(&web), &[]).is_err());
+        assert!(channel("C1", None, &[]).is_err());
+        let setup = BotSetup {
+            kind: BotKind::Slack,
+            name: "trash-can".to_owned(),
+            machine: "studio".to_owned(),
+            token: "xoxb-1".to_owned(),
+            app_token: "xapp-1".to_owned(),
+        };
+        let bot = setup.bot().expect("a bot");
+        let projects = vec![crate::lists::tests::project("web", "Web")];
+        let removal = channel_removal(&bot, &bound, "studio", &projects);
+        assert_eq!(removal.identity, "C04WEB0001");
+        assert_eq!(
+            removal.consequences,
+            ["Its own project: new threads in it start on the default, a chat, instead of Web."]
+        );
     }
 
     #[test]
