@@ -1907,6 +1907,105 @@ async fn a_person_starts_their_linked_and_unlinked_tasks_by_hand() {
     }
 }
 
+/// Records a finished run of Basecamp to-do `id` that ended as `state` with `message`, as
+/// the hub keeps it.
+fn ran(hub: &Hub, id: &str, state: RunState, message: &str) {
+    let run_id = RunId::new(format!("01RUN{id}"));
+    let task = TaskRef {
+        tracker: Tracker::Basecamp,
+        task_id: id.into(),
+        url: format!("https://3.basecamp.com/{id}"),
+    };
+    let now = Timestamp::now();
+    let mut store = hub.store.lock().unwrap();
+    store
+        .put_task_run(&TaskRunSpec {
+            run_id: run_id.clone(),
+            project_id: project(),
+            title: id.into(),
+            prompt: "Do the task.".into(),
+            provider: Some(fake()),
+            model: None,
+            account_id: None,
+            permission: PermissionMode::FullAccess,
+            person_id: hub.alice.clone(),
+            by_hand: true,
+            retry_of: None,
+            pr_url: None,
+        })
+        .unwrap();
+    store
+        .put_run(&ScheduleRun {
+            run_id,
+            run_for: RunFor::Task(task),
+            fired_at: now,
+            state,
+            host_id: None,
+            session_id: None,
+            lease_until: None,
+            ended_at: Some(now),
+            message: Some(message.into()),
+        })
+        .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_whose_pull_request_was_closed_unmerged_leaves_tasks_until_started_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let basecamp = FakeBasecamp::start();
+    basecamp.add_in(BASECAMP_PROJECT, 41, "Tidy the settings page", vec![BOB]);
+    basecamp.add_in(BASECAMP_PROJECT, 42, "Write the release notes", vec![BOB]);
+    basecamp.add_in(BASECAMP_PROJECT, 43, "Fix the login redirect", vec![BOB]);
+    let hub = Hub::start(&tmp.path().join("hub"), &basecamp.base).await;
+    let (bob, bob_client) = hub.member(tmp.path(), "bob").await;
+    hub.connect(
+        Tracker::Basecamp,
+        ConnectionMethod::Oauth,
+        &basecamp_secret(),
+        basecamp_link(),
+    )
+    .await;
+    hub.connect_yours(
+        &bob,
+        Tracker::Basecamp,
+        &basecamp_secret_with("bob-token"),
+        bob_link(),
+    );
+    hub.link(basecamp_source(), 2, "Do the task.").await;
+    // 41's pull request was closed without merging; 43's run failed on its own.
+    ran(
+        &hub,
+        "41",
+        RunState::Done,
+        "its pull request was closed without merging",
+    );
+    ran(&hub, "43", RunState::Failed, "the session failed");
+
+    let tasks = tasks_of(&bob_client).await;
+    let states: Vec<(&str, TaskState)> = tasks
+        .iter()
+        .map(|t| (t.task.task_id.as_str(), t.state))
+        .collect();
+    assert_eq!(
+        states,
+        [("42", TaskState::New), ("43", TaskState::Failed)],
+        "the rejected attempt is dismissed; the new and the failed ones stay"
+    );
+
+    // Start still runs it, and then it shows again.
+    let started = start(&bob_client, Tracker::Basecamp, "41", None)
+        .await
+        .unwrap();
+    assert_eq!(started.state, TaskState::Queued);
+    let tasks = tasks_of(&bob_client).await;
+    assert_eq!(
+        state_of(&tasks, "41"),
+        Some(TaskState::Queued),
+        "{tasks:#?}"
+    );
+    assert_eq!(state_of(&tasks, "42"), Some(TaskState::New));
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn start_runs_a_task_again_after_the_agent_ran_it() {
     let tmp = tempfile::tempdir().unwrap();
