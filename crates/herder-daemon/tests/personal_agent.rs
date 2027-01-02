@@ -4296,13 +4296,13 @@ async fn the_agent_replies_quoting_what_it_answers_and_a_reply_to_it_joins_its_t
         )
         .await;
     assert_eq!(both["code"], "invalid_arguments", "{both}");
-    let secret = tools
+    let refused = tools
         .fails(
             "reply",
             json!({ "text": "ghp_abcdefghijklmnopqrstuvwxyz0123", "task": invites }),
         )
         .await;
-    assert_eq!(secret["code"], "not_allowed", "{secret}");
+    assert_eq!(refused["code"], "not_allowed", "{refused}");
     let stop = CommandBody::Interrupt {
         session_id: agent.clone(),
     };
