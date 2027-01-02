@@ -1570,6 +1570,25 @@ async fn a_run_whose_lease_ran_out_while_its_daemon_was_down_stops_there() {
 /// passed: it still reports the end, and leaves the finished session alone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_run_that_ended_unreported_is_reported_after_a_restart_past_its_fence() {
+    let runs = ended_unreported(false).await;
+    assert_eq!(runs[0].message, None, "it was not handed over");
+}
+
+/// The same once the hub's lease ran out too, and the run waits for a host to take it over: the
+/// work is done, and is not done again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_that_ended_unreported_is_done_though_its_lease_ran_out() {
+    let runs = ended_unreported(true).await;
+    assert_eq!(
+        runs[0].message.as_deref(),
+        Some("taken over from laptop: it stopped renewing its lease")
+    );
+}
+
+/// Ends a run while the hub cannot be reached, restarts its daemon past the run's fence, and,
+/// when `lapsed`, past the hub's lease too; the job's runs once the hub has the run done in the
+/// session it had.
+async fn ended_unreported(lapsed: bool) -> Vec<ScheduleRun> {
     let tmp = tempfile::tempdir().unwrap();
     let hubs = TestClock::at("2027-01-15T02:59:00Z");
     let clock = TestClock::at("2027-01-15T02:59:00Z");
@@ -1613,17 +1632,22 @@ async fn a_run_that_ended_unreported_is_reported_after_a_restart_past_its_fence(
     laptop.runtime.kill().await;
     assert_eq!(hub.runs(&job_id).await[0].state, RunState::Running);
 
-    // Past the laptop's fence, and before the hub's clock lets the lease run out.
+    // Past the laptop's fence; the hub's clock stands still unless its lease is to run out.
     clock.set("2027-01-15T03:10:00Z");
+    if lapsed {
+        hubs.set("2027-01-15T03:10:00Z");
+        hub.runs_when(&job_id, |runs| runs[0].state == RunState::Pending)
+            .await;
+    }
     proxy.restore();
     let laptop = HostDaemon::start_with(&dir, "laptop", "alice", on(), config, options()).await;
     let runs = hub
         .runs_when(&job_id, |runs| runs[0].state == RunState::Done)
         .await;
     assert_eq!(runs[0].session_id.as_ref(), Some(&session), "{runs:?}");
-    assert_eq!(runs[0].message, None, "it was not handed over");
     assert_eq!(laptop.sessions().await, std::slice::from_ref(&session));
     assert_eq!(laptop.status(&session).await, SessionStatus::Idle);
+    runs
 }
 
 /// A second restart cuts the resumed turn short: it does not resume again, so the host gives
@@ -1866,6 +1890,66 @@ async fn a_stale_holder_is_withdrawn_and_cannot_finish_the_run() {
     let runs = hub.runs(&job_id).await;
     assert_eq!(runs[0].state, RunState::Running);
     assert_eq!(runs[0].host_id, Some(HostId::new("fresh")));
+}
+
+/// What the run's last host reports once its lease ran out: a run is done only with the session
+/// it was done in, and one that failed still waits for another host.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_late_end_counts_only_when_done_in_a_known_session() {
+    let tmp = tempfile::tempdir().unwrap();
+    let clock = TestClock::at("2027-01-15T02:59:00Z");
+    let hub = Hub::start(&tmp.path().join("hub"), 0, &clock).await;
+    let device = DeviceKey::generate().unwrap();
+    let mut host = replicating_as(&hub, "laptop", &device, true).await;
+    say(&mut host, &HostMessage::HostFacts(facts(&hub, 50))).await;
+    hub.online(&["laptop"]).await;
+    hub.enable().await;
+    let when = ScheduleTime::At(at("2027-01-16T00:00:00Z"));
+    let job_id = hub.add(job("Later", when, 3600)).await;
+    let run_id = hub.run_now(&job_id).await.run_id;
+    assert!(matches!(
+        next_message(&mut host).await,
+        HubMessage::OfferRun(_)
+    ));
+    let accept = HostMessage::AcceptRun {
+        run_id: run_id.clone(),
+    };
+    say(&mut host, &accept).await;
+    assert!(matches!(
+        next_message(&mut host).await,
+        HubMessage::RunLease { .. }
+    ));
+    drop(host);
+    clock.set("2027-01-15T03:10:00Z");
+    hub.runs_when(&job_id, |runs| runs[0].state == RunState::Pending)
+        .await;
+
+    // It sends no facts, so the run is not offered to it again.
+    let mut host = replicating_as(&hub, "laptop", &device, false).await;
+    let update = |update| HostMessage::RunUpdate {
+        run_id: run_id.clone(),
+        update,
+    };
+    let session_id = SessionId::new("session-1");
+    say(&mut host, &update(RunUpdate::Done)).await;
+    let started = RunUpdate::Started {
+        session_id: session_id.clone(),
+    };
+    say(&mut host, &update(started)).await;
+    let message = "its CLI crashed".to_owned();
+    say(&mut host, &update(RunUpdate::Failed { message })).await;
+    let runs = hub
+        .runs_when(&job_id, |runs| runs[0].session_id.is_some())
+        .await;
+    assert_eq!(runs[0].state, RunState::Pending, "{runs:?}");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(hub.runs(&job_id).await[0].state, RunState::Pending);
+
+    say(&mut host, &update(RunUpdate::Done)).await;
+    let runs = hub
+        .runs_when(&job_id, |runs| runs[0].state == RunState::Done)
+        .await;
+    assert_eq!(runs[0].session_id, Some(session_id));
 }
 
 /// The daemon as an agent drives it, for `schedule` only: a schedule command goes to the

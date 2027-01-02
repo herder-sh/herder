@@ -595,7 +595,8 @@ impl Schedules {
         })
     }
 
-    /// Records what `host` reports of a run it holds, and tells [`Self::on_run_end`] of a
+    /// Records what `host` reports of a run it holds, or held last while no other host has
+    /// taken the run since: work it did need not be done again. Tells [`Self::on_run_end`] of a
     /// job's run that ended, and [`Self::on_task_run`] of a task's run that started or ended.
     async fn update(&self, host: &HostId, run_id: RunId, update: RunUpdate) -> anyhow::Result<()> {
         let (holder, now) = (host.clone(), self.now());
@@ -603,7 +604,17 @@ impl Schedules {
             let Some(mut run) = store.run(&run_id)? else {
                 return Ok((None, None));
             };
-            if run.state != RunState::Running || run.host_id.as_ref() != Some(&holder) {
+            let waits = run.state == RunState::Pending;
+            let takes = match (run.state, &update) {
+                (RunState::Running, _) => true,
+                // Kept for the end that may follow it.
+                (RunState::Pending, RunUpdate::Started { .. }) => true,
+                // Without its session nobody could find what it did.
+                (RunState::Pending, RunUpdate::Done) => run.session_id.is_some(),
+                // One that failed is left for the host that takes it over.
+                _ => false,
+            };
+            if !takes || run.host_id.as_ref() != Some(&holder) {
                 return Ok((None, None));
             }
             let ends = !matches!(update, RunUpdate::Started { .. });
@@ -618,6 +629,8 @@ impl Schedules {
             match run.run_for.schedule_id() {
                 // A tracker task's run is in no job.
                 None if ends => Ok((None, Some(TaskRunEvent::Ended(run)))),
+                // A session that may be over by now is not announced.
+                None if waits => Ok((None, None)),
                 None => Ok((None, Some(TaskRunEvent::Started(run)))),
                 Some(schedule_id) if ends => {
                     Ok((store.schedule(schedule_id)?.map(|job| (job, run)), None))
@@ -1183,10 +1196,10 @@ fn end(run: &mut ScheduleRun, state: RunState, now: Timestamp, message: Option<S
 }
 
 /// Puts the running `run` up for another host to take over, noting `why` in its message. It
-/// keeps the host that held it, which makes its next offer a takeover.
+/// keeps the host that held it, which makes its next offer a takeover, and its session there,
+/// which that host may still report done.
 fn hand_over(run: &mut ScheduleRun, why: String) {
     run.state = RunState::Pending;
-    run.session_id = None;
     run.lease_until = None;
     note(run, why);
 }
@@ -2333,6 +2346,61 @@ mod tests {
         assert_eq!(pick(&hosts[2..]), None);
     }
 
+    /// A task's run whose lease ran out keeps the session its last host reports late, but the
+    /// task is not told it started: the session may be over, and another host's may follow.
+    #[tokio::test]
+    async fn a_late_start_of_a_tasks_run_is_kept_but_not_announced() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = HubStore::open(dir.path().join("hub.db")).unwrap();
+        let run = |id: &str, state| ScheduleRun {
+            run_id: RunId::new(id),
+            run_for: RunFor::Task(herder_protocol::TaskRef {
+                tracker: Tracker::Basecamp,
+                task_id: id.into(),
+                url: String::new(),
+            }),
+            fired_at: at("2027-01-15T02:30:00Z"),
+            state,
+            host_id: Some(HostId::new("laptop")),
+            session_id: None,
+            lease_until: None,
+            ended_at: None,
+            message: None,
+        };
+        store.put_run(&run("lapsed", RunState::Pending)).unwrap();
+        store.put_run(&run("held", RunState::Running)).unwrap();
+        let schedules = Schedules::new(
+            Arc::new(Mutex::new(store)),
+            Arc::new(Auth::open(dir.path()).unwrap()),
+            Arc::new(Fanout::default()),
+        );
+        let (tell, mut told) = mpsc::unbounded_channel();
+        schedules.on_task_run(tell);
+        let session = herder_protocol::SessionId::new("s");
+        for id in ["lapsed", "held"] {
+            let started = RunUpdate::Started {
+                session_id: session.clone(),
+            };
+            schedules
+                .update(&HostId::new("laptop"), RunId::new(id), started)
+                .await
+                .unwrap();
+        }
+        let lapsed = schedules
+            .store
+            .lock()
+            .unwrap()
+            .run(&RunId::new("lapsed"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(lapsed.session_id, Some(session));
+        let Some(TaskRunEvent::Started(announced)) = told.recv().await else {
+            panic!("the held run's start is announced");
+        };
+        assert_eq!(announced.run_id, RunId::new("held"));
+        assert!(told.try_recv().is_err());
+    }
+
     #[test]
     fn a_run_whose_lease_runs_out_is_handed_over_until_its_deadline() {
         let dir = tempfile::tempdir().unwrap();
@@ -2383,7 +2451,10 @@ mod tests {
         let handed = store.run(&RunId::new("in-time")).unwrap().unwrap();
         assert_eq!(handed.state, RunState::Pending);
         assert_eq!(handed.host_id, Some(HostId::new("laptop")));
-        assert_eq!(handed.session_id, None);
+        assert_eq!(
+            handed.session_id,
+            Some(herder_protocol::SessionId::new("s"))
+        );
         assert_eq!(
             handed.message.as_deref(),
             Some("taken over from laptop: it stopped renewing its lease")
