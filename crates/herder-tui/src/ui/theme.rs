@@ -15,9 +15,11 @@
 //!
 //! Two themes are built in: `herder` (dark and light) and `ansi`, the 16 named colours.
 //! `herder` takes the colour roles of the apps' design system (`apple/HerderKit/DESIGN.md`):
-//! neutral greys, one interactive blue (`primary`), attention amber for needs you and warnings
-//! (`warning`, `attention`), green for done (`success`), red for a failed state (`error`) and
-//! for what removes (`danger`). Meta text (`textMuted`) is a step stronger than the apps'
+//! one dark ramp of neutral greys, one interactive blue (`primary`), attention amber for needs
+//! you (`attention`, `warning`), red for a failed state (`error`) and for what removes
+//! (`danger`). Every other state (working, waiting, done, idle) and every usage bar is
+//! neutral: the glyph and the words tell them apart, so the one colour left means a person
+//! is needed. Meta text (`textMuted`) is a step stronger than the apps'
 //! tertiary, so it stays readable on a selected row's fill in a terminal. [`super::Ui`] names them as roles and [`super::Tone`] as
 //! meanings; views use those, not tokens.
 //!
@@ -452,8 +454,12 @@ mod tests {
     fn herder_takes_the_apps_roles() {
         // The values of apple/HerderKit's Theme.swift, so the TUI and the apps read alike.
         let dark = Theme::herder(Mode::Dark);
-        assert_eq!(dark.background, Color::Rgb(0x1e, 0x1e, 0x1e));
-        assert_eq!(dark.text, Color::Rgb(0xec, 0xec, 0xec));
+        assert_eq!(dark.background, Color::Rgb(0x16, 0x16, 0x16));
+        assert_eq!(dark.background_panel, Color::Rgb(0x26, 0x26, 0x26));
+        assert_eq!(dark.background_element, Color::Rgb(0x2e, 0x2e, 0x2e));
+        assert_eq!(dark.text, Color::Rgb(0xf2, 0xf2, 0xf2));
+        assert_eq!(dark.text_secondary, Color::Rgb(0x9a, 0x9a, 0x9a));
+        assert_eq!(dark.text_muted, Color::Rgb(0x80, 0x80, 0x80));
         assert_eq!(dark.primary, Color::Rgb(0x0a, 0x84, 0xff));
         assert_eq!(dark.attention, Color::Rgb(0xff, 0x9f, 0x0a));
         assert_eq!(dark.danger, Color::Rgb(0xff, 0x45, 0x3a));
@@ -461,18 +467,21 @@ mod tests {
         assert_eq!(light.background, Color::Rgb(0xff, 0xff, 0xff));
         assert_eq!(light.primary, Color::Rgb(0x00, 0x7a, 0xff));
         for theme in [&dark, &light] {
-            // Running is the accent, needs you and warnings one colour, done is success, a
-            // failed state and a destructive action alike red.
-            assert_eq!(theme.state(State::Running), theme.primary);
+            // Needs you is the one coloured state; a failed state and a destructive action
+            // alike red; working, waiting and done secondary, idle tertiary.
             assert_eq!(theme.state(State::NeedsYou), theme.warning);
-            assert_eq!(theme.state(State::Done), theme.success);
+            for state in [State::Running, State::Waiting, State::Done] {
+                assert_eq!(theme.state(state), theme.text_secondary, "{state:?}");
+            }
+            assert_eq!(theme.state(State::Idle), theme.text_muted);
             assert_eq!(theme.state(State::Error), theme.error);
             assert_eq!(theme.danger, theme.error);
             assert_eq!(theme.info, theme.primary);
             assert_eq!(theme.markdown_text, theme.text);
-            // Merged, a limit running low: neutral, as none needs an answer.
+            // Merged, a limit running low or reached: neutral, as none needs an answer.
             assert_eq!(theme.pr_merged, theme.text_secondary);
             assert_eq!(theme.usage_high, theme.text_secondary);
+            assert_eq!(theme.usage(100), theme.text_secondary);
         }
     }
 
@@ -481,8 +490,9 @@ mod tests {
         let ansi = Theme::ansi();
         assert_eq!(ansi.primary, Color::LightBlue);
         assert_eq!(ansi.attention, Color::Yellow);
-        assert_eq!(ansi.state(State::Running), Color::LightBlue);
-        assert_eq!(ansi.state(State::Done), Color::Green);
+        assert_eq!(ansi.state(State::Running), Color::Reset);
+        assert_eq!(ansi.state(State::Done), Color::Reset);
+        assert_eq!(ansi.usage(100), Color::Reset);
         assert_eq!(ansi.state(State::Waiting), Color::DarkGray);
         assert_eq!(ansi.state(State::Error), Color::Red);
         assert_eq!(ansi.danger, Color::Red);
@@ -519,7 +529,7 @@ mod tests {
         assert_eq!(indexed(Color::Reset), Color::Reset);
         assert_eq!(indexed(Color::Red), Color::Red);
         let theme = Theme::herder(Mode::Dark).at(Depth::Indexed);
-        assert_eq!(theme.background, Color::Indexed(234));
+        assert_eq!(theme.background, Color::Indexed(233));
         // Roles that differ stay apart.
         assert_ne!(theme.primary, theme.success);
         assert_ne!(theme.attention, theme.error);

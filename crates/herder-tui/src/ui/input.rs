@@ -52,7 +52,6 @@ pub struct Prompt<'a, 'b> {
     editor: &'a TextArea<'b>,
     meta: Option<Line<'a>>,
     focused: bool,
-    accent: Option<Color>,
     placeholder: Option<&'a str>,
     chips: Vec<Line<'a>>,
 }
@@ -67,7 +66,6 @@ impl<'a, 'b> Prompt<'a, 'b> {
             editor,
             meta: None,
             focused: false,
-            accent: None,
             placeholder: None,
             chips: Vec::new(),
         }
@@ -98,12 +96,6 @@ impl<'a, 'b> Prompt<'a, 'b> {
         self
     }
 
-    /// The border's colour with focus in place of the accent: `attention` for an answer, say.
-    pub fn accent(mut self, color: Color) -> Self {
-        self.accent = Some(color);
-        self
-    }
-
     /// Columns of text in a prompt `width` wide.
     pub fn text_width(width: u16) -> u16 {
         width.saturating_sub(FRAME).max(1)
@@ -127,10 +119,10 @@ impl<'a, 'b> Prompt<'a, 'b> {
         if area.height < 3 || area.width <= FRAME {
             return;
         }
-        let border = match (self.focused, self.accent) {
-            (true, Some(color)) => color,
-            (true, None) => theme.primary,
-            (false, _) => theme.border,
+        let border = if self.focused {
+            theme.primary
+        } else {
+            theme.border
         };
         fill(buf, area, ui.base());
         Block::bordered()
@@ -495,7 +487,7 @@ mod tests {
 
     fn editor(text: &str) -> TextArea<'static> {
         let mut editor = TextArea::from(text.lines());
-        editor.set_placeholder_text("Write a prompt…");
+        editor.set_placeholder_text("Ask for changes, or describe what to build");
         editor
     }
 
@@ -533,10 +525,7 @@ mod tests {
                         height: 3,
                         ..area
                     };
-                    Prompt::new(ui, &answer)
-                        .accent(ui.theme.attention)
-                        .focused(true)
-                        .render(last, buf);
+                    Prompt::new(ui, &answer).focused(true).render(last, buf);
                 })
             });
         }

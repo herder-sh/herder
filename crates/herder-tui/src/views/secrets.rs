@@ -405,7 +405,7 @@ fn dialog(
                 };
                 let mut parts = vec![Part::Line(Line::styled(
                     removal.question.clone(),
-                    ui.tone(Tone::Warning),
+                    ui.strong(),
                 ))];
                 parts.push(Part::Line(Line::default()));
                 parts.extend(text(&removal.scope, ui.text()));

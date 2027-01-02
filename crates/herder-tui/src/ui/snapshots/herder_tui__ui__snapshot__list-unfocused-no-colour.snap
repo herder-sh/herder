@@ -4,7 +4,7 @@ expression: dump(&buffer)
 ---
 |    escalated: exceeds authority             |
 |    Which heading level should the API page… |
-|  ✗ deploy-preview · infra               box |
+|  ✕ deploy-preview · infra               box |
 |▶ ✓ fix-login · app                      box |
 
  0   0..45  fg=Reset bg=Reset

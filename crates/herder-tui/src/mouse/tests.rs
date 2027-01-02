@@ -164,7 +164,7 @@ fn a_tap_on_a_machine_selects_it_without_opening_anything() {
         let row = if size.0 < crate::views::NARROW {
             "! box"
         } else {
-            "◉ box"
+            "● box"
         };
         tap(&mut app, size, row);
         assert_eq!(
@@ -213,8 +213,8 @@ fn the_wheel_scrolls_the_view_under_the_pointer() {
 fn a_tap_on_allow_or_deny_answers_the_approval() {
     for size in SIZES {
         for (label, decision) in [
-            (" allow ", ApprovalDecision::Allow),
-            (" deny ", ApprovalDecision::Deny),
+            (" Allow ", ApprovalDecision::Allow),
+            (" Deny ", ApprovalDecision::Deny),
         ] {
             let mut app = open_s2(vec![
                 fake::started("turn-1"),
@@ -262,7 +262,7 @@ fn the_bar_stops_a_turn_and_sends_the_composer_on_a_phone() {
     };
     assert_eq!(tap(&mut app, size, "^c stop"), [on("s2", interrupt)]);
     // A tap on the composer writes in it; the bar then sends.
-    tap(&mut app, size, "Write a prompt");
+    tap(&mut app, size, "Ask for changes");
     assert_eq!(app.focus, Focus::Composer);
     fake::type_text(&mut app, "go on");
     let effects = tap(&mut app, size, "⏎ send");

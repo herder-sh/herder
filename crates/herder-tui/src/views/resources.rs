@@ -21,8 +21,9 @@ use crate::ui::state::State;
 /// Containers listed in the strip; the rest are counted.
 const CONTAINER_ROWS: usize = 3;
 
-/// The share of the last 10 seconds above which pressure shows in yellow.
-const PRESSURE_WARN: f64 = 10.0;
+/// The share of the last 10 seconds every task stalled on memory, from which a person has to
+/// act: only then does the stall take the attention colour.
+const MEMORY_STALL_ACT: f64 = 10.0;
 
 /// The machine row's load figures, each `label value`: CPU, memory, the worst pressure and
 /// turns of the cap; in `compact` rows CPU and memory only.
@@ -62,18 +63,9 @@ pub(super) fn pairs(ui: Ui, machine: &Machine) -> Vec<(&'static str, Span<'stati
             .cpu_some
             .max(pressure.memory_some)
             .max(pressure.io_some);
-        let style = if worst > PRESSURE_WARN {
-            ui.tone(Tone::Warning)
-        } else {
-            ui.text()
-        };
-        pairs.push(("psi", Span::styled(format!("{worst:.0}%"), style)));
+        pairs.push(("psi", Span::styled(format!("{worst:.0}%"), ui.text())));
     }
-    let style = if host.constraint.is_some() {
-        ui.tone(Tone::Warning)
-    } else {
-        ui.text()
-    };
+    let style = ui.text();
     pairs.push((
         "turns",
         Span::styled(format!("{}/{}", host.running_turns, host.max_turns), style),
@@ -114,21 +106,26 @@ pub(super) fn facts(ui: Ui, machine: &Machine) -> Vec<(&'static str, String, Sty
     ];
     match &host.pressure {
         Some(p) => {
-            let worst = p.cpu_some.max(p.memory_some).max(p.io_some);
             facts.push((
                 "pressure",
                 format!(
                     "cpu {:.0}% mem {:.0}% io {:.0}%",
                     p.cpu_some, p.memory_some, p.io_some
                 ),
-                warn_above(ui, worst, PRESSURE_WARN),
+                ui.secondary(),
             ));
-            // Every task stalled at once: the machine is close to freezing.
+            // Every task stalled at once; past the threshold the machine is close to
+            // freezing, and a person has to free memory.
             if p.memory_full >= 1.0 {
+                let style = if p.memory_full >= MEMORY_STALL_ACT {
+                    ui.tone(Tone::Warning)
+                } else {
+                    ui.secondary()
+                };
                 facts.push((
                     "memory stall",
                     format!("{:.0}% of the last 10 s", p.memory_full),
-                    ui.failure(),
+                    style,
                 ));
             }
         }
@@ -140,7 +137,8 @@ pub(super) fn facts(ui: Ui, machine: &Machine) -> Vec<(&'static str, String, Sty
     }
     facts.push(("turns", turns, plain));
     let (binds, style) = match host.constraint {
-        Some(constraint) => (constraint_name(constraint), ui.tone(Tone::Warning)),
+        // Turns held back start on their own once there is room: a wait, not a warning.
+        Some(constraint) => (constraint_name(constraint), ui.secondary()),
         None => ("nothing: room for another turn", ui.muted()),
     };
     facts.push(("binds", binds.to_owned(), style));
@@ -213,11 +211,11 @@ pub(super) fn lines(app: &App, compact: bool) -> Vec<Line<'static>> {
                 ),
                 Span::styled(
                     format!(
-                        "waiting for limit reset{}{} UTC",
+                        "Waiting for the usage limit{}until {} UTC",
                         ui.glyphs.separator,
                         at.strftime("%H:%M")
                     ),
-                    ui.text(),
+                    ui.secondary(),
                 ),
             ]));
         } else {
@@ -241,7 +239,7 @@ fn waiting(ui: Ui, host: Option<&HostResources>, compact: bool) -> Line<'static>
             format!("{} ", ui.glyphs.state(State::Waiting)),
             Style::new().fg(ui.theme.state_waiting),
         ),
-        Span::styled("waiting for capacity", ui.text()),
+        Span::styled("Waiting for its turn", ui.secondary()),
     ];
     if let Some(host) = host {
         let mut why = format!(
@@ -277,15 +275,15 @@ fn usage_lines(
             Span::styled(processes, ui.text()),
         ]);
         if session.status == SessionStatus::Archived {
-            spans.push(Span::styled("  left running", ui.tone(Tone::Warning)));
+            spans.push(Span::styled("  left running", ui.secondary()));
         }
         lines.push(Line::from(spans));
     }
     for container in usage.containers.iter().take(CONTAINER_ROWS) {
         let (mark, color) = match container.state {
-            ContainerState::Running => (ui.glyphs.connected, theme.success),
+            ContainerState::Running => (ui.glyphs.connected, theme.text_secondary),
             ContainerState::Restarting | ContainerState::Paused | ContainerState::Created => {
-                (ui.glyphs.connecting, theme.warning)
+                (ui.glyphs.connecting, theme.text_muted)
             }
             ContainerState::Removing | ContainerState::Exited => {
                 (ui.glyphs.state(State::Idle), theme.state_idle)
@@ -372,12 +370,4 @@ pub(super) fn bytes(bytes: u64) -> String {
 /// `bytes` in GiB with one decimal, without the unit.
 pub(super) fn gib(bytes: u64) -> String {
     format!("{}.{}", bytes / GIB, bytes % GIB * 10 / GIB)
-}
-
-fn warn_above(ui: Ui, value: f64, limit: f64) -> Style {
-    if value > limit {
-        ui.tone(Tone::Warning)
-    } else {
-        ui.muted()
-    }
 }

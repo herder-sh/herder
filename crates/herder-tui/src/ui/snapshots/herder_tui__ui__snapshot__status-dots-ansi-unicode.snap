@@ -2,16 +2,16 @@
 source: crates/herder-tui/src/ui/snapshot.rs
 expression: dump(&buffer)
 ---
-| ◉ needs you        |
-| ✗ error            |
-| ✓ done             |
-| ● running          |
-| ◌ waiting          |
-| ○ idle             |
-| ▪ archived         |
-| → moved            |
-| · unknown          |
-| ◉ ✗ ✓ ● ◌ ○ ▪ → ·  |
+| ● Needs you        |
+| ✕ Failed           |
+| ✓ Done             |
+| ⠋ Working          |
+| ◷ Waiting          |
+| ○ Idle             |
+| ▪ Archived         |
+| → Moved            |
+| · Unknown          |
+| ● ✕ ✓ ⠋ ◷ ○ ▪ → ·  |
 
  0   0..1   fg=Reset bg=Reset
  0   1..2   fg=Yellow bg=Reset BOLD
@@ -19,12 +19,8 @@ expression: dump(&buffer)
  1   0..1   fg=Reset bg=Reset
  1   1..2   fg=Red bg=Reset
  1   2..20  fg=Reset bg=Reset
- 2   0..1   fg=Reset bg=Reset
- 2   1..2   fg=Green bg=Reset
- 2   2..20  fg=Reset bg=Reset
- 3   0..1   fg=Reset bg=Reset
- 3   1..2   fg=LightBlue bg=Reset
- 3   2..20  fg=Reset bg=Reset
+ 2   0..20  fg=Reset bg=Reset
+ 3   0..20  fg=Reset bg=Reset
  4   0..1   fg=Reset bg=Reset
  4   1..2   fg=DarkGray bg=Reset
  4   2..20  fg=Reset bg=Reset
@@ -44,11 +40,7 @@ expression: dump(&buffer)
  9   1..2   fg=Yellow bg=Reset BOLD
  9   2..3   fg=Reset bg=Reset
  9   3..4   fg=Red bg=Reset
- 9   4..5   fg=Reset bg=Reset
- 9   5..6   fg=Green bg=Reset
- 9   6..7   fg=Reset bg=Reset
- 9   7..8   fg=LightBlue bg=Reset
- 9   8..9   fg=Reset bg=Reset
+ 9   4..9   fg=Reset bg=Reset
  9   9..10  fg=DarkGray bg=Reset
  9  10..11  fg=Reset bg=Reset
  9  11..12  fg=DarkGray bg=Reset

@@ -156,7 +156,10 @@ const SCENES: [Scene; 50] = [
     ("attach-error", |theme, _, width, height| {
         let mut app = fake::chat();
         attached(&mut app, Ok(348_160));
-        attached(&mut app, Err("raw.png: 7.4 MB, over the 5 MB limit"));
+        attached(
+            &mut app,
+            Err("raw.png is 7.4 MB; images can be up to 5 MB."),
+        );
         fake::type_text(&mut app, "the sidebar overlaps the list here");
         app_buffer(app, theme, width, height)
     }),

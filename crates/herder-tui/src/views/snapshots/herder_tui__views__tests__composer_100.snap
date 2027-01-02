@@ -3,9 +3,9 @@ source: crates/herder-tui/src/views/tests.rs
 expression: "rows.join(\"\\n\")"
 ---
                          │  ╭───────────────────────────────────────────────────────────────────╮   
-                         │  │   Write a prompt…                                                 │   
+                         │  │   Ask for changes, or describe what to build                      │   
                          │  │                                                                   │   
  ─────────────────────── │  ╰───────────────────────────────────────────────────────────────────╯   
- + new            ≡ menu │    ⠋ working · 1m 12s                full access  claude-main 5h 38%     
+ + new            ≡ menu │    ⠋ Working · 1m 12s      full access  claude-main Session 38% used     
 ─────────────────────────┴───────────────────────────────────────────────────────────────────────── 
   PROMPT   enter send  alt+enter newline  / commands  @ mention  ctrl+x ? help               ● box

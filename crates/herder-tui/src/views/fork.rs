@@ -65,7 +65,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, hits: &mut Hits) {
     if let Some(dead) = app.fleet_host(&dialog.session).filter(|host| !host.online) {
         source.insert(
             0,
-            Span::styled(format!("{} ", ui.glyphs.disconnected), ui.failure()),
+            Span::styled(format!("{} ", ui.glyphs.disconnected), ui.muted()),
         );
         source.push(Span::styled(
             format!(

@@ -191,7 +191,7 @@ const SESSION_GONE: &str = "prompt not sent: its session is gone";
 impl Default for Compose {
     fn default() -> Self {
         Self {
-            editor: editor("Write a prompt…"),
+            editor: editor("Ask for changes, or describe what to build"),
             palette: None,
             dialog: None,
             errors: HashMap::new(),
@@ -218,13 +218,13 @@ impl Default for Compose {
 impl Compose {
     /// Replaces the prompt's text, the cursor at its end.
     pub fn set_text(&mut self, text: &str) {
-        self.editor = editor("Write a prompt…");
+        self.editor = editor("Ask for changes, or describe what to build");
         self.editor.insert_str(text);
     }
 
     /// Empties the prompt.
     pub fn clear(&mut self) {
-        self.editor = editor("Write a prompt…");
+        self.editor = editor("Ask for changes, or describe what to build");
         self.pastes.clear();
         self.images.clear();
         self.send_loaded = None;
@@ -257,7 +257,7 @@ impl Compose {
         let last = self.held.iter().map(|(_, draft)| draft.id).max();
         let mut draft = Draft {
             id: last.unwrap_or(0).max(self.prompt) + 1,
-            editor: editor("Write a prompt…"),
+            editor: editor("Ask for changes, or describe what to build"),
             pastes: Vec::new(),
             images: Vec::new(),
             loading: 0,

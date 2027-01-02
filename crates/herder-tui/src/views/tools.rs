@@ -585,8 +585,8 @@ fn todo_lines(b: &mut Builder, input: &Value) {
     let ui = b.ui;
     for (text, status) in todos(input) {
         let (mark, mark_style, text_style) = match status.as_str() {
-            "completed" => (ui.glyphs.check_pass, ui.tone(Tone::Success), ui.muted()),
-            "in_progress" => (ui.glyphs.bullet, ui.tone(Tone::Warning), ui.text()),
+            "completed" => (ui.glyphs.check_pass, ui.secondary(), ui.muted()),
+            "in_progress" => (ui.glyphs.bullet, ui.secondary(), ui.text()),
             _ => (" ", ui.muted(), ui.text()),
         };
         let line = Line::from(vec![
@@ -907,8 +907,8 @@ pub(super) fn pr_state(ui: Ui, pr: &PullRequest) -> Vec<Span<'static>> {
     };
     let (check, check_color) = match pr.ci {
         CiStatus::None => (ui.glyphs.check_none, theme.text_muted),
-        CiStatus::Pending => (ui.glyphs.check_pending, theme.warning),
-        CiStatus::Passing => (ui.glyphs.check_pass, theme.success),
+        CiStatus::Pending => (ui.glyphs.check_pending, theme.text_secondary),
+        CiStatus::Passing => (ui.glyphs.check_pass, theme.text_secondary),
         CiStatus::Failing => (ui.glyphs.check_fail, theme.error),
     };
     vec![

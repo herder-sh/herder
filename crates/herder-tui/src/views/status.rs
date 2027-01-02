@@ -22,7 +22,6 @@ use crate::machines::PanelEdit;
 use crate::mouse::{self, Click, Hits};
 use crate::nav::Mode;
 use crate::secrets::Pick;
-use crate::ui::Tone;
 use crate::ui::badge;
 use crate::ui::hints::{Hint, ModeBar};
 use crate::ui::state::{self, State};
@@ -43,11 +42,13 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, hits: &mut Hits) {
     let waiting = app.waiting().len();
     if let Some(notice) = &app.notice {
         lead.push(Span::raw(" ".repeat(GAP)));
-        lead.push(Span::styled(notice.clone(), ui.tone(Tone::Warning)));
+        lead.push(Span::styled(notice.clone(), ui.secondary()));
     } else if waiting > 0 && app.focus != Focus::Inbox {
+        // The needs-you count as every app says it: the words, the dot, then the number.
         lead.push(Span::raw(" ".repeat(GAP)));
+        lead.push(Span::styled("Needs you ", ui.secondary()));
         lead.push(state::dot(ui, State::NeedsYou));
-        lead.push(Span::styled(format!(" {waiting} waiting"), ui.secondary()));
+        lead.push(Span::styled(format!(" {waiting}"), ui.secondary()));
     }
     let hints = hints(app);
     let shown: Vec<Hint> = hints.iter().map(|(hint, _)| hint.clone()).collect();

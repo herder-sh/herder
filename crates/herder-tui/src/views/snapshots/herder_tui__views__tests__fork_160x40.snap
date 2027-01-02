@@ -2,20 +2,20 @@
 source: crates/herder-tui/src/views/tests.rs
 expression: terminal.backend()
 ---
-" herder        inbox 0 « │  chat   tasks   prs   term                                                                │ ○ docs                             idle  "
+" herder        inbox 0 « │  chat   tasks   prs   term                                                                │ ○ docs                             Idle  "
 "                         │                                                                                           │ herder/docs · hub · ~/src/app            "
 " machines     by machine │                                                                                           │ claude-main · claude-opus · ask          "
 "  ○ hub                  │                                                                                           │                                          "
 "    ├ ○ devbox           │                                                                                           │                                          "
 "    │ ├ ○ app · api      │                                                                                           │                                          "
 "    │ └ ○ app · login    │                                                                                           │                                          "
-"    └ ○ laptop   offline │                                                                                           │                                          "
+"    └ ○ laptop   Offline │                                                                                           │                                          "
 "▶     └ ○ app · docs     │                                                                                           │                                          "
 "                         │                                                                                           │                                          "
 "                         │                                                                                           │                                          "
 "                         │                       ┌ fork · app · docs ────────────────────────────────── esc ┐        │                                          "
 "                         │                       │                                                          │        │                                          "
-"                         │                       │  ✗ on laptop · offline, last seen 2h 5m ago              │        │                                          "
+"                         │                       │  ○ on laptop · offline, last seen 2h 5m ago              │        │                                          "
 "                         │                       │                                                          │        │                                          "
 "                         │                       │  No host is paired here with you as its owner. Run on    │        │                                          "
 "                         │                       │  the host to fork it onto:                               │        │                                          "

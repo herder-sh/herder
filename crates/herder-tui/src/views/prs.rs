@@ -25,7 +25,6 @@ use crate::mouse::{Click, Hits, List as Rows, Wheel};
 use crate::palette::search_line;
 use crate::projects::Grouping;
 use crate::session::Session;
-use crate::ui::Tone;
 use crate::ui::Ui;
 use crate::ui::dialog::{Dialog, Size};
 use crate::ui::hints::Hint;
@@ -329,9 +328,9 @@ fn state_style(ui: Ui, state: PrState) -> Style {
 fn check(ui: Ui, passed: Option<bool>, pending: bool) -> (&'static str, Style) {
     let glyphs = ui.glyphs;
     match (passed, pending) {
-        (Some(true), _) => (glyphs.check_pass, ui.tone(Tone::Success)),
+        (Some(true), _) => (glyphs.check_pass, ui.secondary()),
         (Some(false), _) => (glyphs.check_fail, ui.failure()),
-        (None, true) => (glyphs.check_pending, ui.tone(Tone::Warning)),
+        (None, true) => (glyphs.check_pending, ui.secondary()),
         (None, false) => (glyphs.check_none, ui.muted()),
     }
 }

@@ -9,7 +9,7 @@ expression: dump(&buffer)
 |│  search   cl                              │|
 |│                                           │|
 |│  same provider · conversation continues   │|
-|│   ● claude-main                   5h 38%  │|
+|│   ⠋ claude-main                   5h 38%  │|
 |│ ▶ ○ claude-alt                     5h 4%  │|
 |│                                           │|
 |│  other provider · replays the transcript  │|
@@ -54,7 +54,7 @@ expression: dump(&buffer)
  7   1..2   fg=#1d1d1f bg=#f7f7f7
  7   2..3   fg=#007aff bg=#f7f7f7
  7   3..4   fg=#1d1d1f bg=#f7f7f7
- 7   4..5   fg=#007aff bg=#f7f7f7
+ 7   4..5   fg=#6e6e73 bg=#f7f7f7
  7   5..36  fg=#1d1d1f bg=#f7f7f7
  7  36..42  fg=#7a7a7e bg=#f7f7f7
  7  42..44  fg=#1d1d1f bg=#f7f7f7
@@ -63,7 +63,7 @@ expression: dump(&buffer)
  8   1..2   fg=#1d1d1f bg=#f7f7f7
  8   2..3   fg=#007aff bg=#e8e8e8
  8   3..4   fg=#1d1d1f bg=#e8e8e8
- 8   4..5   fg=#c7c7cc bg=#e8e8e8 BOLD
+ 8   4..5   fg=#7a7a7e bg=#e8e8e8 BOLD
  8   5..16  fg=#1d1d1f bg=#e8e8e8 BOLD
  8  16..37  fg=#1d1d1f bg=#e8e8e8
  8  37..42  fg=#7a7a7e bg=#e8e8e8
@@ -82,7 +82,7 @@ expression: dump(&buffer)
 11   1..2   fg=#1d1d1f bg=#f7f7f7
 11   2..3   fg=#007aff bg=#f7f7f7
 11   3..4   fg=#1d1d1f bg=#f7f7f7
-11   4..5   fg=#c7c7cc bg=#f7f7f7
+11   4..5   fg=#7a7a7e bg=#f7f7f7
 11   5..35  fg=#1d1d1f bg=#f7f7f7
 11  35..42  fg=#7a7a7e bg=#f7f7f7
 11  42..44  fg=#1d1d1f bg=#f7f7f7

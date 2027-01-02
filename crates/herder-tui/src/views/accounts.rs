@@ -30,7 +30,6 @@ use crate::account_screen::{self, AccountScreen, Pick, Removing};
 use crate::app::App;
 use crate::mouse::{Click, Hits, List as Rows, Wheel};
 use crate::removal::Removal;
-use crate::ui::Tone;
 use crate::ui::dialog::{Dialog, Size};
 use crate::ui::hints::Hint;
 use crate::ui::list::{ListView, Row};
@@ -237,7 +236,7 @@ fn remove_dialog(frame: &mut Frame, area: Rect, app: &App, removing: &Removing, 
             format!("remove from {machine}"),
         ),
     };
-    let mut lines = wrapped(&question, ui.tone(Tone::Warning));
+    let mut lines = wrapped(&question, ui.strong());
     lines.push(Line::default());
     lines.extend(wrapped(&scope, ui.text()));
     lines.extend(wrapped(&consequence, ui.muted()));
@@ -441,7 +440,7 @@ fn window_lines(
     let resets = window.resets_at.map(|at| resets(at, now, columns.compact));
     let label_span = Span::styled(format!("  {label:<label_width$}  "), ui.muted());
     // The indent and gap round the label, and the share after the bar.
-    let fixed = u16::try_from(2 + label_width + 2 + 5).unwrap_or(u16::MAX);
+    let fixed = u16::try_from(2 + label_width + 2).map_or(u16::MAX, |fixed| fixed + usage::SHARE);
     let resets_width = u16::try_from(GAP + columns.resets).unwrap_or(u16::MAX);
     let beside = width.saturating_sub(fixed + resets_width);
     let mut first = vec![label_span];

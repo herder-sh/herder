@@ -15,65 +15,65 @@ expression: dump(&buffer)
 |  o write tests - app                                                                           box |
 |                                                                                                    |
 
- 0   0..1   fg=#ececec bg=#1e1e1e
- 0   1..10  fg=#ececec bg=#1e1e1e BOLD
- 0  10..91  fg=#ececec bg=#1e1e1e
- 0  91..99  fg=#858585 bg=#1e1e1e
- 0  99..100 fg=#ececec bg=#1e1e1e
- 1   0..1   fg=#0a84ff bg=#3a3a3a
- 1   1..2   fg=#ececec bg=#3a3a3a
- 1   2..3   fg=#ff9f0a bg=#3a3a3a BOLD
- 1   3..8   fg=#ececec bg=#3a3a3a BOLD
- 1   8..14  fg=#858585 bg=#3a3a3a BOLD
- 1  14..96  fg=#ececec bg=#3a3a3a
- 1  96..99  fg=#858585 bg=#3a3a3a
- 1  99..100 fg=#ececec bg=#3a3a3a
- 2   0..4   fg=#ececec bg=#3a3a3a
- 2   4..99  fg=#858585 bg=#3a3a3a
- 2  99..100 fg=#ececec bg=#3a3a3a
- 3   0..100 fg=#ececec bg=#3a3a3a
- 4   0..1   fg=#0a84ff bg=#1e1e1e
- 4   1..2   fg=#ececec bg=#1e1e1e
- 4   2..3   fg=#ff453a bg=#1e1e1e
- 4   3..18  fg=#ececec bg=#1e1e1e
- 4  18..26  fg=#858585 bg=#1e1e1e
- 4  26..96  fg=#ececec bg=#1e1e1e
- 4  96..99  fg=#858585 bg=#1e1e1e
- 4  99..100 fg=#ececec bg=#1e1e1e
- 5   0..1   fg=#0a84ff bg=#1e1e1e
- 5   1..2   fg=#ececec bg=#1e1e1e
- 5   2..3   fg=#30d158 bg=#1e1e1e
- 5   3..13  fg=#ececec bg=#1e1e1e
- 5  13..19  fg=#858585 bg=#1e1e1e
- 5  19..96  fg=#ececec bg=#1e1e1e
- 5  96..99  fg=#858585 bg=#1e1e1e
- 5  99..100 fg=#ececec bg=#1e1e1e
- 6   0..1   fg=#0a84ff bg=#1e1e1e
- 6   1..2   fg=#ececec bg=#1e1e1e
- 6   2..3   fg=#0a84ff bg=#1e1e1e
- 6   3..52  fg=#ececec bg=#1e1e1e
- 6  52..61  fg=#858585 bg=#1e1e1e
- 6  61..97  fg=#ececec bg=#1e1e1e
- 6  97..99  fg=#858585 bg=#1e1e1e
- 6  99..100 fg=#ececec bg=#1e1e1e
- 7   0..100 fg=#ececec bg=#1e1e1e
- 8   0..1   fg=#ececec bg=#1e1e1e
- 8   1..5   fg=#ececec bg=#1e1e1e BOLD
- 8   5..100 fg=#ececec bg=#1e1e1e
- 9   0..1   fg=#0a84ff bg=#1e1e1e
- 9   1..2   fg=#ececec bg=#1e1e1e
- 9   2..3   fg=#8e8e93 bg=#1e1e1e
- 9   3..10  fg=#ececec bg=#1e1e1e
- 9  10..16  fg=#858585 bg=#1e1e1e
- 9  16..97  fg=#ececec bg=#1e1e1e
- 9  97..99  fg=#858585 bg=#1e1e1e
- 9  99..100 fg=#ececec bg=#1e1e1e
-10   0..1   fg=#0a84ff bg=#1e1e1e
-10   1..2   fg=#ececec bg=#1e1e1e
-10   2..3   fg=#5a5a5a bg=#1e1e1e
-10   3..15  fg=#ececec bg=#1e1e1e
-10  15..21  fg=#858585 bg=#1e1e1e
-10  21..96  fg=#ececec bg=#1e1e1e
-10  96..99  fg=#858585 bg=#1e1e1e
-10  99..100 fg=#ececec bg=#1e1e1e
-11   0..100 fg=#ececec bg=#1e1e1e
+ 0   0..1   fg=#f2f2f2 bg=#161616
+ 0   1..10  fg=#f2f2f2 bg=#161616 BOLD
+ 0  10..91  fg=#f2f2f2 bg=#161616
+ 0  91..99  fg=#808080 bg=#161616
+ 0  99..100 fg=#f2f2f2 bg=#161616
+ 1   0..1   fg=#0a84ff bg=#2e2e2e
+ 1   1..2   fg=#f2f2f2 bg=#2e2e2e
+ 1   2..3   fg=#ff9f0a bg=#2e2e2e BOLD
+ 1   3..8   fg=#f2f2f2 bg=#2e2e2e BOLD
+ 1   8..14  fg=#808080 bg=#2e2e2e BOLD
+ 1  14..96  fg=#f2f2f2 bg=#2e2e2e
+ 1  96..99  fg=#808080 bg=#2e2e2e
+ 1  99..100 fg=#f2f2f2 bg=#2e2e2e
+ 2   0..4   fg=#f2f2f2 bg=#2e2e2e
+ 2   4..99  fg=#808080 bg=#2e2e2e
+ 2  99..100 fg=#f2f2f2 bg=#2e2e2e
+ 3   0..100 fg=#f2f2f2 bg=#2e2e2e
+ 4   0..1   fg=#0a84ff bg=#161616
+ 4   1..2   fg=#f2f2f2 bg=#161616
+ 4   2..3   fg=#ff453a bg=#161616
+ 4   3..18  fg=#f2f2f2 bg=#161616
+ 4  18..26  fg=#808080 bg=#161616
+ 4  26..96  fg=#f2f2f2 bg=#161616
+ 4  96..99  fg=#808080 bg=#161616
+ 4  99..100 fg=#f2f2f2 bg=#161616
+ 5   0..1   fg=#0a84ff bg=#161616
+ 5   1..2   fg=#f2f2f2 bg=#161616
+ 5   2..3   fg=#9a9a9a bg=#161616
+ 5   3..13  fg=#f2f2f2 bg=#161616
+ 5  13..19  fg=#808080 bg=#161616
+ 5  19..96  fg=#f2f2f2 bg=#161616
+ 5  96..99  fg=#808080 bg=#161616
+ 5  99..100 fg=#f2f2f2 bg=#161616
+ 6   0..1   fg=#0a84ff bg=#161616
+ 6   1..2   fg=#f2f2f2 bg=#161616
+ 6   2..3   fg=#9a9a9a bg=#161616
+ 6   3..52  fg=#f2f2f2 bg=#161616
+ 6  52..61  fg=#808080 bg=#161616
+ 6  61..97  fg=#f2f2f2 bg=#161616
+ 6  97..99  fg=#808080 bg=#161616
+ 6  99..100 fg=#f2f2f2 bg=#161616
+ 7   0..100 fg=#f2f2f2 bg=#161616
+ 8   0..1   fg=#f2f2f2 bg=#161616
+ 8   1..5   fg=#f2f2f2 bg=#161616 BOLD
+ 8   5..100 fg=#f2f2f2 bg=#161616
+ 9   0..1   fg=#0a84ff bg=#161616
+ 9   1..2   fg=#f2f2f2 bg=#161616
+ 9   2..3   fg=#9a9a9a bg=#161616
+ 9   3..10  fg=#f2f2f2 bg=#161616
+ 9  10..16  fg=#808080 bg=#161616
+ 9  16..97  fg=#f2f2f2 bg=#161616
+ 9  97..99  fg=#808080 bg=#161616
+ 9  99..100 fg=#f2f2f2 bg=#161616
+10   0..1   fg=#0a84ff bg=#161616
+10   1..2   fg=#f2f2f2 bg=#161616
+10   2..3   fg=#808080 bg=#161616
+10   3..15  fg=#f2f2f2 bg=#161616
+10  15..21  fg=#808080 bg=#161616
+10  21..96  fg=#f2f2f2 bg=#161616
+10  96..99  fg=#808080 bg=#161616
+10  99..100 fg=#f2f2f2 bg=#161616
+11   0..100 fg=#f2f2f2 bg=#161616

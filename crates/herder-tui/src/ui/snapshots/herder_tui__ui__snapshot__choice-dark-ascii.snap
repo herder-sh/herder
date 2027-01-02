@@ -6,17 +6,17 @@ expression: dump(&buffer)
 |                                             |
 |mode      ask  < >                           |
 
- 0   0..7   fg=#0a84ff bg=#1e1e1e BOLD
- 0   7..9   fg=#ececec bg=#1e1e1e
- 0   9..23  fg=#ececec bg=#3a3a3a
- 0  23..24  fg=#0a84ff bg=#3a3a3a
- 0  24..25  fg=#ececec bg=#3a3a3a
- 0  25..26  fg=#0a84ff bg=#3a3a3a
- 0  26..45  fg=#ececec bg=#3a3a3a
- 1   0..45  fg=#ececec bg=#1e1e1e
- 2   0..4   fg=#858585 bg=#1e1e1e
- 2   4..15  fg=#ececec bg=#1e1e1e
- 2  15..16  fg=#858585 bg=#1e1e1e
- 2  16..17  fg=#ececec bg=#1e1e1e
- 2  17..18  fg=#858585 bg=#1e1e1e
- 2  18..45  fg=#ececec bg=#1e1e1e
+ 0   0..7   fg=#0a84ff bg=#161616 BOLD
+ 0   7..9   fg=#f2f2f2 bg=#161616
+ 0   9..23  fg=#f2f2f2 bg=#2e2e2e
+ 0  23..24  fg=#0a84ff bg=#2e2e2e
+ 0  24..25  fg=#f2f2f2 bg=#2e2e2e
+ 0  25..26  fg=#0a84ff bg=#2e2e2e
+ 0  26..45  fg=#f2f2f2 bg=#2e2e2e
+ 1   0..45  fg=#f2f2f2 bg=#161616
+ 2   0..4   fg=#808080 bg=#161616
+ 2   4..15  fg=#f2f2f2 bg=#161616
+ 2  15..16  fg=#808080 bg=#161616
+ 2  16..17  fg=#f2f2f2 bg=#161616
+ 2  17..18  fg=#808080 bg=#161616
+ 2  18..45  fg=#f2f2f2 bg=#161616

@@ -7,23 +7,23 @@ expression: dump(&buffer)
 |  x deploy-preview - infra               box |
 |> v fix-login - app                      box |
 
- 0   0..4   fg=#ececec bg=#1e1e1e
- 0   4..44  fg=#858585 bg=#1e1e1e
- 0  44..45  fg=#ececec bg=#1e1e1e
- 1   0..45  fg=#ececec bg=#1e1e1e
- 2   0..1   fg=#858585 bg=#1e1e1e
- 2   1..2   fg=#ececec bg=#1e1e1e
- 2   2..3   fg=#ff453a bg=#1e1e1e
- 2   3..18  fg=#ececec bg=#1e1e1e
- 2  18..26  fg=#858585 bg=#1e1e1e
- 2  26..41  fg=#ececec bg=#1e1e1e
- 2  41..44  fg=#858585 bg=#1e1e1e
- 2  44..45  fg=#ececec bg=#1e1e1e
- 3   0..1   fg=#858585 bg=#1e1e1e
- 3   1..2   fg=#ececec bg=#1e1e1e
- 3   2..3   fg=#30d158 bg=#1e1e1e BOLD
- 3   3..13  fg=#ececec bg=#1e1e1e BOLD
- 3  13..19  fg=#858585 bg=#1e1e1e BOLD
- 3  19..41  fg=#ececec bg=#1e1e1e
- 3  41..44  fg=#858585 bg=#1e1e1e
- 3  44..45  fg=#ececec bg=#1e1e1e
+ 0   0..4   fg=#f2f2f2 bg=#161616
+ 0   4..44  fg=#808080 bg=#161616
+ 0  44..45  fg=#f2f2f2 bg=#161616
+ 1   0..45  fg=#f2f2f2 bg=#161616
+ 2   0..1   fg=#808080 bg=#161616
+ 2   1..2   fg=#f2f2f2 bg=#161616
+ 2   2..3   fg=#ff453a bg=#161616
+ 2   3..18  fg=#f2f2f2 bg=#161616
+ 2  18..26  fg=#808080 bg=#161616
+ 2  26..41  fg=#f2f2f2 bg=#161616
+ 2  41..44  fg=#808080 bg=#161616
+ 2  44..45  fg=#f2f2f2 bg=#161616
+ 3   0..1   fg=#808080 bg=#161616
+ 3   1..2   fg=#f2f2f2 bg=#161616
+ 3   2..3   fg=#9a9a9a bg=#161616 BOLD
+ 3   3..13  fg=#f2f2f2 bg=#161616 BOLD
+ 3  13..19  fg=#808080 bg=#161616 BOLD
+ 3  19..41  fg=#f2f2f2 bg=#161616
+ 3  41..44  fg=#808080 bg=#161616
+ 3  44..45  fg=#f2f2f2 bg=#161616

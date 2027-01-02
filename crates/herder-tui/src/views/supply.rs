@@ -25,7 +25,6 @@ use ratatui::widgets::Widget;
 use crate::app::App;
 use crate::mouse::Hits;
 use crate::supply::Sent;
-use crate::ui::Tone;
 use crate::ui::dialog::{Dialog, PAD_X, Size};
 use crate::ui::fit;
 use crate::ui::hints::Hint;
@@ -65,7 +64,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, hits: &mut Hits) {
                 "{} holds it already: storing replaces its value",
                 request.set
             ),
-            ui.tone(Tone::Warning),
+            ui.secondary(),
         ));
     }
     lines.push(Line::default());

@@ -79,15 +79,15 @@ impl State {
     /// The state in words, as the details panel and phone header say it.
     pub fn label(self) -> &'static str {
         match self {
-            Self::NeedsYou => "needs you",
-            Self::Error => "error",
-            Self::Done => "done",
-            Self::Running => "running",
-            Self::Waiting => "waiting",
-            Self::Idle => "idle",
-            Self::Archived => "archived",
-            Self::Moved => "moved",
-            Self::Unknown => "unknown",
+            Self::NeedsYou => "Needs you",
+            Self::Error => "Failed",
+            Self::Done => "Done",
+            Self::Running => "Working",
+            Self::Waiting => "Waiting",
+            Self::Idle => "Idle",
+            Self::Archived => "Archived",
+            Self::Moved => "Moved",
+            Self::Unknown => "Unknown",
         }
     }
 }
@@ -112,7 +112,7 @@ pub fn dot(ui: Ui, state: State) -> Span<'static> {
     Span::styled(ui.glyphs.state(state), style(ui, state))
 }
 
-/// A status dot and the state in words: `◉ needs you`. Only the dot is coloured; the words
+/// A status dot and the state in words: `● Needs you`. Only the dot is coloured; the words
 /// are neutral, as the apps draw a status.
 pub fn labelled(ui: Ui, state: State) -> Line<'static> {
     Line::from(vec![

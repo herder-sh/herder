@@ -5,7 +5,7 @@
 use herder_client_core::{ConnectionState, FleetMachine, LoginUri, Machine};
 use ratatui::Frame;
 use ratatui::layout::Rect;
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 use ratatui_textarea::TextArea;
@@ -24,12 +24,13 @@ use crate::ui::{Ui, fit};
 /// The widest label, so values line up.
 const LABEL: &str = "fingerprint";
 
-/// A machine's connection mark and its colour.
+/// A machine's connection mark and its colour: neutral, as none needs a person; the glyph
+/// tells them apart.
 pub(super) fn connection_mark(ui: Ui, machine: &Machine) -> (&'static str, Color) {
     match &machine.connection {
-        ConnectionState::Connected => (ui.glyphs.connected, ui.theme.success),
-        ConnectionState::Connecting => (ui.glyphs.connecting, ui.theme.warning),
-        ConnectionState::Disconnected { .. } => (ui.glyphs.disconnected, ui.theme.error),
+        ConnectionState::Connected => (ui.glyphs.connected, ui.theme.text_secondary),
+        ConnectionState::Connecting => (ui.glyphs.connecting, ui.theme.text_muted),
+        ConnectionState::Disconnected { .. } => (ui.glyphs.disconnected, ui.theme.text_muted),
     }
 }
 
@@ -96,13 +97,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, add: &AddMachine, h
                     Part::Blank,
                     Part::Text(link.to_string(), ui.accent()),
                     Part::Blank,
-                    Part::Fact(
-                        "code",
-                        code.clone(),
-                        Style::new()
-                            .fg(ui.theme.warning)
-                            .add_modifier(Modifier::BOLD),
-                    ),
+                    Part::Fact("code", code.clone(), ui.strong()),
                     Part::Text("Check the app shows the same code.".into(), ui.muted()),
                     Part::Blank,
                     Part::Text(
@@ -263,13 +258,7 @@ fn confirm<'a>(app: &App, ui: Ui, machine: &FleetMachine) -> Vec<Part<'a>> {
         Part::Text("Sign in to this machine?".into(), ui.strong()),
         Part::Blank,
         Part::Fact("address", machine.hosts.join(", "), ui.text()),
-        Part::Fact(
-            "fingerprint",
-            grouped(&fingerprint),
-            Style::new()
-                .fg(ui.theme.warning)
-                .add_modifier(Modifier::BOLD),
-        ),
+        Part::Fact("fingerprint", grouped(&fingerprint), ui.strong()),
         Part::Blank,
         Part::Text(
             "Check it is the fingerprint the machine's page in the app shows.".into(),

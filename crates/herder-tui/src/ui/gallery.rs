@@ -41,7 +41,7 @@ pub struct Gallery {
 impl Default for Gallery {
     fn default() -> Self {
         let mut prompt = TextArea::from(["write the docs page too, and link it from @README.md"]);
-        prompt.set_placeholder_text("Write a prompt…");
+        prompt.set_placeholder_text("Ask for changes, or describe what to build");
         prompt.move_cursor(ratatui_textarea::CursorMove::End);
         let mut search = TextArea::from(["docs"]);
         search.move_cursor(ratatui_textarea::CursorMove::End);
@@ -169,7 +169,7 @@ impl Gallery {
         .render(inset(next(&mut y, 1)), buf);
         y += 1;
         Line::from(vec![
-            badge::subtle(ui, "queued", theme.warning),
+            badge::subtle(ui, "queued", theme.text_secondary),
             gap(),
             badge::subtle(ui, "open", theme.pr_open),
             gap(),
@@ -188,15 +188,15 @@ impl Gallery {
             buf,
             &format!("usage{}claude-main", ui.glyphs.separator),
         );
-        let bar_width = width.saturating_sub(24).clamp(8, 30);
+        let bar_width = width.saturating_sub(31).clamp(8, 30);
         for (window, percent, resets) in [
-            ("5h", 38, "14:20"),
-            ("week", 74, "Mon"),
-            ("day", 93, "23:00"),
+            ("Session", 38, "14:20"),
+            ("Weekly", 74, "Mon"),
+            ("Daily", 100, "23:00"),
         ] {
             let mut line = usage::bar(ui, percent, bar_width);
             line.spans
-                .insert(0, Span::styled(format!("{window:<5}"), ui.muted()));
+                .insert(0, Span::styled(format!("{window:<8}"), ui.muted()));
             line.spans
                 .push(Span::styled(format!("  {resets}"), ui.muted()));
             line.render(inset(next(&mut y, 1)), buf);
@@ -239,9 +239,9 @@ impl Gallery {
                 (Span::styled(mark, Style::new().fg(color)), name.to_owned())
             };
             let machines = vec![
-                connection(ui.glyphs.connected, theme.success, "box"),
-                connection(ui.glyphs.connected, theme.success, "m2"),
-                connection(ui.glyphs.connecting, theme.warning, "hub"),
+                connection(ui.glyphs.connected, theme.text_secondary, "box"),
+                connection(ui.glyphs.connected, theme.text_secondary, "m2"),
+                connection(ui.glyphs.connecting, theme.text_muted, "hub"),
             ];
             ModeBar::new(ui, &hints)
                 .lead(badge)
@@ -384,7 +384,7 @@ mod tests {
                 let shown: &[&str] = if dialog {
                     &["claude-main", "docs", "┌ go to"]
                 } else {
-                    &["needs you", "merged", "38%", "claude-main", "docs"]
+                    &["Needs you", "merged", "38% used", "claude-main", "docs"]
                 };
                 for expected in shown {
                     assert!(text.contains(expected), "{width}: {expected}");

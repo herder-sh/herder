@@ -95,7 +95,7 @@ mod tests {
                 ]),
                 line(vec![
                     Span::raw(" "),
-                    subtle(ui, "queued", theme.warning),
+                    subtle(ui, "queued", theme.text_secondary),
                     Span::raw(" "),
                     subtle(ui, "open", theme.pr_open),
                     Span::raw(" "),

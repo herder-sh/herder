@@ -5,7 +5,7 @@
 //! ```text
 //!  inbox · 2 waiting on you                         every machine · newest first
 //!
-//! ▶ ◉ question · docs  app › api                                      box · 2m
+//! ▶ ● question · docs  app › api                                      box · 2m
 //!     escalated: the primary session left it to you
 //!     primary's note: "I don't know the house style; ask."
 //!     Which heading level should the API page use?
@@ -91,8 +91,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &mut App, compact: bool, 
             .unwrap_or_default();
         Prompt::new(ui, &answer.text)
             .focused(true)
-            .accent(theme.attention)
-            .placeholder("Type an answer…")
+            .placeholder("Answer, or send a message")
             .meta(Line::from(ui.joined([
                 Span::styled("answer", ui.muted()),
                 Span::styled(task, ui.text()),

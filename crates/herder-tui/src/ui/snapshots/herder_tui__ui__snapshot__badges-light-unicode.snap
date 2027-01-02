@@ -15,9 +15,9 @@ expression: dump(&buffer)
  0  21..31  fg=#1d1d1f bg=#e8e8e8 BOLD
  0  31..40  fg=#1d1d1f bg=#ffffff
  1   0..1   fg=#1d1d1f bg=#ffffff
- 1   1..9   fg=#b35c00 bg=#e8e8e8
+ 1   1..9   fg=#6e6e73 bg=#e8e8e8
  1   9..10  fg=#1d1d1f bg=#ffffff
- 1  10..16  fg=#248a3d bg=#e8e8e8
+ 1  10..16  fg=#6e6e73 bg=#e8e8e8
  1  16..17  fg=#1d1d1f bg=#ffffff
  1  17..25  fg=#6e6e73 bg=#e8e8e8
  1  25..26  fg=#1d1d1f bg=#ffffff

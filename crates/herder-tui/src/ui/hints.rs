@@ -261,15 +261,15 @@ mod tests {
     fn connections(ui: Ui) -> Vec<(Span<'static>, String)> {
         vec![
             (
-                Span::styled(ui.glyphs.connected, ui.tone(super::super::Tone::Success)),
+                Span::styled(ui.glyphs.connected, ui.secondary()),
                 "box".to_owned(),
             ),
             (
-                Span::styled(ui.glyphs.connected, ui.tone(super::super::Tone::Success)),
+                Span::styled(ui.glyphs.connected, ui.secondary()),
                 "m2".to_owned(),
             ),
             (
-                Span::styled(ui.glyphs.connecting, ui.tone(super::super::Tone::Warning)),
+                Span::styled(ui.glyphs.connecting, ui.muted()),
                 "hub".to_owned(),
             ),
         ]

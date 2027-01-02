@@ -6,17 +6,18 @@
 //!   the text (`image 1 · 340 KB`) and `provider · model · mode` in its bottom border, as
 //!   the Mac app's prompt box holds its model and permission menus; and the `/` and `@`
 //!   [`Popup`] over the transcript;
-//! - under the box, the status row: the spinner and how long the turn has run, and at the
+//! - under the box, the status row: the spinner and how long the turn has run (gone while a
+//!   request waits on the user: the session then needs you, it is not working), and at the
 //!   right the session's account with its busiest usage window, as the Mac app's footer
 //!   names it.
 //!
 //! ```text
 //! ╭──────────────────────────────────────────────────────────╮
-//! │ █ Write a prompt…                                        │
+//! │ █ Ask for changes, or describe what to build             │
 //! │                                                          │
 //! ╰─────────────────────── claude · claude-opus-5-5 · ask ─╯
-//!   ⠋ working · 12s                            claude-main 5h 27%
-//! //! ```
+//!   ⠋ Working · 12s                   claude-main Session 27% used
+//! ```
 //!
 //! A tap on a button or a choice answers; a tap on the prompt writes in it.
 
@@ -34,7 +35,6 @@ use crate::app::{App, Focus};
 use crate::compose::Act;
 use crate::mouse::{Click, Hits};
 use crate::session::{Delivery, Session};
-use crate::ui::Tone;
 use crate::ui::input::Prompt;
 use crate::ui::popup::Popup;
 use crate::ui::request::{self, Request};
@@ -42,6 +42,9 @@ use crate::ui::{GAP, Ui, badge, fit, spread};
 
 /// Rows of a request's body before `f` shows the rest.
 const REQUEST_ROWS: usize = 15;
+
+/// How an agent marks the choice it suggests, at the end of the label.
+const RECOMMENDED: &str = "(Recommended)";
 
 /// Screens shorter than this give the prompt one text row, not two.
 const SHORT: u16 = 20;
@@ -115,11 +118,11 @@ fn request<'a>(
             .unwrap_or_else(|| "tool".to_owned());
         let secret = approval.secret_request.as_ref();
         let title = if secret.is_some() {
-            "secret requested"
+            "Secret requested"
         } else {
-            "approval"
+            "Approval"
         };
-        let mut header = request::header(ui, ui.glyphs.approval, title.to_owned());
+        let mut header = request::header(ui, title.to_owned());
         header.push(Span::styled(
             format!("{}{tool}", ui.glyphs.separator),
             ui.muted(),
@@ -144,13 +147,13 @@ fn request<'a>(
             approval.routed_to,
         );
         let (labels, keys) = match (secret.is_some(), compact) {
-            (true, true) => (["store", "decline"], "y store · n decline"),
+            (true, true) => (["Store", "Decline"], "y store · n decline"),
             (true, false) => (
-                ["store", "decline"],
+                ["Store", "Decline"],
                 "y store · n decline · ←/→ enter · f full",
             ),
-            (false, true) => (["allow", "deny"], "y allow · n deny"),
-            (false, false) => (["allow", "deny"], "y allow · n deny · ←/→ enter · f full"),
+            (false, true) => (["Allow", "Deny"], "y allow · n deny"),
+            (false, false) => (["Allow", "Deny"], "y allow · n deny · ←/→ enter · f full"),
         };
         let (buttons, taps) = request::buttons(ui, &labels, app.compose.button);
         let hint = Line::from(Span::styled(fit_sep(ui, keys), ui.muted()));
@@ -167,7 +170,7 @@ fn request<'a>(
         return Some((panel, Tap::Buttons(taps)));
     }
     let question = session.questions.first()?;
-    let header = request::header(ui, ui.glyphs.question, "question".to_owned());
+    let header = request::header(ui, "Question".to_owned());
     text(&mut body, &question.text, ui.text());
     body.truncate(cap);
     let mut rows = Vec::new();
@@ -189,7 +192,16 @@ fn request<'a>(
                 style = ui.strong();
             }
         }
-        body.extend(wrap(&[(choice.clone(), style)], room, &lead, &pad));
+        // "(Recommended)" leaves the label, a note after it.
+        let (label, recommended) = match choice.strip_suffix(RECOMMENDED) {
+            Some(label) => (label.trim_end(), true),
+            None => (choice.as_str(), false),
+        };
+        let mut words = vec![(label.to_owned(), style)];
+        if recommended {
+            words.push((format!("{}Recommended", ui.glyphs.separator), ui.muted()));
+        }
+        body.extend(wrap(&words, room, &lead, &pad));
         let click = Click::Act(Action::Compose(Act::Choose(at)));
         rows.extend((first..body.len()).map(|row| (row, click.clone())));
     }
@@ -451,9 +463,7 @@ pub(super) fn draw(
         .focused(focused)
         .chips(chips(app, inner.width));
     if !session.questions.is_empty() {
-        widget = widget
-            .accent(ui.theme.attention)
-            .placeholder("or type an answer…");
+        widget = widget.placeholder("Answer, or send a message");
     }
     widget.render(prompt, buf);
     hits.click(prompt, Click::Act(Action::Compose(Act::Write)));
@@ -487,8 +497,9 @@ pub(super) fn draw(
     }
 }
 
-/// The status row: the spinner, how long the turn has run, and how to stop it; or the last
-/// command's error. At the right, the busiest usage window of the session's account.
+/// The status row: the spinner and how long the turn has run, unless a request waits on the
+/// user; or the last command's error, calmly, as the apps say a routine notice. At the right,
+/// the busiest usage window of the session's account.
 fn status_row(frame: &mut Frame, area: Rect, app: &App, session: &Session, compact: bool) {
     let ui = app.ui();
     let mut left = Vec::new();
@@ -496,19 +507,17 @@ fn status_row(frame: &mut Frame, area: Rect, app: &App, session: &Session, compa
         .open
         .as_ref()
         .and_then(|key| app.compose.errors.get(key));
+    // An open request replaces the working line: the session needs you.
+    let asked = waiting_glyph(session).is_some();
     if let Some(error) = error {
-        left.push(Span::styled(
-            format!("{} ", ui.glyphs.check_fail),
-            ui.failure(),
-        ));
         left.push(Span::styled(error.clone(), ui.muted()));
-    } else if session.turn.is_some() {
+    } else if session.turn.is_some() && !asked {
         let elapsed = session.turn_started.map_or(0, |start| {
             app.now().as_millisecond() - start.as_millisecond()
         });
         let frame_glyph = ui.glyphs.spinner_frame(u64::try_from(elapsed).unwrap_or(0));
-        left.push(Span::styled(frame_glyph, ui.accent()));
-        left.push(Span::styled(" working", ui.text()));
+        left.push(Span::styled(frame_glyph, ui.secondary()));
+        left.push(Span::styled(" Working", ui.secondary()));
         if session.turn_started.is_some() {
             left.push(Span::styled(
                 format!("{}{}", ui.glyphs.separator, duration(elapsed / 1000)),
@@ -525,16 +534,25 @@ fn status_row(frame: &mut Frame, area: Rect, app: &App, session: &Session, compa
         if !left.is_empty() {
             left.push(Span::raw("  "));
         }
-        left.push(Span::styled(
-            format!("{queued} queued"),
-            ui.tone(Tone::Warning),
-        ));
+        left.push(Span::styled(format!("{queued} queued"), ui.secondary()));
     }
     let left = Line::from(left);
     // At the right, `provider · model · mode`, then the account's usage: the meta gives way
     // first, as `meta` cuts it, and the usage stays.
-    let usage = usage(app, session, compact).unwrap_or_default();
     let width = usize::from(area.width);
+    // The account's name gives way where that keeps the model beside the mode: the reply's
+    // footer names the account too.
+    let whole = usage(app, session, compact).unwrap_or_default();
+    let short = usage(app, session, true).unwrap_or_default();
+    let model = crate::ui::width(&session.model)
+        + crate::ui::width(ui.glyphs.separator)
+        + crate::ui::width(mode_label(session.permission_mode));
+    let fits = |usage: &Line| left.width() + GAP + usage.width() + GAP + model <= width;
+    let usage = if !fits(&whole) && fits(&short) {
+        short
+    } else {
+        whole
+    };
     let taken = left.width() + usage.width() + if left.width() > 0 { GAP } else { 0 };
     // The mode stays whole: the turn's words are cut for it first.
     let mode = crate::ui::width(mode_label(session.permission_mode));
@@ -558,8 +576,8 @@ fn status_row(frame: &mut Frame, area: Rect, app: &App, session: &Session, compa
     line.render(area, frame.buffer_mut());
 }
 
-/// `account 5h 38%`: the session's account and its busiest usage window, either where the
-/// other is not known; on a `compact` screen, the window alone.
+/// `account Session 38% used`: the session's account and its busiest usage window, either
+/// where the other is not known; on a `compact` screen, the window alone.
 fn usage(app: &App, session: &Session, compact: bool) -> Option<Line<'static>> {
     let ui = app.ui();
     let key = app.open.as_ref()?;
@@ -577,12 +595,7 @@ fn usage(app: &App, session: &Session, compact: bool) -> Option<Line<'static>> {
         spans.push(Span::styled(label, ui.muted()));
     }
     if let Some(window) = window {
-        let label = match window.window.as_str() {
-            "five_hour" => "5h".to_owned(),
-            "seven_day" | "weekly" => "week".to_owned(),
-            "daily" => "day".to_owned(),
-            other => crate::account_screen::window_label(other),
-        };
+        let label = crate::account_screen::window_label(&window.window);
         // A share from 0 to 100, as the theme's usage colours take it.
         let percent = window.used_percent.clamp(0.0, 100.0).round() as u8;
         if !spans.is_empty() {
@@ -592,7 +605,7 @@ fn usage(app: &App, session: &Session, compact: bool) -> Option<Line<'static>> {
             Span::styled(label, ui.muted()),
             Span::raw(" "),
             Span::styled(
-                format!("{percent}%"),
+                format!("{percent}% used"),
                 Style::new().fg(ui.theme.usage(percent)),
             ),
         ]);

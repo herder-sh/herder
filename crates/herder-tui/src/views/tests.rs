@@ -387,8 +387,8 @@ fn sessions_show_status_and_the_task_tree() {
     // A state is a glyph in its colour: "needs you" stands out.
     let buffer = terminal.backend().buffer();
     let row = |y: u16| (0..80).map(|x| buffer[(x, y)].symbol()).collect::<String>();
-    let y = (0..12).find(|&y| row(y).contains("◉ app · api")).unwrap();
-    let x = (0..80).find(|&x| buffer[(x, y)].symbol() == "◉").unwrap();
+    let y = (0..12).find(|&y| row(y).contains("● app · api")).unwrap();
+    let x = (0..80).find(|&x| buffer[(x, y)].symbol() == "●").unwrap();
     assert_eq!(buffer[(x, y)].fg, Color::Yellow);
 }
 
@@ -452,7 +452,7 @@ fn an_offline_hosts_session_is_read_only_and_offers_the_fork() {
             // selected session.
             let screen = render(&mut app, width, height).backend().to_string();
             // In ASCII, as on a phone.
-            assert!(screen.contains("offline - 2h 5m ago"), "{screen}");
+            assert!(screen.contains("Offline - 2h 5m ago"), "{screen}");
             assert!(screen.contains("F fork"), "{screen}");
         }
         press(&mut app, KeyCode::Enter);
@@ -2280,7 +2280,7 @@ fn usage_reset_wait_shows_its_deadline() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(
-        shown.contains("waiting for limit reset") && shown.contains("21:20 UTC"),
+        shown.contains("Waiting for the usage limit") && shown.contains("until 21:20 UTC"),
         "{shown}"
     );
     assert!(!shown.contains("waiting for capacity"), "{shown}");
@@ -2506,14 +2506,14 @@ fn the_composer_keeps_the_mode_whole_on_its_status_row() {
         // turn, the meta and the usage, the usage last.
         let prompt = rows
             .iter()
-            .position(|row| row.contains("Write a prompt"))
+            .position(|row| row.contains("Ask for changes"))
             .unwrap();
         let status = &rows[prompt + 3];
-        assert!(status.contains("working"), "{rows:#?}");
+        assert!(status.contains("Working"), "{rows:#?}");
         assert!(status.contains("full access"), "{rows:#?}");
         if width >= super::NARROW {
             assert!(
-                status.contains("full access  claude-main 5h 38%"),
+                status.contains("full access  claude-main Session 38% used"),
                 "{rows:#?}"
             );
             // The bar starts with its mode badge: hints that do not fit are left out whole.
@@ -2537,7 +2537,7 @@ fn only_full_access_stands_out_on_the_status_row() {
         let rows = screen_rows(&terminal, 0);
         let y = rows
             .iter()
-            .position(|row| row.contains("working") && row.contains(word))
+            .position(|row| row.contains("Working") && row.contains(word))
             .unwrap_or_else(|| panic!("{rows:#?}"));
         let x = rows[y][..rows[y].find(word).unwrap()].chars().count();
         let cell = &buffer[(u16::try_from(x).unwrap(), u16::try_from(y).unwrap())];
@@ -2557,11 +2557,14 @@ fn a_long_model_gives_way_to_the_permission_mode() {
     let rows = screen_rows(&terminal, 0);
     let prompt = rows
         .iter()
-        .position(|row| row.contains("Write a prompt"))
+        .position(|row| row.contains("Ask for changes"))
         .unwrap();
     // On the status row the model gives way, and the mode and the usage stay whole.
     let status = &rows[prompt + 3];
-    assert!(status.contains("full access  5h 38%"), "{rows:#?}");
+    assert!(
+        status.contains("full access  Session 38% used"),
+        "{rows:#?}"
+    );
     // No stub of a model name: whole or not at all.
     assert!(!status.contains("claude"), "{rows:#?}");
 }
@@ -2772,9 +2775,9 @@ fn the_prompt_box_reads_as_an_input() {
                 let screen = rows.join("\n");
                 let text = rows
                     .iter()
-                    .position(|row| row.contains("Write a prompt"))
+                    .position(|row| row.contains("Ask for changes"))
                     .unwrap_or_else(|| panic!("{screen}"));
-                let at = rows[text].find("Write a prompt").unwrap();
+                let at = rows[text].find("Ask for changes").unwrap();
                 let x = u16::try_from(rows[text][..at].chars().count()).unwrap();
                 let y = u16::try_from(text).unwrap();
                 // The cursor, a space, then the placeholder; unfocused, no cursor.
@@ -2802,9 +2805,11 @@ fn the_prompt_box_reads_as_an_input() {
                 assert!(!bottom.contains("claude-opus"), "{screen}");
                 // One status row under the box: the turn, then the meta and the usage.
                 let status = &rows[text + 3];
-                assert_eq!(status.contains("working"), running, "{screen}");
-                assert!(status.contains("claude-opus"), "{screen}");
-                assert!(status.contains("38%"), "{screen}");
+                assert_eq!(status.contains("Working"), running, "{screen}");
+                // On a phone, while a turn runs, the model gives way to the usage.
+                let model = !(running && width < super::NARROW);
+                assert_eq!(status.contains("claude-opus"), model, "{screen}");
+                assert!(status.contains("38% used"), "{screen}");
             }
         }
     }

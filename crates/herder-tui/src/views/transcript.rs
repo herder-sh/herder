@@ -15,7 +15,7 @@
 use std::collections::{HashMap, HashSet};
 
 use herder_protocol::{
-    Attachment, AttachmentId, ErrorClass, HostId, Item, ItemBody, ItemId, SessionId,
+    Attachment, AttachmentId, ErrorClass, HostId, Item, ItemBody, ItemId, SessionId, SessionStatus,
 };
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -30,8 +30,8 @@ use crate::app::{App, Focus, Latest};
 use crate::chat::{Chat, ChatAct};
 use crate::mouse::{Click, Hits, Wheel};
 use crate::session::{Delivery, Entry, Session, SessionKey, Tone, first_line};
-use crate::ui::Tone as Meaning;
 use crate::ui::glyphs::Glyphs;
+use crate::ui::state::State;
 use crate::ui::theme::Theme;
 use crate::ui::{Ui, badge, fill, fit, spread};
 
@@ -136,6 +136,8 @@ pub(super) struct Builder<'a> {
     pub helpers: HashMap<SessionId, (usize, Option<String>)>,
     /// `account` and `model`, for a reply's footer.
     pub footer: (String, String),
+    /// The name of the account's window that is full, as `Session`, for a usage limit.
+    pub limit_window: Option<String>,
     pub rows: Vec<Row>,
     /// The items the cursor reaches, in order.
     pub items: Vec<ItemId>,
@@ -221,7 +223,7 @@ impl<'a> Builder<'a> {
                     parts.push(Span::styled(duration(*took), ui.muted()));
                 }
                 if *interrupted {
-                    parts.push(Span::styled("interrupted", ui.tone(Meaning::Warning)));
+                    parts.push(Span::styled("interrupted", ui.secondary()));
                 }
                 let mut spans = vec![
                     Self::indent(),
@@ -232,6 +234,10 @@ impl<'a> Builder<'a> {
                 self.start(true);
                 self.line(fit(Line::from(spans), self.width, ui.glyphs));
             }
+            Entry::TurnFailed {
+                class: ErrorClass::LimitReached,
+                message,
+            } => self.limit(entry, message),
             Entry::TurnFailed { class, message } => {
                 let class = match class {
                     ErrorClass::LimitReached => "limit reached",
@@ -379,6 +385,72 @@ impl<'a> Builder<'a> {
         self.line(line);
     }
 
+    /// A turn stopped by a usage limit: a wait, not a failure, as the limit resets on its own
+    /// and failover stays reactive. The last one, while the session waits, says until when;
+    /// under it, which account reached which limit, in words.
+    fn limit(&mut self, entry: &Entry, message: &str) {
+        let ui = self.ui;
+        let session = self.session;
+        let last = session
+            .entries
+            .iter()
+            .rev()
+            .find(|entry| matches!(entry, Entry::TurnFailed { .. }))
+            .is_some_and(|last| std::ptr::eq(last, entry));
+        let until = session
+            .retry_at
+            .filter(|_| last && session.status == SessionStatus::WaitingForCapacity);
+        let why = match until {
+            Some(at) => format!("until {}", at.strftime("%H:%M")),
+            None => "usage limit".to_owned(),
+        };
+        let line = Line::from(vec![
+            Self::indent(),
+            Span::styled(ui.glyphs.state(State::Waiting), ui.secondary()),
+            Span::raw(" "),
+            Span::styled(
+                format!("{}{}{why}", State::Waiting.label(), ui.glyphs.separator),
+                ui.secondary(),
+            ),
+        ]);
+        self.start(true);
+        self.line(fit(line, self.width, ui.glyphs));
+        let said = self.limit_sentence().unwrap_or_else(|| message.to_owned());
+        let indent = Span::raw(" ".repeat(INDENT + 2));
+        for line in wrap(
+            &[(said, ui.muted())],
+            self.width.saturating_sub(INDENT + 2).max(1),
+            std::slice::from_ref(&indent),
+            std::slice::from_ref(&indent),
+        ) {
+            self.line(line);
+        }
+    }
+
+    /// `claude-main reached its Claude session limit.`: the session's account and its
+    /// window that is full; none when either is not known.
+    fn limit_sentence(&self) -> Option<String> {
+        let account = &self.footer.0;
+        if account.is_empty() {
+            return None;
+        }
+        let window = self
+            .limit_window
+            .as_deref()
+            .map_or_else(|| "usage".to_owned(), str::to_lowercase);
+        let provider = self.session.provider.as_ref().map(|provider| {
+            let name = provider.as_str();
+            let mut chars = name.chars();
+            chars.next().map_or_else(String::new, |first| {
+                format!("{}{} ", first.to_uppercase(), chars.as_str())
+            })
+        });
+        Some(format!(
+            "{account} reached its {}{window} limit.",
+            provider.unwrap_or_default()
+        ))
+    }
+
     /// A centred line across the pane, as for a switch.
     fn rule(&mut self, text: &str) {
         let (ui, theme) = (self.ui, self.ui.theme);
@@ -519,7 +591,7 @@ impl<'a> Builder<'a> {
             .flat_map(|line| wrap_joined(&[(line.to_owned(), ui.text())], room, &[], &[]))
             .collect();
         let badge = match from {
-            From::Queued => Some(badge::subtle(ui, "queued", ui.theme.warning)),
+            From::Queued => Some(badge::subtle(ui, "queued", ui.theme.text_secondary)),
             From::Sending => Some(badge::subtle(ui, "sending", ui.theme.secondary)),
             From::Failed(_) => Some(badge::subtle(ui, "not sent", ui.theme.error)),
             From::Herder => Some(badge::subtle(ui, "herder", ui.theme.secondary)),
@@ -641,13 +713,16 @@ pub(crate) fn rows(app: &App, session: &Session, width: u16) -> (Vec<Row>, Vec<I
                 .collect()
         })
         .unwrap_or_default();
+    let found = key
+        .zip(session.account_id.as_ref())
+        .and_then(|(key, id)| crate::account_screen::find(&app.machines, &key.host_id, id));
     let account = key
         .zip(session.account_id.as_ref())
-        .map(|(key, id)| {
-            crate::account_screen::find(&app.machines, &key.host_id, id)
-                .map_or_else(|| id.to_string(), |account| account.label.clone())
-        })
+        .map(|(_, id)| found.map_or_else(|| id.to_string(), |account| account.label.clone()))
         .unwrap_or_default();
+    let limit_window = found
+        .and_then(|account| account.usage.iter().find(|w| w.used_percent >= 100.0))
+        .map(|window| crate::account_screen::window_label(&window.window));
     let machines = session
         .entries
         .iter()
@@ -674,6 +749,7 @@ pub(crate) fn rows(app: &App, session: &Session, width: u16) -> (Vec<Row>, Vec<I
         children,
         helpers: helpers(app, key),
         footer: (account, session.model.clone()),
+        limit_window,
         rows: Vec::new(),
         items: Vec::new(),
         item: None,

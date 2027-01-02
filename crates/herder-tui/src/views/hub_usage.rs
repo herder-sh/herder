@@ -144,7 +144,8 @@ fn limits(ui: Ui, login: &ProviderLogin, width: usize, now: Timestamp) -> Vec<Li
             let label = account_screen::window_label(&window.window);
             // Clamped to 0..=100 first, so the cast cannot wrap.
             let percent = window.used_percent.clamp(0.0, 100.0).round() as u8;
-            let bar = u16::try_from(width.saturating_sub(4 + 8 + 2 + 5 + 20))
+            let share = usize::from(usage::SHARE);
+            let bar = u16::try_from(width.saturating_sub(4 + 8 + 2 + share + 20))
                 .unwrap_or(BAR)
                 .clamp(6, BAR);
             let mut spans = vec![Span::styled(format!("    {label:<8}  "), ui.muted())];

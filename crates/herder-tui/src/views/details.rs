@@ -96,7 +96,7 @@ fn lines(app: &App, width: u16) -> Vec<Line<'static>> {
             Span::raw(" "),
             Span::styled(super::projects::session_name(session, true), ui.strong()),
         ]),
-        Line::from(Span::styled(state.label(), state::style(ui, state))),
+        Line::from(Span::styled(state.label(), ui.secondary())),
         usize::from(width),
         ui.glyphs,
     )];
@@ -134,7 +134,8 @@ fn lines(app: &App, width: u16) -> Vec<Line<'static>> {
             .map(|w| account_screen::window_label(&w.window))
             .collect();
         let label_width = labels.iter().map(|l| l.chars().count()).max().unwrap_or(0);
-        let bar_width = width.saturating_sub(u16::try_from(label_width + 2 + 5).unwrap_or(0));
+        let bar_width =
+            width.saturating_sub(u16::try_from(label_width + 2).unwrap_or(0) + usage::SHARE);
         for (window, label) in account.usage.iter().zip(&labels) {
             // Clamped to 0..=100 first, so the cast cannot wrap.
             let percent = window.used_percent.clamp(0.0, 100.0).round() as u8;

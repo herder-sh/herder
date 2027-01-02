@@ -101,7 +101,7 @@ pub(super) fn draw(frame: &mut Frame, area: Rect, app: &App, backup: &Backup) {
         (Step::ConfirmStop, _) => {
             top.push(Line::styled(
                 format!("Stop backing {name} up?"),
-                ui.tone(Tone::Warning),
+                ui.strong(),
             ));
             top.push(Line::default());
             top.extend(wrapped(

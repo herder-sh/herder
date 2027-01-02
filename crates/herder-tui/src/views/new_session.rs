@@ -145,9 +145,10 @@ fn row<'a>(app: &App, ui: Ui, choice: &Choice) -> Row<'a> {
         Choice::Machine(host_id, repo) => {
             let machine = app.machines.iter().find(|m| m.host_id == *host_id);
             let name = machine.map_or_else(|| host_id.to_string(), |m| m.name.clone());
-            let (mark, color) = machine.map_or((ui.glyphs.disconnected, ui.theme.error), |m| {
-                super::add_machine::connection_mark(ui, m)
-            });
+            let (mark, color) = machine
+                .map_or((ui.glyphs.disconnected, ui.theme.text_muted), |m| {
+                    super::add_machine::connection_mark(ui, m)
+                });
             let mut left = vec![
                 Span::styled(mark, Style::new().fg(color)),
                 Span::raw(" "),
@@ -196,10 +197,9 @@ fn form(frame: &mut Frame, area: Rect, app: &mut App, ui: Ui, title: Line, hits:
     let placement = dialog.placement.as_ref().map(|p| &p.state);
     let (note, note_style) = match (&dialog.error, dialog.sending, placement) {
         (Some(error), ..) => (error.clone(), ui.failure()),
-        (None, _, Some(PlacementState::Waiting { message, .. })) => (
-            format!("waiting: {message}"),
-            ui.tone(crate::ui::Tone::Warning),
-        ),
+        (None, _, Some(PlacementState::Waiting { message, .. })) => {
+            (format!("waiting: {message}"), ui.secondary())
+        }
         (
             None,
             _,
