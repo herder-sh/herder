@@ -244,7 +244,10 @@ struct AsksTests {
 
 #if os(macOS)
 /// What is typed to an ask and not sent, in the field the surfaces show.
-@MainActor struct AskReplyTests {
+///
+/// Each wait ends with the change it is for, however long a busy Mac takes; the limit only ends
+/// a test whose change never comes.
+@Suite(.timeLimit(.minutes(10))) @MainActor struct AskReplyTests {
     /// A client whose hub takes every answer, or refuses it; with `holds`, once released.
     private final class AnsweringClient: Client, @unchecked Sendable {
         var takes = false
@@ -271,17 +274,32 @@ struct AsksTests {
     /// The oldest ask's answer, in one view reused as that ask changes.
     private struct Oldest: View {
         let fleet: Fleet
+        let drawing: Drawing
         var body: some View {
             if let ask = fleet.pendingAsks.first { AskAnswers(fleet: fleet, ask: ask) }
+            Drawn(drawing: drawing, count: drawing.asked)
         }
+    }
+
+    /// The drawings asked for, and the last one done.
+    @MainActor @Observable final class Drawing {
+        var asked = 0
+        @ObservationIgnored var done = 0
+    }
+
+    /// Says which drawing it is part of.
+    private struct Drawn: NSViewRepresentable {
+        let drawing: Drawing
+        let count: Int
+        func makeNSView(context: Context) -> NSView { NSView() }
+        func updateNSView(_ view: NSView, context: Context) { drawing.done = count }
     }
 
     /// The oldest ask's answer in a window, its field typed in and sent from as a person does.
     @MainActor private final class Shown {
         let client: AnsweringClient
         let fleet: Fleet
-        /// How long a change may take to show: parallel suites keep the main actor busy.
-        private static let wait = 30.0
+        private let drawing = Drawing()
         private let profile = temporaryProfile()
         private let host: NSHostingView<Oldest>
         private let window: NSWindow
@@ -290,7 +308,7 @@ struct AsksTests {
             let opened = try Client.open(configDir: profile.path, client: "test")
             client = AnsweringClient(unsafeFromHandle: opened.uniffiCloneHandle())
             fleet = Fleet(client: client)
-            host = NSHostingView(rootView: Oldest(fleet: fleet))
+            host = NSHostingView(rootView: Oldest(fleet: fleet, drawing: drawing))
             window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 120),
                               styleMask: [.titled], backing: .buffered, defer: false)
             window.contentView = host
@@ -309,11 +327,24 @@ struct AsksTests {
             return view.subviews.lazy.compactMap { self.field(in: $0) }.first
         }
 
-        func shows(_ text: String) async -> Bool { await eventually(within: Self.wait) { self.field()?.stringValue == text } }
+        /// Waits for `condition`; false once the test's time limit ends it.
+        func comes(_ condition: () -> Bool) async -> Bool {
+            while !condition() {
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return false }
+            }
+            return true
+        }
 
-        /// Whether the field comes to take typing, or stops taking it, within `seconds`.
-        func becomes(enabled: Bool, within seconds: Double = Shown.wait) async -> Bool {
-            await eventually(within: seconds) { self.field()?.isEnabled == enabled }
+        func shows(_ text: String) async -> Bool { await comes { self.field()?.stringValue == text } }
+
+        /// Whether the field comes to take typing, or stops taking it.
+        func becomes(enabled: Bool) async -> Bool { await comes { self.field()?.isEnabled == enabled } }
+
+        /// Whether the field takes typing, once all that changed before is drawn.
+        func enabledOnceDrawn() async -> Bool? {
+            drawing.asked += 1
+            #expect(await comes { self.drawing.done == self.drawing.asked })
+            return field()?.isEnabled
         }
 
         func type(_ text: String) throws {
@@ -328,12 +359,19 @@ struct AsksTests {
             try #require(self.field()?.currentEditor() as? NSTextView).insertNewline(nil)
         }
 
+        /// Waits until the answer to `ask` is taken. The fleet forgets its reply and the view
+        /// handles the answer in one go, so both are done then.
+        func took(_ ask: PendingAsk) async -> Bool {
+            let asking = HubAsk(hub: "h-hub", ask: ask).asking
+            return await comes { self.fleet.askReplies[asking] == nil }
+        }
+
         func list(_ asks: PendingAsk...) { fleet.setMachinesForTesting([AskFixtures.hub(asks)]) }
 
         /// The hub goes away, and its asks with it.
         func drop() async {
             fleet.setMachinesForTesting([AskFixtures.hub([], connection: .disconnected(error: "gone"))])
-            #expect(await eventually(within: Self.wait) { self.field() == nil })
+            #expect(await comes { self.field() == nil })
         }
     }
 
@@ -376,7 +414,7 @@ struct AsksTests {
         // Sent from the field and taken: gone, and the other ask's stays.
         view.client.takes = true
         try view.submit()
-        #expect(await eventually(within: 30) { fleet.askReplies[asked.asking] == nil })
+        #expect(await view.comes { fleet.askReplies[asked.asking] == nil })
         #expect(await view.becomes(enabled: false))
         view.list(again)
         #expect(await view.becomes(enabled: true))
@@ -402,16 +440,15 @@ struct AsksTests {
         #expect(await view.shows(""))
         try view.type("Ship it")
         try view.submit()
-        #expect(await eventually(within: 30) { view.client.held == 1 })
+        #expect(await view.comes { view.client.held == 1 })
         #expect(await view.becomes(enabled: false))
 
         // The view moves on, and the answer to the ask it showed before is taken.
         view.list(two)
         #expect(await view.becomes(enabled: true))
         view.client.release()
-        let asking = HubAsk(hub: "h-hub", ask: one).asking
-        #expect(await eventually(within: 30) { view.fleet.askReplies[asking] == nil })
-        #expect(await !view.becomes(enabled: false, within: 1))
+        #expect(await view.took(one))
+        #expect(await view.enabledOnceDrawn() == true)
     }
 
     @Test func anAskShownAgainStillWaitsForItsAnswer() async throws {
@@ -426,17 +463,17 @@ struct AsksTests {
         #expect(await view.shows(""))
         try view.type("Ship it")
         try view.submit()
-        #expect(await eventually(within: 30) { view.client.held == 1 })
+        #expect(await view.comes { view.client.held == 1 })
         view.list(two)
         #expect(await view.becomes(enabled: true))
         // Back while its answer is under way: not to be answered twice.
         view.list(one)
         #expect(await view.shows("Ship it"))
-        #expect(await view.becomes(enabled: false))
+        #expect(await view.enabledOnceDrawn() == false)
         // Taken: it stays so.
         view.client.release()
-        #expect(await eventually(within: 30) { view.client.held == 0 })
-        #expect(await !view.becomes(enabled: true, within: 1))
+        #expect(await view.took(one))
+        #expect(await view.enabledOnceDrawn() == false)
     }
 }
 #endif
