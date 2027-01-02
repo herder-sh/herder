@@ -2011,6 +2011,48 @@ fn integrations_lists_the_machines_bots_then_the_catalog() {
         command,
         CommandBody::PutBot { bot } if bot.allow.iter().any(|u| u.external_user_id == "U04JO0004" && u.display_name == "Jo")
     )));
+
+    // Channels: none has a project of its own yet; Add… gives one its project.
+    assert!(has(
+        &window.integrations_texts(),
+        "Every channel uses the default project"
+    ));
+    let mut buttons: Vec<gtk::Button> = Vec::new();
+    for row in window.integrations_rows() {
+        if let Some(group) = row.ancestor(adw::PreferencesGroup::static_type()) {
+            crate::window::find_all_for_test(&group, &mut buttons);
+        }
+    }
+    buttons
+        .iter()
+        .find(|button| button.tooltip_text().as_deref() == Some("Add channel"))
+        .expect("Channels' Add…")
+        .emit_clicked();
+    settle(Duration::from_millis(50));
+    let ask = top_dialog(&window)
+        .downcast::<adw::AlertDialog>()
+        .expect("the add-channel dialog");
+    assert_eq!(ask.heading().as_deref(), Some("Add channel"));
+    let closed = closes(&ask);
+    entry(&ask, "Channel ID").set_text("c04web0001");
+    // Without a project it says so and stays.
+    click_response(&ask, "Add");
+    settle(Duration::from_millis(50));
+    assert!(!closed.get(), "closed over its error");
+    let mut combos: Vec<adw::ComboRow> = Vec::new();
+    crate::window::find_all_for_test(ask.upcast_ref(), &mut combos);
+    combos
+        .iter()
+        .find(|c| c.title() == "Project")
+        .expect("the project pick")
+        .set_selected(1);
+    sent.borrow_mut().clear();
+    click_response(&ask, "Add");
+    until("the dialog closed", || closed.get());
+    assert!(sent.borrow().iter().any(|(_, command)| matches!(
+        command,
+        CommandBody::PutBot { bot } if bot.channel_bindings.iter().any(|b| b.channel_id == "C04WEB0001")
+    )));
 }
 
 /// A machine's settings as a daemon sends them: `mcp_servers` and `public_addresses` as given.
