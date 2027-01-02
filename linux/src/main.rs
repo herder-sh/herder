@@ -182,6 +182,8 @@ mod web_artifacts;
 mod window;
 #[cfg(target_os = "linux")]
 mod workload;
+#[cfg(target_os = "linux")]
+mod you;
 
 #[cfg(target_os = "linux")]
 fn main() -> gtk::glib::ExitCode {

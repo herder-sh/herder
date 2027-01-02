@@ -767,28 +767,28 @@ web = "crates/herder-web/src/welcome.rs:JoinInvite"
 id = "you"
 name = "You"
 apple = "YouPage"
-linux = { todo = "P26.51" }
+linux = "linux/src/you.rs:groups"
 web = "crates/herder-web/src/you.rs:YouPage"
 
 [[screen]]
 id = "passkey"
 name = "A passkey's sheet"
 apple = "PasskeySheet"
-linux = { todo = "P26.51" }
+linux = "linux/src/you.rs:passkey_page"
 web = "crates/herder-web/src/you.rs:PasskeySheet"
 
 [[screen]]
 id = "add-passkey"
 name = "Add a passkey"
 apple = "AddPasskeySheet"
-linux = { todo = "P26.51" }
+linux = "linux/src/you.rs:add_passkey"
 web = "crates/herder-web/src/you.rs:AddPasskeySheet"
 
 [[screen]]
 id = "recovery"
 name = "Recovery"
 apple = "RecoveryPage"
-linux = { todo = "P26.51" }
+linux = "linux/src/you.rs:recovery_page"
 web = "crates/herder-web/src/you.rs:RecoveryPage"
 
 [[screen]]
