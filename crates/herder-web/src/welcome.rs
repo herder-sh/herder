@@ -10,6 +10,7 @@ use leptos::task::spawn_local;
 
 use crate::app::Ctx;
 use crate::bridge::{self, Failure, Reach};
+use crate::icon::Icon;
 use crate::paste::{self, InviteLink, Pasted};
 use crate::sheet::QrCode;
 use crate::sign_in;
@@ -175,7 +176,7 @@ pub fn Welcome(ctx: Ctx, demo: Callback<()>) -> impl IntoView {
                 view! {
                     <h1>{words::SIGNED_IN}</h1>
                     <p class="check" data-help="signed-in">
-                        <span class="done-mark" aria-hidden="true">"✓"</span>
+                        <span class="done-mark" aria-hidden="true"><Icon name="check" /></span>
                         {words::signed_in(&hub, machines)}
                     </p>
                     <div class="actions">

@@ -12,6 +12,7 @@ use leptos::task::spawn_local;
 
 use crate::app::Ctx;
 use crate::fleet_people::{self, FleetPeople};
+use crate::icon::Icon;
 use crate::people::{self, Device, Directory, FleetRole, Person};
 use crate::sheet::{Avatar, Callout, CopyButton, QrCode, SectionHead, Sheet, Working};
 
@@ -249,7 +250,7 @@ pub fn PeopleSection(
             };
             let accessory = if mine {
                 view! {
-                    <span class="pill">"You"</span>
+                    <span class="secondary-text">"You"</span>
                     <span class="secondary-text">{role.title()}</span>
                 }
                 .into_any()
@@ -292,13 +293,13 @@ pub fn PeopleSection(
         <section class="people">
             <div class="section-line">
                 <SectionHead title="People" count=count />
-                <span class="info" title=LEGEND aria-label=LEGEND>"ⓘ"</span>
+                <span class="info" role="img" title=LEGEND aria-label=LEGEND><Icon name="info" /></span>
             </div>
             <ul class="group">
                 {rows}
                 <li class="group-row add">
                     <button class="row-main" data-action="invite" on:click=move |_| invite.run(())>
-                        <span class="row-icon" aria-hidden="true">"+"</span>
+                        <Icon name="plus" class="row-icon" />
                         <span class="row-title">"Invite a teammate…"</span>
                     </button>
                 </li>
@@ -557,7 +558,7 @@ pub fn DeviceRow(
 ) -> impl IntoView {
     view! {
         <li class="group-row" data-device=device.id.clone()>
-            <span class="row-mark" aria-hidden="true">{device.glyph()}</span>
+            <span class="row-mark" aria-hidden="true"><Icon name=device.icon() /></span>
             <span class="row-text">
                 <span class="row-title">{device.title()}</span>
                 <span class="row-subtitle">{subtitle}</span>

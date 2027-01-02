@@ -4,6 +4,7 @@
 use herder_protocol::{ItemBody, ItemId};
 use leptos::prelude::*;
 
+use crate::icon::Icon;
 use crate::markdown;
 use crate::session::{Entry, duration, mode_label, tool_summary};
 use crate::session_parts::AgentReports;
@@ -57,7 +58,7 @@ pub fn Inspector(here: Here) -> impl IntoView {
                     {tab(Tab::Details, "Details")}
                 </div>
                 <button class="icon-button" title="Close" aria-label="Close the inspector" on:click=move |_| ui.inspector.set(None)>
-                    "×"
+                    <Icon name="x" />
                 </button>
             </header>
             <div class="inspector-body">
@@ -271,7 +272,7 @@ pub fn SubAgentCard(here: Here, at: usize, call: ItemId) -> impl IntoView {
                     </span>
                 </span>
                 <span class="badge">{badge}</span>
-                <span class="chevron" aria-hidden="true">"›"</span>
+                <Icon name="chevron-right" class="chevron" />
             </button>
         })
     }
@@ -395,7 +396,7 @@ pub fn AgentPage(here: Here) -> impl IntoView {
                         </div>
                         <span class="badge" title=status>{badge}</span>
                         {took.map(|t| view! { <span class="secondary-text" title="Time the agent ran">{duration(t)}</span> })}
-                        <button class="icon-button" aria-label="Close" title="Close" on:click=move |_| close()>"×"</button>
+                        <button class="icon-button" aria-label="Close" title="Close" on:click=move |_| close()><Icon name="x" /></button>
                     </header>
                     <div class="viewer-body agent-body">
                         {task}

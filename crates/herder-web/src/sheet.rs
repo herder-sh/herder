@@ -114,7 +114,7 @@ pub fn Callout(
     }
 }
 
-/// A round avatar with a person's initial.
+/// A round neutral monogram with a person's initial.
 #[component]
 pub fn Avatar(#[prop(into)] name: String) -> impl IntoView {
     let initial = name
@@ -122,12 +122,7 @@ pub fn Avatar(#[prop(into)] name: String) -> impl IntoView {
         .next()
         .map(|c| c.to_uppercase().collect::<String>())
         .unwrap_or_default();
-    // A fill picked by the name, so one person keeps theirs.
-    let hue = name
-        .bytes()
-        .fold(0u32, |a, b| a.wrapping_mul(31).wrapping_add(u32::from(b)))
-        % 5;
-    view! { <span class=format!("avatar fill-{hue}") aria-hidden="true">{initial}</span> }
+    view! { <span class="avatar" aria-hidden="true">{initial}</span> }
 }
 
 /// A spinner and what is under way.

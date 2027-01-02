@@ -13,6 +13,7 @@ use leptos::task::spawn_local;
 
 use crate::app::Ctx;
 use crate::hub::{self, HubStats, provider_name};
+use crate::icon::Icon;
 use crate::machine_view::watch;
 
 /// What a hub said when asked, or why it did not.
@@ -107,7 +108,7 @@ pub fn HubPage(ctx: Ctx, host_id: HostId, open_jobs: Callback<HostId>) -> impl I
                                             <span class="session-title">"Scheduled jobs"</span>
                                             <span class="task-line secondary-text">"Prompts this hub runs on your machines on a schedule"</span>
                                         </span>
-                                        <span class="chevron" aria-hidden="true">"›"</span>
+                                        <Icon name="chevron-right" class="chevron" />
                                     </button>
                                 </li>
                             </ul>
@@ -162,7 +163,7 @@ fn Overview(stats: Memo<Option<HubStats>>) -> impl IntoView {
                         }
                         view! {
                             <li class="session" data-host=host.host_id.to_string()>
-                                <span class=if host.online { "reach online" } else { "reach offline" } aria-hidden="true"></span>
+                                <span class=if host.online { "reach online" } else { "reach offline" } aria-hidden="true"><Icon name={if host.online { "laptop" } else { "circle-dashed" }} /></span>
                                 <span class="task-text">
                                     <span class="session-title">{host.name.clone()}</span>
                                     <span class="task-line secondary-text">{line.join(" · ")}</span>
@@ -510,7 +511,7 @@ fn SetCard(
                     </span>
                     <button class="secondary small" disabled=move || busy.get() on:click=replace>"Replace value…"</button>
                     <button class="icon" title="Delete secret" aria-label=format!("Delete {}", secret.name)
-                        disabled=move || busy.get() on:click=delete>"✕"</button>
+                        disabled=move || busy.get() on:click=delete><Icon name="x" /></button>
                 </li>
             }
         })
@@ -886,7 +887,7 @@ fn LoginLine(
                 <button class="secondary small" on:click=move |_| renaming.set(Some(rename_name.clone()))>"Rename…"</button>
                 <button class="secondary small" on:click=move |_| adding.set(Some(Some(again.clone())))>"Sign in again…"</button>
                 <button class="icon" title="Delete from the hub" aria-label=format!("Delete {title}")
-                    on:click=move |_| deleting.set(Some(delete_name.clone()))>"✕"</button>
+                    on:click=move |_| deleting.set(Some(delete_name.clone()))><Icon name="x" /></button>
                 </span>
             </div>
             {rename_form}

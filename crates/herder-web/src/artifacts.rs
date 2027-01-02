@@ -12,6 +12,7 @@
 use leptos::prelude::*;
 
 use crate::fetch::{self, Fetched};
+use crate::icon::Icon;
 use crate::session::Artifact;
 use crate::session_view::Here;
 use crate::transcript::{
@@ -21,12 +22,12 @@ use crate::transcript::{
 
 fn icon(kind: ArtifactKind) -> &'static str {
     match kind {
-        ArtifactKind::Image => "▨",
-        ArtifactKind::Video => "▶",
-        ArtifactKind::Page => "◧",
-        ArtifactKind::Pdf => "▤",
-        ArtifactKind::Text => "≣",
-        ArtifactKind::File => "▢",
+        ArtifactKind::Image => "image",
+        ArtifactKind::Video => "play",
+        ArtifactKind::Page => "app-window",
+        ArtifactKind::Pdf => "file-text",
+        ArtifactKind::Text => "file-text",
+        ArtifactKind::File => "file",
     }
 }
 
@@ -53,7 +54,7 @@ pub fn ArtifactCard(here: Here, at: usize, artifact: Artifact) -> impl IntoView 
                     title="Open this version in the viewer"
                     on:click=move |_| here.ui.viewer.set(Some(id.clone()))
                 >
-                    <span class="artifact-glyph" aria-hidden="true">{icon(kind)}</span>
+                    <Icon name=icon(kind) class="artifact-glyph" />
                     <span class="artifact-caption-title">{title(&artifact)}</span>
                     <span class="tertiary">{format!(" · Version {number}, updated below")}</span>
                 </button>
@@ -182,7 +183,7 @@ fn Caption(here: Here, shown: RwSignal<Artifact>, count: usize) -> impl IntoView
         view! {
             <span class="artifact-caption-text" class:bare=bare title=caption(&artifact)>
                 <span class="artifact-caption-title">
-                    {bare.then(|| view! { <span class="artifact-glyph" aria-hidden="true">{icon(kind)}</span> })}
+                    {bare.then(|| view! { <Icon name=icon(kind) class="artifact-glyph" /> })}
                     {title(&artifact)}
                 </span>
                 <span class="tertiary">
@@ -243,7 +244,7 @@ fn Caption(here: Here, shown: RwSignal<Artifact>, count: usize) -> impl IntoView
                         data-action="artifact-more"
                         on:click=move |_| more.update(|open| *open = !*open)
                     >
-                        <span aria-hidden="true">"⋯"</span>
+                        <Icon name="ellipsis" />
                     </button>
                     <Show when=move || more.get()>
                         <div class="menu" role="menu">{items}</div>
@@ -506,10 +507,10 @@ fn ZoomButtons(zoom: Zoom) -> impl IntoView {
     };
     view! {
         <div class="zoom-buttons">
-            <button class="icon-button" title="Zoom out" aria-label="Zoom out" data-action="zoom-out" on:click=move |_| zoom.by(1.0 / 1.25, (0.0, 0.0))>"−"</button>
+            <button class="icon-button" title="Zoom out" aria-label="Zoom out" data-action="zoom-out" on:click=move |_| zoom.by(1.0 / 1.25, (0.0, 0.0))><Icon name="minus" /></button>
             <button class="zoom-level secondary-text" title="Actual size" data-action="actual-size" on:click=move |_| zoom.to(1.0)>{label}</button>
-            <button class="icon-button" title="Zoom in" aria-label="Zoom in" data-action="zoom-in" on:click=move |_| zoom.by(1.25, (0.0, 0.0))>"+"</button>
-            <button class="icon-button" title="Fit" aria-label="Fit" data-action="zoom-fit" prop:disabled=move || zoom.scale.get().is_none() on:click=move |_| zoom.reset()>"⤢"</button>
+            <button class="icon-button" title="Zoom in" aria-label="Zoom in" data-action="zoom-in" on:click=move |_| zoom.by(1.25, (0.0, 0.0))><Icon name="plus" /></button>
+            <button class="icon-button" title="Fit" aria-label="Fit" data-action="zoom-fit" prop:disabled=move || zoom.scale.get().is_none() on:click=move |_| zoom.reset()><Icon name="maximize-2" /></button>
         </div>
     }
 }
@@ -575,10 +576,10 @@ pub fn ArtifactViewer(here: Here) -> impl IntoView {
         let stepping = (list.len() > 1).then(|| {
             view! {
                 <button class="icon-button" title="Previous artifact" aria-label="Previous artifact" prop:disabled=at == 0 on:click=step(at.checked_sub(1))>
-                    "‹"
+                    <Icon name="chevron-left" />
                 </button>
                 <button class="icon-button" title="Next artifact" aria-label="Next artifact" prop:disabled=at + 1 == list.len() on:click=step(Some(at + 1))>
-                    "›"
+                    <Icon name="chevron-right" />
                 </button>
             }
         });
@@ -650,7 +651,7 @@ pub fn ArtifactViewer(here: Here) -> impl IntoView {
                         {copy}
                         {download}
                     </div>
-                    <button class="icon-button" aria-label="Close" title="Close (Esc)" on:click=move |_| close()>"×"</button>
+                    <button class="icon-button" aria-label="Close" title="Close (Esc)" on:click=move |_| close()><Icon name="x" /></button>
                 </header>
                 <div class="viewer-body">{body}</div>
             </div>
@@ -682,7 +683,7 @@ fn Shown(
             (_, Some(text)) => view! { <pre class="artifact-text mono">{text}</pre> }.into_any(),
             _ => view! {
                 <div class="empty">
-                    <p class="artifact-icon big" aria-hidden="true">{icon(kind)}</p>
+                    <p class="artifact-icon big" aria-hidden="true"><Icon name=icon(kind) /></p>
                     <p><strong>{name.clone()}</strong></p>
                     <p class="secondary-text">"This project's artifacts get no public link: download it to open it."</p>
                 </div>

@@ -20,6 +20,7 @@ use wasm_bindgen::closure::Closure;
 use web_sys::{Element, HtmlElement};
 
 use crate::app::Ctx;
+use crate::icon::Icon;
 use crate::term::{self, Emulator, Key, Modes, Run};
 
 /// Where the shell stands.
@@ -266,10 +267,10 @@ pub fn TerminalPane(ctx: Ctx, host: HostId, session_id: SessionId) -> impl IntoV
                 >
                     "Ctrl"
                 </button>
-                <button data-key="ArrowLeft" aria-label="Left" on:click=bar_key("ArrowLeft")>"←"</button>
-                <button data-key="ArrowUp" aria-label="Up" on:click=bar_key("ArrowUp")>"↑"</button>
-                <button data-key="ArrowDown" aria-label="Down" on:click=bar_key("ArrowDown")>"↓"</button>
-                <button data-key="ArrowRight" aria-label="Right" on:click=bar_key("ArrowRight")>"→"</button>
+                <button data-key="ArrowLeft" aria-label="Left" on:click=bar_key("ArrowLeft")><Icon name="arrow-left" /></button>
+                <button data-key="ArrowUp" aria-label="Up" on:click=bar_key("ArrowUp")><Icon name="arrow-up" /></button>
+                <button data-key="ArrowDown" aria-label="Down" on:click=bar_key("ArrowDown")><Icon name="arrow-down" /></button>
+                <button data-key="ArrowRight" aria-label="Right" on:click=bar_key("ArrowRight")><Icon name="arrow-right" /></button>
             </div>
         </div>
     }

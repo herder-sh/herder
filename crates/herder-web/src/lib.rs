@@ -97,6 +97,8 @@ mod hub_page_view;
 #[cfg(target_arch = "wasm32")]
 mod hub_view;
 #[cfg(target_arch = "wasm32")]
+mod icon;
+#[cfg(target_arch = "wasm32")]
 mod inspector;
 #[cfg(target_arch = "wasm32")]
 mod integrations_view;

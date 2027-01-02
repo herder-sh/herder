@@ -101,13 +101,13 @@ impl Device {
         })
     }
 
-    /// The glyph of its kind.
-    pub fn glyph(&self) -> &'static str {
+    /// The lucide icon of its kind.
+    pub fn icon(&self) -> &'static str {
         match self.kind {
-            Kind::Mac | Kind::Linux => "▭",
-            Kind::Phone => "▯",
-            Kind::Browser => "◎",
-            Kind::Terminal => "›_",
+            Kind::Mac | Kind::Linux => "laptop",
+            Kind::Phone => "smartphone",
+            Kind::Browser => "globe",
+            Kind::Terminal => "terminal",
         }
     }
 

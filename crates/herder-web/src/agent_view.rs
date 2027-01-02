@@ -19,6 +19,7 @@ use crate::app::Ctx;
 use crate::asks_view::{AskAnswers, Asks};
 use crate::composer::{Attached, Thumbnails, catch_images};
 use crate::fleet::{Place, SessionRow};
+use crate::icon::Icon;
 use crate::lists;
 use crate::session::Session;
 use crate::session_view::{InChat, Opened, SessionView};
@@ -563,11 +564,11 @@ pub fn AgentLine(agent: MyAgent) -> impl IntoView {
     let badge = Memo::new(move |_| line.with(|line| line.as_ref()?.badge));
     let badge = move || {
         let (class, words, glyph) = match badge.get()? {
-            Badge::NeedsYou => ("needs-you", "Needs you", "!"),
-            Badge::Error => ("failed", "Error", "×"),
+            Badge::NeedsYou => ("needs-you", "Needs you", "circle-alert"),
+            Badge::Error => ("failed", "Error", "x"),
         };
         Some(view! {
-            <span class=format!("agent-badge {class}") role="img" aria-label=words title=words>{glyph}</span>
+            <span class=format!("agent-badge {class}") role="img" aria-label=words title=words><Icon name=glyph /></span>
         })
     };
     let answers = Memo::new(move |_| line.with(|line| Some(line.as_ref()?.answers.clone())));
@@ -770,7 +771,7 @@ pub fn AgentChat(
                                 data-action="agent-full"
                                 on:click=move |_| show.run(opened.clone())
                             >
-                                <span aria-hidden="true">"⤢"</span>
+                                <Icon name="maximize-2" />
                             </button>
                         })}
                         <button
@@ -780,7 +781,7 @@ pub fn AgentChat(
                             data-action="agent-close"
                             on:click=move |_| agent.close()
                         >
-                            <span aria-hidden="true">"×"</span>
+                            <Icon name="x" />
                         </button>
                     </div>
                 </header>
@@ -869,7 +870,7 @@ fn NoAgent(agent: MyAgent) -> impl IntoView {
                         title="Nothing can be sent while your agent does not run"
                         aria-label="Send"
                     >
-                        <span aria-hidden="true">"↑"</span>
+                        <Icon name="arrow-up" />
                     </button>
                 </div>
             </div>

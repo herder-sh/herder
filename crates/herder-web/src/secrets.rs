@@ -11,6 +11,7 @@ use leptos::task::spawn_local;
 
 use crate::app::Ctx;
 use crate::fetch;
+use crate::icon::Icon;
 use crate::markdown;
 use crate::session::{PendingApproval, duration};
 use crate::session_parts::deny;
@@ -269,7 +270,7 @@ pub fn SecretRequestCard(here: Here, approval: PendingApproval, more: usize) -> 
             aria-label=format!("Secret requested: {name}")
         >
             <header class="request-head">
-                <span class="request-kind"><span aria-hidden="true">"⚿ "</span>"Secret"</span>
+                <span class="request-kind"><Icon name="key-round" />"Secret"</span>
                 <span class="mono secret-name">{name.clone()}</span>
                 <span class="secondary-text">{format!("{} ago", duration(since))}</span>
                 {more}
