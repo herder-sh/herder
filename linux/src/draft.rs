@@ -1121,6 +1121,7 @@ impl DraftPage {
                         text: prompt.clone(),
                         images: Vec::new(),
                         files: Vec::new(),
+                        reply_to: None,
                     },
                 )
                 .await

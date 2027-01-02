@@ -4,10 +4,10 @@
 //! that calls the tool.
 
 use herder_protocol::{
-    Account, Answer, ApprovalDecision, ApprovalId, CommandBody, FactId, HostId, LedgerEntry,
-    LedgerEntryId, LedgerEntrySpec, Need, PermissionMode, PersonalFact, Project, ProjectId,
-    Provider, QuestionId, ScheduleId, ScheduleRun, ScheduleSummary, SecretRef, SessionHead,
-    SessionId, SessionStatus, Timestamp, TurnId,
+    Account, Answer, ApprovalDecision, ApprovalId, CommandBody, FactId, HostId, ItemId,
+    LedgerEntry, LedgerEntryId, LedgerEntrySpec, Need, PermissionMode, PersonalFact, Project,
+    ProjectId, PromptId, Provider, QuestionId, ScheduleId, ScheduleRun, ScheduleSummary, SecretRef,
+    SessionHead, SessionId, SessionStatus, Timestamp, TurnId,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -1068,4 +1068,39 @@ pub struct PromoteInput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "String")]
     pub goal: Option<String>,
+}
+
+/// Arguments of `reply`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReplyInput {
+    /// What you say to your person, as Markdown.
+    pub text: String,
+    /// The task it is about, from your ledger: it answers the message of your person's the
+    /// task came from, its first `from`. Give this or `message`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
+    pub task: Option<LedgerEntryId>,
+    /// The message of your person's it answers, by its id, as a task's `from` or herder's
+    /// notes name it. Give this or `task`; with neither, the message your turn answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
+    pub message: Option<PromptId>,
+    /// The words of that message your reply answers, copied exactly, e.g. "upgrade Stripe
+    /// to v15". herder keeps them only when the message holds them, and quotes the start of
+    /// the message otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "String")]
+    pub quote: Option<String>,
+}
+
+/// Result of `reply`: your message, posted in your chat with its quote.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ReplyOutput {
+    /// Your message, as the chat holds it.
+    pub item_id: ItemId,
+    /// The message of your person's it answers.
+    pub message: PromptId,
+    /// The words of it your reply quotes.
+    pub quote: String,
 }

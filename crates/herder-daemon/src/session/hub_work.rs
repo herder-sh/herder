@@ -1029,6 +1029,7 @@ impl SessionManager {
                     text: spec.prompt.unwrap_or_default(),
                     images: spec.images,
                     files: spec.files,
+                    reply_to: None,
                 },
             )
             .await
@@ -1209,6 +1210,7 @@ impl SessionManager {
                 text,
                 images: Vec::new(),
                 files: Vec::new(),
+                reply_to: None,
             },
         )
         .await

@@ -851,6 +851,7 @@ impl Runner {
             text,
             images,
             files,
+            reply_to: None,
         };
         self.sent
             .entry(session_id.clone())

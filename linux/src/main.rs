@@ -144,6 +144,8 @@ mod release;
 mod remote;
 #[cfg(target_os = "linux")]
 mod remote_page;
+#[cfg(target_os = "linux")]
+mod replies;
 #[cfg(all(test, target_os = "linux"))]
 mod screenshots;
 #[cfg(target_os = "linux")]

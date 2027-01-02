@@ -293,6 +293,7 @@ fn the_composer_sends_prompts_which_wait_marked_until_they_join() {
             text: "Also add a changelog entry.".to_owned(),
             files: Vec::new(),
             images: Vec::new(),
+            reply_to: None,
         }]
     );
     // A turn runs: the prompt waits, queued.
@@ -426,12 +427,14 @@ fn the_composer_attaches_images_and_sends_them_with_the_prompt() {
                 text: "The layout is off here.".to_owned(),
                 files: Vec::new(),
                 images: vec![image(blue)],
+                reply_to: None,
             },
             CommandBody::SendPrompt {
                 session_id: SessionId::new("s-api"),
                 text: String::new(),
                 files: Vec::new(),
                 images: vec![image(red)],
+                reply_to: None,
             },
         ]
     );
@@ -461,6 +464,7 @@ fn a_prompt_sent_while_its_image_loads_takes_the_image() {
                 media_type: "image/png".to_owned(),
                 data: Bytes(red),
             }],
+            reply_to: None,
         }]
     );
 }
@@ -4072,6 +4076,7 @@ fn a_turn_for_the_agent_alone_shows_nothing_while_it_runs() {
             agent_message: None,
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: ItemId::new("i6"),
             turn_id: TurnId::new("t2"),
             body: ItemBody::AssistantMessage { text: text.into() },
@@ -10812,4 +10817,173 @@ fn you_hears_machines_that_connect_after_settings_opened() {
         crate::window::collect_labels_for_test(dialog.upcast_ref(), &mut labels);
         labels.iter().any(|l| l == "Robin")
     });
+}
+
+/// The agent's chat with replies (#1782), and the commands it sends.
+fn open_replies_chat() -> (MainWindow, Rc<RefCell<Vec<CommandBody>>>) {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    let sent = Rc::new(RefCell::new(Vec::new()));
+    let log = Rc::clone(&sent);
+    window.set_sender(Rc::new(move |_, command| {
+        if matches!(command, CommandBody::SendPrompt { .. }) {
+            log.borrow_mut().push(command);
+        }
+        Box::pin(async { Ok(CommandResult::Applied) })
+    }));
+    let (fleet, key, update) = crate::screenshots::replies_chat();
+    window.show_machines(&fleet);
+    window.apply(&key, &update);
+    window.open(&key);
+    (window, sent)
+}
+
+/// What the prompts sent replied to, in order.
+fn replied_to(sent: &RefCell<Vec<CommandBody>>) -> Vec<Option<String>> {
+    sent.borrow()
+        .iter()
+        .map(|command| match command {
+            CommandBody::SendPrompt { reply_to, .. } => {
+                reply_to.as_ref().map(|r| r.item_id.to_string())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[gtk::test]
+fn replies_quote_what_they_answer_and_are_counted_under_the_message() {
+    let (window, _) = open_replies_chat();
+    let texts = window.session_view().transcript_texts();
+    for wanted in [
+        "invite emails land in spam",
+        "Stripe SDK to v15 in billing-api",
+        "trial length for the pricing page",
+        "14 days.",
+        // The person's reply quotes the agent's message, by the agent's name.
+        "Juniper",
+        "4 replies",
+        "1 reply",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+    assert!(!has(&texts, "(quiet)"), "{texts:?}");
+    assert_eq!(
+        texts.iter().filter(|text| *text == "You").count(),
+        5,
+        "{texts:?}"
+    );
+}
+
+#[gtk::test]
+fn a_reply_to_an_agent_message_goes_with_it_until_sent_or_dropped() {
+    let (window, sent) = open_replies_chat();
+    let view = window.session_view();
+    assert_eq!(view.reply_bar_for_test(), None);
+    // Right-click → Reply.
+    view.activate_on("reply", "a4");
+    settle(Duration::from_millis(50));
+    assert_eq!(
+        view.reply_bar_for_test(),
+        Some((
+            "Replying to Juniper".to_owned(),
+            "PR #418 is open; checks are running.".to_owned()
+        ))
+    );
+    // Escape drops it.
+    view.press_in_composer(gdk::Key::Escape);
+    assert_eq!(view.reply_bar_for_test(), None);
+    // A message of the person's takes none.
+    view.activate_on("reply", "m2");
+    settle(Duration::from_millis(50));
+    assert_eq!(view.reply_bar_for_test(), None);
+    // Ctrl+R replies to the latest; the prompt carries it, and the bar goes.
+    view.press_reply();
+    assert_eq!(
+        view.reply_bar_for_test().map(|(_, line)| line),
+        Some("Will do. I'll hold it for the 18:00 release.".to_owned())
+    );
+    view.submit("Thanks.");
+    assert_eq!(view.reply_bar_for_test(), None);
+    view.submit("And the changelog?");
+    settle(Duration::from_millis(50));
+    assert_eq!(replied_to(&sent), [Some("a5".to_owned()), None]);
+    // On its way, the reply quotes what it answers.
+    let texts = view.transcript_texts();
+    let at = texts
+        .iter()
+        .position(|text| text == "Thanks.")
+        .expect("sent");
+    assert_eq!(
+        texts[at - 1],
+        "Will do. I'll hold it for the 18:00 release."
+    );
+}
+
+#[gtk::test]
+fn n_replies_shows_the_message_with_only_its_replies_and_replies_to_it() {
+    let (window, sent) = open_replies_chat();
+    let view = window.session_view();
+    view.activate_on("open-replies", "m1");
+    settle(Duration::from_millis(50));
+    let (title, subtitle) = view.thread_bar_for_test().expect("the replies' bar");
+    assert_eq!(title, "Replies");
+    assert!(subtitle.starts_with("To your message at "), "{subtitle}");
+    let texts = view.transcript_texts();
+    for wanted in [
+        "Morning! Three things:",
+        "14 days.",
+        "PR #418 is open",
+        "4 replies",
+        // What the person said to a reply there, and the agent's answer to it.
+        "ship it to production",
+        "Will do.",
+    ] {
+        assert!(has(&texts, wanted), "{wanted} in {texts:?}");
+    }
+    assert_eq!(view.placeholder_for_test(), "Reply to your message");
+    view.submit("Thanks for all three.");
+    // A reply picked there goes to its message instead.
+    view.activate_on("reply", "a3");
+    settle(Duration::from_millis(50));
+    view.submit("Make it 21 days.");
+    settle(Duration::from_millis(50));
+    // Both stay in the view as they go.
+    let texts = view.transcript_texts();
+    for sent in ["Thanks for all three.", "Make it 21 days."] {
+        assert!(has(&texts, sent), "{sent} in {texts:?}");
+    }
+    assert_eq!(
+        replied_to(&sent),
+        [Some("m1".to_owned()), Some("a3".to_owned())]
+    );
+    // Escape goes back to the whole chat.
+    view.press_in_composer(gdk::Key::Escape);
+    assert_eq!(view.thread_bar_for_test(), None);
+    assert_ne!(view.placeholder_for_test(), "Reply to your message");
+}
+
+#[gtk::test]
+fn the_replies_view_closes_with_the_session_shown() {
+    let (window, _) = open_replies_chat();
+    let view = window.session_view();
+    view.activate_on("open-replies", "m1");
+    settle(Duration::from_millis(50));
+    assert!(view.thread_bar_for_test().is_some());
+    window.open(&crate::screenshots::agent_fleet().1[2].0);
+    assert_eq!(view.thread_bar_for_test(), None);
+}
+
+#[gtk::test]
+fn a_quote_goes_to_the_message_it_quotes_out_of_the_replies_view() {
+    let (window, _) = open_replies_chat();
+    let view = window.session_view();
+    view.activate_on("open-replies", "m2");
+    settle(Duration::from_millis(50));
+    assert!(!has(&view.transcript_texts(), "14 days."));
+    // The person's message there quotes a4, which the view leaves out.
+    view.activate_on("go-to-message", "a4");
+    settle(Duration::from_millis(50));
+    assert_eq!(view.thread_bar_for_test(), None);
+    assert!(has(&view.transcript_texts(), "14 days."));
 }

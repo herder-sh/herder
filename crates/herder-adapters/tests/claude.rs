@@ -151,6 +151,7 @@ fn item(n: u32, body: ItemBody) -> Item {
         agent_message: None,
         follow_up: None,
         parent_call_id: None,
+        reply_to: None,
         id: id(n),
         turn_id: turn(),
         body,
@@ -620,6 +621,7 @@ async fn a_seed_becomes_context_before_the_first_prompt() {
             agent_message: None,
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: ItemId::new("old-1"),
             turn_id: TurnId::new("old"),
             body: ItemBody::UserMessage {
@@ -631,6 +633,7 @@ async fn a_seed_becomes_context_before_the_first_prompt() {
             agent_message: None,
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: ItemId::new("old-2"),
             turn_id: TurnId::new("old"),
             body: message("Noted."),

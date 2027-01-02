@@ -1526,3 +1526,64 @@ button.ask-session {
 button.ask-session label.row-title {
   font-weight: 700;
 }
+
+/* The personal agent's chat (#1782): the person's bubbles on the right, the agent's on the
+   left on the card surface; no accent, no tint. */
+.agent-bubble {
+  border-radius: 14px;
+  padding: 8px 12px;
+}
+
+.agent-bubble > .assistant {
+  padding: 0;
+}
+
+/* What a message replies to, at the top of its bubble and over the composer: a neutral rule,
+   who said it, one line. */
+.reply-quote {
+  box-shadow: inset 2px 0 alpha(currentColor, 0.25);
+  padding-left: 8px;
+}
+
+.user-message > .reply-quote,
+.agent-bubble > .reply-quote {
+  margin-bottom: 2px;
+}
+
+/* A message a quote went to, marked for a moment. */
+.bubble-row {
+  border-radius: 16px;
+  transition: background-color 400ms ease-out;
+}
+
+.bubble-row.reply-flash {
+  background-color: @herder_selected;
+}
+
+/* "N replies" under the person's message: quiet, a link only in what it does. */
+.reply-count {
+  min-height: 0;
+  padding: 0 6px;
+  font-weight: 400;
+}
+
+.reply-caption {
+  margin-top: 6px;
+}
+
+.reply-bar {
+  margin: 4px 6px 2px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid @herder_stroke;
+}
+
+.reply-bar button {
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
+}
+
+.thread-bar {
+  padding: 2px 6px;
+  border-bottom: 1px solid @herder_stroke;
+}

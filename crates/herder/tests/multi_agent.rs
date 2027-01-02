@@ -97,6 +97,7 @@ async fn agent(
             agent_message: None,
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: ItemId::new(format!("reply-{turn_id}")),
             turn_id: turn_id.clone(),
             body: ItemBody::AssistantMessage { text },
@@ -135,6 +136,7 @@ async fn agent(
                             agent_message: None,
                             follow_up: None,
                             parent_call_id: None,
+                            reply_to: None,
                             id: call.clone(),
                             turn_id: turn_id.clone(),
                             body: ItemBody::ToolCall {
@@ -528,6 +530,7 @@ async fn a_primary_answers_one_child_and_the_user_answers_the_other() {
             text: "Plan.".into(),
             images: Vec::new(),
             files: Vec::new(),
+            reply_to: None,
         })
         .await;
     client

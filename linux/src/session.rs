@@ -8,8 +8,9 @@ use herder_agent_line::Turns;
 use herder_client_core::{AgentTurn, AgentView, SessionUpdate, agent_turn_after};
 use herder_protocol::{
     AccountId, Answer, Answerer, ApprovalId, ApprovalOutcome, ErrorClass, EscalationReason, Event,
-    EventBody, Item, ItemBody, ItemId, PermissionMode, Provider, PullRequest, QuestionId, Route,
-    SecretRequest, SecretStoreRequest, SessionId, SessionStatus, Timestamp, TurnId, UserId,
+    EventBody, Item, ItemBody, ItemId, PermissionMode, Provider, PullRequest, QUIET_REPLY,
+    QuestionId, Route, SecretRequest, SecretStoreRequest, SessionId, SessionStatus, Timestamp,
+    TurnId, UserId,
 };
 
 /// One session as built from its events.
@@ -251,6 +252,14 @@ impl Session {
         let turn = self.entry_turns.get(at).and_then(Option::as_ref);
         let turn = turn.and_then(|id| self.agent_turns.get(id));
         match (&self.entries[at], turn) {
+            // That the person need hear nothing, as a turn that replied ends (#1782).
+            (
+                Entry::Item(Item {
+                    body: ItemBody::AssistantMessage { text },
+                    ..
+                }),
+                _,
+            ) if text.trim() == QUIET_REPLY => AgentView::Hidden,
             (Entry::Item(item), Some(turn)) => turn.item_view(item),
             // What a helper reports is for the agent.
             (Entry::Report { .. }, _) => AgentView::Hidden,
@@ -261,6 +270,14 @@ impl Session {
 
     /// The same of `item`, which streams now.
     pub fn streaming_view(&self, item: &Item) -> AgentView {
+        // Nor while it streams, when what it says so far may be that.
+        if let ItemBody::AssistantMessage { text } = &item.body
+            && self.personal_agent
+            && !text.trim().is_empty()
+            && QUIET_REPLY.starts_with(text.trim())
+        {
+            return AgentView::Hidden;
+        }
         self.agent_turns
             .get(&item.turn_id)
             .map_or(AgentView::Shown, |turn| turn.item_view(item))
@@ -282,6 +299,17 @@ impl Session {
     /// The turn running now.
     pub fn turn(&self) -> Option<&TurnId> {
         self.turn.as_ref()
+    }
+
+    /// The entry of the item `id`, and the item.
+    pub fn item(&self, id: &ItemId) -> Option<(usize, &Item)> {
+        self.entries
+            .iter()
+            .enumerate()
+            .find_map(|(at, entry)| match entry {
+                Entry::Item(item) if item.id == *id => Some((at, item)),
+                _ => None,
+            })
     }
 
     /// When the item `id` was added.
@@ -786,6 +814,7 @@ pub mod tests {
                 agent_message: None,
                 follow_up: None,
                 parent_call_id: None,
+                reply_to: None,
                 id: ItemId::new(id),
                 turn_id: TurnId::new("t1"),
                 body,

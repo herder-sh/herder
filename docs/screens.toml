@@ -83,6 +83,22 @@ apple = "AgentPanel"
 linux = "linux/src/agent_line.rs:AgentChat"
 web = "crates/herder-web/src/agent_view.rs:AgentChat"
 
+# #1782: replies that quote what they answer. The Apple and web parts land in their own PRs,
+# which set their items here.
+[[screen]]
+id = "agent-reply-bar"
+name = "The agent's chat composer replying to one of its messages: \"Replying to ‹name›\", the message, a close button"
+apple = { todo = "P47.1" }
+linux = "linux/src/session_view.rs:reply_bar"
+web = { todo = "P47.2" }
+
+[[screen]]
+id = "agent-replies"
+name = "One message of the person's with only the agent's replies to it, from its \"N replies\""
+apple = { todo = "P47.1" }
+linux = "linux/src/session_view.rs:thread_bar"
+web = { todo = "P47.2" }
+
 [[screen]]
 id = "agent-voice"
 name = "What the person says to the personal agent as they say it, and what became of it: the Mac's capsule, the iPhone's card"

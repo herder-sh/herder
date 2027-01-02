@@ -1484,6 +1484,7 @@ mod running {
                     text: "Also update the docs.".into(),
                     images: Vec::new(),
                     files: Vec::new(),
+                    reply_to: None,
                 },
             )
             .await
@@ -1539,6 +1540,7 @@ mod running {
                 text: text.into(),
                 images: Vec::new(),
                 files: Vec::new(),
+                reply_to: None,
             };
             self.sessions.handle(alice, prompt).await.unwrap();
             session_id

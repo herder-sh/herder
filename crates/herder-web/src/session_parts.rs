@@ -834,6 +834,7 @@ pub fn FailureCard(here: Here, at: usize) -> impl IntoView {
                         text: prompt.clone(),
                         images: Vec::new(),
                         files: Vec::new(),
+                        reply_to: None,
                     });
                 }>
                     "Retry"
@@ -857,6 +858,7 @@ pub fn FailureCard(here: Here, at: usize) -> impl IntoView {
                         text,
                         images: Vec::new(),
                         files: Vec::new(),
+                        reply_to: None,
                     });
                     let (client, via, error) = (client.clone(), here.via.get_value(), here.error);
                     spawn_local(async move {

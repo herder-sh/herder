@@ -15,9 +15,9 @@ use herder_protocol::{
     AccountId, Answer, Answerer, ApprovalDecision, ApprovalId, ApprovalOutcome, Attachment,
     ChildUpdateBody, CommandResult, ErrorClass, ErrorCode, ErrorInfo, EscalationReason, EventBody,
     FollowUp, Image, Item, ItemBody, ItemId, MAX_PROMPT_ATTACHMENT_BYTES, NoteRequest,
-    PermissionMode, PrState, PromptFile, PromptId, QuestionId, ResolvedRequests, Route, SecretRef,
-    SecretRequest, SecretStoreRequest, SecretValue, SessionId, SessionStatus, Timestamp, TurnError,
-    TurnId, UserId,
+    PermissionMode, PrState, PromptFile, PromptId, QuestionId, ReplyTo, ResolvedRequests, Route,
+    SecretRef, SecretRequest, SecretStoreRequest, SecretValue, SessionId, SessionStatus, Timestamp,
+    TurnError, TurnId, UserId,
 };
 use herder_store::{NativeSession, QueuedPrompt, Session};
 use herder_tasktools::{self as tasktools, AnswerInput, RequestRef, ToolError, WaitForOutput};
@@ -97,6 +97,15 @@ pub(super) enum Request {
         files: Vec<PromptFile>,
         queued: Option<oneshot::Sender<bool>>,
         prompt_id: Option<PromptId>,
+        /// The message it answers, resolved ([`super::replies`]).
+        reply: Option<Reply>,
+    },
+    /// A personal agent's `reply`: journals `text` as a message of its running turn, answering
+    /// `reply_to`, under `item_id`. Refused unless a turn runs.
+    Reply {
+        item_id: ItemId,
+        text: String,
+        reply_to: ReplyTo,
     },
     Interrupt,
     /// Drops a prompt from the queue without running it.
@@ -241,6 +250,17 @@ struct Prompt {
     /// Whether another immediate failover retry is disabled for this prompt.
     retry: bool,
     retry_at: Option<Timestamp>,
+    /// The message it answers. Not saved with the queue: one that waits through a restart
+    /// goes without its quote.
+    reply: Option<Reply>,
+}
+
+/// The message a person's prompt answers, as the daemon resolved it: stamped on its
+/// `user_message`, and told to the agent in `line`, ahead of the text.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Reply {
+    pub(super) to: ReplyTo,
+    pub(super) line: String,
 }
 
 impl Prompt {
@@ -445,6 +465,7 @@ impl Actor {
                         attachments: prompt.attachments.clone(),
                         retry: prompt.retry,
                         retry_at: prompt.retry_at,
+                        reply: None,
                     })
                     .collect();
                 self.saved = saved;
@@ -760,6 +781,7 @@ impl Actor {
                     attachments: Vec::new(),
                     retry: false,
                     retry_at: None,
+                    reply: None,
                 });
                 // A successful tool result is a durable acceptance, not a best-effort write.
                 if let Err(err) = self.persist_queue().await {
@@ -798,6 +820,7 @@ impl Actor {
                     attachments: Vec::new(),
                     retry: false,
                     retry_at: None,
+                    reply: None,
                 });
             }
             Request::SendPrompt {
@@ -806,6 +829,7 @@ impl Actor {
                 files,
                 queued,
                 prompt_id,
+                reply,
             } => {
                 let attachments = self.keep(images, files).await?;
                 self.cancel_retry(false).await;
@@ -832,11 +856,36 @@ impl Actor {
                     attachments,
                     retry: false,
                     retry_at: None,
+                    reply,
                 };
                 self.queue.insert(at, prompt);
                 if let Some(queued) = queued {
                     let _ = queued.send(busy);
                 }
+            }
+            Request::Reply {
+                item_id,
+                text,
+                reply_to,
+            } => {
+                let Some(turn_id) = self.turn.clone() else {
+                    return Err(error(
+                        ErrorCode::Conflict,
+                        "reply is for a turn, and none is running",
+                    ));
+                };
+                let item = Item {
+                    agent_message: None,
+                    follow_up: None,
+                    parent_call_id: None,
+                    reply_to: Some(Box::new(reply_to)),
+                    id: item_id,
+                    turn_id,
+                    body: ItemBody::AssistantMessage { text },
+                };
+                self.record(None, EventBody::ItemAdded { item })
+                    .await
+                    .map_err(super::internal)?;
             }
             Request::Interrupt if self.retry_deadline.is_some() => self.cancel_retry(true).await,
             Request::Interrupt => match (&self.turn, &self.adapter, &self.setup) {
@@ -957,6 +1006,7 @@ impl Actor {
                         attachments,
                         retry: false,
                         retry_at: None,
+                        reply: None,
                     });
                     self.save_queue().await;
                 }
@@ -1130,12 +1180,17 @@ impl Actor {
                     // what the agent was sent last.
                     _ => aside::sent_by(&self.events().await).cloned(),
                 };
+                // A reply goes on with what it answers.
+                let said = prompt.as_ref().map(|prompt| match &prompt.reply {
+                    Some(reply) => format!("{}\n\n{}", reply.line, prompt.text),
+                    None => prompt.text.clone(),
+                });
                 aside::resume(
                     session_id,
                     prompt
                         .as_ref()
                         .map_or(turn_id.as_str(), |prompt| prompt.prompt_id.as_str()),
-                    prompt.as_ref().map(|prompt| prompt.text.as_str()),
+                    said.as_deref(),
                     prompt.as_ref().is_some_and(Prompt::is_persons),
                     from.as_ref(),
                 )
@@ -1154,6 +1209,7 @@ impl Actor {
             attachments: prompt.map(|prompt| prompt.attachments).unwrap_or_default(),
             retry: false,
             retry_at: None,
+            reply: None,
         };
         self.queue.insert(at, resume);
         // Before the journal says so: a restart in between loses nothing.
@@ -2386,6 +2442,7 @@ impl Actor {
                 attachments,
                 retry,
                 retry_at,
+                reply,
             } = prompt;
             self.set_status(SessionStatus::Running).await;
             let turn_id = (self.inner.turn_ids)();
@@ -2469,7 +2526,11 @@ impl Actor {
                 }
             }
             let images = self.images(&attachments).await;
-            let prompt_text = self.with_files(&text, &attachments);
+            let mut prompt_text = self.with_files(&text, &attachments);
+            // The agent learns what its person answers; the transcript shows the quote.
+            if let Some(reply) = &reply {
+                prompt_text = format!("{}\n\n{prompt_text}", reply.line);
+            }
             if !shown && let Err(err) = self.user_message(&turn_id, &original).await {
                 warn!("cannot journal prompt: {err:#}");
                 self.queue.push_front(original);
@@ -2506,6 +2567,7 @@ impl Actor {
                 attachments,
                 retry,
                 retry_at,
+                reply,
             });
             self.last_reply = None;
             self.produced = false;
@@ -2625,6 +2687,7 @@ impl Actor {
             agent_message: None,
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: ItemId::new(ulid::Ulid::generate().to_string()),
             turn_id: turn_id.clone(),
             body: ItemBody::ToolCall {
@@ -2679,6 +2742,7 @@ impl Actor {
             agent_message: None,
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: ItemId::new(ulid::Ulid::generate().to_string()),
             turn_id: setup.turn_id.clone(),
             body: ItemBody::ToolResult {
@@ -2894,6 +2958,7 @@ impl Actor {
             agent_message: None,
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: ItemId::new(ulid::Ulid::generate().to_string()),
             turn_id: turn_id.clone(),
             body,
@@ -3714,6 +3779,10 @@ impl Actor {
             agent_message: prompt.agent_message.clone(),
             follow_up: prompt.follow_up.clone(),
             parent_call_id: None,
+            reply_to: prompt
+                .reply
+                .as_ref()
+                .map(|reply| Box::new(reply.to.clone())),
             // A prompt is journaled once, so its id is the item's: what sent it finds its turn
             // by it.
             id: ItemId::new(prompt.prompt_id.as_str()),

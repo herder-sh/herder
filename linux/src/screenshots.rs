@@ -193,6 +193,7 @@ fn item(id: &str, turn: &str, body: ItemBody) -> EventBody {
             agent_message: None,
             follow_up: None,
             parent_call_id: None,
+            reply_to: None,
             id: ItemId::new(id),
             turn_id: TurnId::new(turn),
             body,
@@ -371,6 +372,7 @@ pub fn moment(name: &str) -> (SessionStatus, SessionUpdate) {
                 agent_message: None,
                 follow_up: None,
                 parent_call_id: None,
+                reply_to: None,
                 id: ItemId::new("a2"),
                 turn_id: TurnId::new("t2"),
                 body: ItemBody::AssistantMessage {
@@ -4020,6 +4022,204 @@ pub fn agent_chat(personal: bool) -> (Vec<Machine>, SessionKey, SessionUpdate) {
         streaming: Vec::new(),
     };
     (fleet, updates[0].0.clone(), update)
+}
+
+/// Juniper's chat with replies that quote what they answer (#1782), the mockup's: one message
+/// with three requests, a reply quoting each, a later one on the Stripe upgrade, the person's
+/// reply to it and the agent's answer. The message with the requests is `m1`, the update
+/// `a4`, the person's reply `m2`. Made up, as the mockup is.
+pub fn replies_chat() -> (Vec<Machine>, SessionKey, SessionUpdate) {
+    use herder_protocol::ReplyTo;
+    let (fleet, key, chat) = agent_chat(true);
+    let says = |id: &str, turn: &str, text: &str, to: Option<(&str, Option<&str>)>| {
+        let mut added = item(id, turn, ItemBody::AssistantMessage { text: text.into() });
+        if let EventBody::ItemAdded { item } = &mut added {
+            item.reply_to = to.map(|(to, quote)| {
+                Box::new(ReplyTo {
+                    item_id: ItemId::new(to),
+                    quote: quote.map(Into::into),
+                    task: None,
+                })
+            });
+        }
+        added
+    };
+    let mine = |id: &str, turn: &str, text: &str, to: Option<&str>| {
+        let mut added = item(
+            id,
+            turn,
+            ItemBody::UserMessage {
+                text: text.into(),
+                attachments: Vec::new(),
+            },
+        );
+        if let EventBody::ItemAdded { item } = &mut added {
+            item.reply_to = to.map(|to| {
+                Box::new(ReplyTo {
+                    item_id: ItemId::new(to),
+                    quote: None,
+                    task: None,
+                })
+            });
+        }
+        added
+    };
+    let turn = |id: &str, items: Vec<EventBody>| {
+        let mut bodies = vec![EventBody::TurnStarted {
+            turn_id: TurnId::new(id),
+        }];
+        bodies.extend(items);
+        bodies.push(EventBody::TurnCompleted {
+            turn_id: TurnId::new(id),
+            usage: None,
+        });
+        bodies
+    };
+    let stripe = Some("Stripe SDK to v15 in billing-api");
+    let mut bodies = vec![chat.events[0].body.clone()];
+    bodies.extend(turn(
+        "t1",
+        vec![
+            mine(
+                "m1",
+                "t1",
+                "Morning! Three things:\n1. Some invite emails land in spam, can you look?\n\
+                 2. Bump the Stripe SDK to v15 in billing-api.\n\
+                 3. What did we decide on the trial length for the pricing page?",
+                None,
+            ),
+            says(
+                "a1",
+                "t1",
+                "On it. A helper is checking the headers of a few invites that landed in spam.",
+                Some(("m1", Some("invite emails land in spam"))),
+            ),
+            says(
+                "a2",
+                "t1",
+                "On it. A helper is upgrading billing-api to v15. The webhook signature check \
+                 changed, so it updates that too.",
+                Some(("m1", stripe)),
+            ),
+            says(
+                "a3",
+                "t1",
+                "14 days. We decided it on 3 December; it's in the pricing spec.",
+                Some(("m1", Some("trial length for the pricing page"))),
+            ),
+            says("q1", "t1", "(quiet)", None),
+        ],
+    ));
+    bodies.extend(turn(
+        "t2",
+        vec![says(
+            "a4",
+            "t2",
+            "PR #418 is open; checks are running.",
+            Some(("m1", stripe)),
+        )],
+    ));
+    bodies.extend(turn(
+        "t3",
+        vec![
+            mine(
+                "m2",
+                "t3",
+                "Once it's on staging, ship it to production with tonight's release.",
+                Some("a4"),
+            ),
+            says(
+                "a5",
+                "t3",
+                "Will do. I'll hold it for the 18:00 release.",
+                Some(("m2", None)),
+            ),
+        ],
+    ));
+    let mut update = crate::lists::tests::update("s-agent", bodies);
+    // This morning, a minute apart.
+    let count = update.events.len() as i64;
+    for event in &mut update.events {
+        let ago = (count - event.seq.cast_signed()) * 60;
+        event.at = Timestamp::now()
+            .checked_sub(jiff::SignedDuration::from_secs(ago))
+            .expect("a time");
+    }
+    (fleet, key, update)
+}
+
+/// The agent's chat with replies (#1782), before and after, light and dark: three replies
+/// quoting three requests, the composer's reply bar, and the view of one message's replies.
+/// `cargo test -p herder-gtk replies_screenshots -- --ignored` writes them to
+/// `docs/screenshots/1782/`.
+#[gtk::test]
+#[ignore = "writes the PR's screenshots; needs a display"]
+fn replies_screenshots() {
+    use herder_protocol::{CommandBody, CommandResult, PersonalAgent};
+    let dir = out_dir("1782");
+    adw::init().expect("libadwaita initializes");
+    crate::theme::load();
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_enable_animations(false);
+    }
+    let style = adw::StyleManager::default();
+    let (fleet, updates) = agent_fleet();
+    let (_, key, chat) = replies_chat();
+    let window = MainWindow::new(None);
+    window.set_sender(std::rc::Rc::new(|_, command| {
+        Box::pin(async move {
+            Ok(match command {
+                CommandBody::GetPersonalAgent => CommandResult::PersonalAgent {
+                    agent: PersonalAgent {
+                        enabled: true,
+                        name: "Juniper".into(),
+                        named: true,
+                        default_name: "Collie".into(),
+                        prompt: String::new(),
+                        session: None,
+                        waiting: None,
+                    },
+                },
+                _ => CommandResult::Applied,
+            })
+        })
+    }));
+    window.show_machines(&fleet);
+    for (key, update) in &updates[1..] {
+        window.apply(key, update);
+    }
+    window.apply(&key, &chat);
+    window.present();
+    window.set_size(1200, 900);
+    window.open(&updates[2].0);
+    window.act("win.agent-chat");
+    let view = window.agent_chat().view().clone();
+    let shot = |name: &str| {
+        window.flush();
+        settle(Duration::from_millis(900));
+        capture(&window.root(), &dir.join(format!("linux-{name}.png")));
+    };
+    for (scheme, mode) in [
+        (adw::ColorScheme::ForceLight, "light"),
+        (adw::ColorScheme::ForceDark, "dark"),
+    ] {
+        style.set_color_scheme(scheme);
+        view.scroll_to_end();
+        shot(&format!("replies-{mode}"));
+        view.activate_on("reply", "a4");
+        settle(Duration::from_millis(100));
+        view.type_prompt("Once it's on staging, ship it to production with tonight's release.");
+        shot(&format!("reply-bar-{mode}"));
+        view.type_prompt("");
+        view.press_in_composer(gtk::gdk::Key::Escape);
+        view.activate_on("open-replies", "m1");
+        settle(Duration::from_millis(100));
+        shot(&format!("thread-{mode}"));
+        view.activate("close-replies");
+        settle(Duration::from_millis(100));
+    }
+    window.root().close();
+    style.set_color_scheme(adw::ColorScheme::ForceDark);
 }
 
 /// The agent's chat (P39.15) as before, and without and with the agent's activity:

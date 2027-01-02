@@ -923,6 +923,7 @@ fn prompt(session_id: &SessionId, number: u64) -> CommandBody {
         text: format!("Prompt {number}."),
         images: Vec::new(),
         files: Vec::new(),
+        reply_to: None,
     }
 }
 
