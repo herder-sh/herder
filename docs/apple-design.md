@@ -647,11 +647,12 @@ under (`ProviderAccounts.identity`). The row lists the login's machines by name.
   signed out everywhere says Signed out.
 - **A hub login's state** is the hub's (`ProviderLogin.state`, in `HubLogins`' words), here and on
   its Account page: Signed out, "Cooling down, back in 59m", Failing or Turned off; Ready only for
-  one the hub reports in use. `Fleet.refreshProviderLogins` asks each hub the user owns when either
-  page opens. A hub tells its owners only, so anyone else, and an owner whose hub has not answered,
-  reads State unknown. A signed-out one is under **Needs you** once, not once per machine, with
-  **Sign in again…** (`AddProviderLoginSheet`) for the hub's owners; anyone else is told an owner
-  has to do it (`HubSignedOutCallout`).
+  one the hub reports in use. `Fleet.pollProviderLogins` asks each hub the user owns when either
+  page opens and every 30 seconds while it shows. A hub tells its owners only, so anyone else, and
+  an owner whose hub is away or did not answer, reads State unknown. Two hubs' logins of one name
+  are two rows, each with its own hub's state. A signed-out one is under **Needs you** once, not
+  once per machine, with **Sign in again…** (`AddProviderLoginSheet`) for the hub's owners; anyone
+  else is told an owner has to do it (`HubSignedOutCallout`).
 - **Rename and remove from the list**: the row's context menu (Mac, and a long press on
   iPhone) has Open, Rename… and Remove…; on iPhone a trailing swipe has Remove and Rename. The
   rules are #734's: only an owner sees them. A machine's login is renamed on every connected

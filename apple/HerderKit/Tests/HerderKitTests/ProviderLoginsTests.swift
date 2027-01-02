@@ -13,7 +13,7 @@ import Testing
     var again: String?
 
     /// The hub's logins; `listed` is told of each list, as a fleet's are.
-    func model(listed: @escaping @MainActor ([ProviderLogin]) -> Void = { _ in }) -> HubLogins {
+    func model(listed: @escaping @MainActor ([ProviderLogin]?) -> Void = { _ in }) -> HubLogins {
         HubLogins(hub: "h-hub", listed: listed) { [self] command in
             sent.append(command)
             switch command {

@@ -29,7 +29,7 @@ struct ProvidersListTests {
                                usage: [])
         let quiet = Account(accountId: "y", provider: "claude", label: "y", configDir: nil, email: "sam@example.com",
                             usage: [])
-        #expect(ProviderAccounts.key(shouting) == ProviderAccounts.key(quiet))
+        #expect(ProviderAccounts.key(shouting, hub: nil) == ProviderAccounts.key(quiet, hub: nil))
         // A label that is not an email says nothing of who it is.
         let named = Account(accountId: "z", provider: "claude", label: "Sam Work", configDir: nil, email: nil, usage: [])
         #expect(ProviderAccounts.identity(named) == nil)
