@@ -2,6 +2,7 @@ import Foundation
 import Herder
 @testable import HerderKit
 import SwiftUI
+import Synchronization
 import Testing
 #if os(macOS)
 import AppKit
@@ -59,6 +60,44 @@ func hubLoginFleetLogins(_ state: ProviderLoginState = .needsSignIn, now: Date =
         ProviderLogin(name: "claude-spare.json", provider: "claude", label: "Spare", pin: "spare", state: .active,
                       until: nil, message: nil),
     ]]
+}
+
+/// A client whose hubs list `logins`; one left out answers with a failure.
+final class LoginHubsClient: Client, @unchecked Sendable {
+    @MainActor var logins: [HostId: [ProviderLogin]] = [:]
+    /// Whether the hubs keep the app waiting, until `release`.
+    @MainActor var holds = false
+    /// The hubs that do even without it.
+    @MainActor var slow: Set<HostId> = []
+    @MainActor private(set) var waiting: [CheckedContinuation<Void, Never>] = []
+
+    /// A fleet of `machines` whose hubs list `logins`, and its client.
+    @MainActor static func fleet(_ machines: [Machine], logins: [HostId: [ProviderLogin]]) throws -> (Fleet, LoginHubsClient) {
+        let opened = try Client.open(configDir: temporaryProfile().path, client: "test")
+        let client = LoginHubsClient(unsafeFromHandle: opened.uniffiCloneHandle())
+        client.logins = logins
+        let fleet = Fleet(client: client)
+        fleet.setMachinesForTesting(machines)
+        return (fleet, client)
+    }
+
+    @MainActor func release() {
+        for answer in waiting { answer.resume() }
+        waiting = []
+    }
+
+    override func send(hostId: HostId, command: CommandBody) async throws -> CommandResult {
+        guard case .listProviderLogins = command else { throw CancellationError() }
+        return try await list(hostId)
+    }
+
+    @MainActor private func list(_ hub: HostId) async throws -> CommandResult {
+        if holds || slow.contains(hub) { await withCheckedContinuation { waiting.append($0) } }
+        guard let logins = logins[hub] else {
+            throw HerderError.Rejected(info: ErrorInfo(code: .internal, message: "the proxy did not answer"))
+        }
+        return .providerLogins(logins: logins)
+    }
 }
 
 /// What Providers and a hub login's page say of its state: what the hub reports, not what the
@@ -146,7 +185,7 @@ func hubLoginFleetLogins(_ state: ProviderLoginState = .needsSignIn, now: Date =
         #expect(fleet.loginHubs == ["h-hub"])
         let hub = FakeLoginsHub()
         hub.logins = try #require(hubLoginFleetLogins()["h-hub"])
-        let logins = hub.model { fleet.providerLogins["h-hub"] = $0 }
+        let logins = hub.model { fleet.keep($0, of: "h-hub") }
         await logins.reload()
         #expect(ProvidersOverview(fleet: fleet).status == "4 accounts · 1 needs sign-in")
         let work = try #require(ProvidersOverview(fleet: fleet).signedOutOnHub.first)
@@ -158,6 +197,215 @@ func hubLoginFleetLogins(_ state: ProviderLoginState = .needsSignIn, now: Date =
         #expect(ProvidersOverview(fleet: fleet).status == "4 accounts")
         fleet.setMachinesForTesting(hubLoginFleetMachines(member: true))
         #expect(fleet.loginHubs.isEmpty)
+    }
+}
+
+/// "Ready" is only what a connected hub says now.
+@MainActor struct HubLoginStateAgeTests {
+    private func states(_ fleet: Fleet, now: Date = .now) -> [String] {
+        ProvidersOverview(fleet: fleet).accounts.groups.flatMap(\.logins)
+            .filter { $0.account.accountId == "vault-work" }.compactMap { $0.hubState(now: now)?.text }
+    }
+
+    private func away(_ machines: [Machine]) -> [Machine] {
+        machines.map { machine in
+            var machine = machine
+            if machine.isHub { machine.connection = .disconnected(error: "gone") }
+            return machine
+        }
+    }
+
+    @Test func aHubThatWentAwaySaysNothingOfItsLogins() async throws {
+        let machines = hubLoginFleetMachines()
+        let (fleet, client) = try LoginHubsClient.fleet(machines, logins: hubLoginFleetLogins(.active))
+        await fleet.refreshProviderLogins()
+        #expect(states(fleet) == ["Ready"])
+        fleet.setMachinesForTesting(away(machines))
+        #expect(states(fleet) == ["State unknown"])
+        // Back, it has yet to say.
+        fleet.setMachinesForTesting(machines)
+        #expect(states(fleet) == ["State unknown"])
+        client.logins = hubLoginFleetLogins(.needsSignIn)
+        await fleet.refreshProviderLogins()
+        #expect(states(fleet) == ["Signed out"])
+        #expect(ProvidersOverview(fleet: fleet).signedOutOnHub.map(\.canSignInOnHub) == [true])
+        // Away, it can't be signed in again there, nor by an answer that arrives late.
+        fleet.setMachinesForTesting(away(machines))
+        fleet.keep(client.logins["h-hub"], of: "h-hub")
+        #expect(ProvidersOverview(fleet: fleet).signedOutOnHub.isEmpty)
+        #expect(states(fleet) == ["State unknown"])
+    }
+
+    @Test func aHubThatDoesNotListItsLoginsSaysNothingOfThem() async throws {
+        let (fleet, client) = try LoginHubsClient.fleet(hubLoginFleetMachines(), logins: hubLoginFleetLogins(.active))
+        await fleet.refreshProviderLogins()
+        #expect(states(fleet) == ["Ready"])
+        client.logins = [:]
+        await fleet.refreshProviderLogins()
+        #expect(states(fleet) == ["State unknown"])
+    }
+
+    @Test func aPollThatChangesNothingRedrawsNothing() async throws {
+        let (fleet, client) = try LoginHubsClient.fleet(hubLoginFleetMachines(), logins: hubLoginFleetLogins(.active))
+        await fleet.refreshProviderLogins()
+        let redraws = Mutex(0)
+        withObservationTracking { _ = fleet.providerLogins } onChange: { redraws.withLock { $0 += 1 } }
+        await fleet.refreshProviderLogins()
+        #expect(redraws.withLock { $0 } == 0)
+        client.logins = [:]
+        await fleet.refreshProviderLogins()
+        #expect(redraws.withLock { $0 } == 1)
+    }
+
+    @Test func whatAHubSaidBeforeThePageOpenedAgainIsForgotten() async throws {
+        let (fleet, client) = try LoginHubsClient.fleet(hubLoginFleetMachines(), logins: hubLoginFleetLogins(.active))
+        await fleet.refreshProviderLogins()
+        client.holds = true
+        // A poll later it still holds, while the hub is asked again.
+        let soon = Task { await fleet.refreshProviderLogins(now: .now.addingTimeInterval(31)) }
+        #expect(await eventually { client.waiting.count == 1 })
+        #expect(states(fleet) == ["Ready"])
+        client.release()
+        await soon.value
+        let later = Task { await fleet.refreshProviderLogins(now: .now.addingTimeInterval(3600)) }
+        #expect(await eventually { client.waiting.count == 1 })
+        #expect(states(fleet) == ["State unknown"])
+        client.release()
+        await later.value
+        #expect(states(fleet) == ["Ready"])
+    }
+
+    #if os(macOS)
+    /// A login that expires, and a cooldown that ends, with no event from the hub. Each wait ends
+    /// with the change it is for, however long a busy Mac takes to draw the page; the limit only
+    /// ends one that never comes.
+    @Test(.timeLimit(.minutes(10)), arguments: ["providers", "account"])
+    func aPageLeftOpenNoticesAChange(page: String) async throws {
+        let (fleet, client) = try LoginHubsClient.fleet(hubLoginFleetMachines(), logins: hubLoginFleetLogins(.active))
+        fleet.providerLoginsPoll = .milliseconds(50)
+        let id = ProviderAccounts.hubKey(provider: "claude", name: "claude-ada@example.com.json", hub: "h-hub")
+        let content = page == "account" ? AnyView(AccountPage(fleet: fleet, loginId: id))
+            : AnyView(ProvidersView(fleet: fleet, sheet: .constant(nil)))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: content)
+        window.orderFront(nil)
+        defer { window.orderOut(nil); window.contentView = nil }
+        func shows(_ state: String) async -> Bool {
+            for await now in Observations({ self.states(fleet) }) where now == [state] { return true }
+            return false
+        }
+        #expect(await shows("Ready"))
+        client.logins = hubLoginFleetLogins(.needsSignIn)
+        #expect(await shows("Signed out"))
+        client.logins = hubLoginFleetLogins(.coolingDown)
+        #expect(await shows("Cooling down"))
+        client.logins = hubLoginFleetLogins(.active)
+        #expect(await shows("Ready"))
+    }
+    #endif
+}
+
+/// Hubs that each have a login of the same name, and a hub this device has twice.
+@MainActor struct SeveralHubsLoginTests {
+    private static let name = "claude-ada@example.com.json"
+
+    private func host(_ id: HostId, seen: Date = .now) -> FleetHost {
+        FleetHost(hostId: id, hostName: id, online: true, lastSeen: seen.ISO8601Format())
+    }
+
+    private func login(_ state: ProviderLoginState) -> [ProviderLogin] {
+        [ProviderLogin(name: Self.name, provider: "claude", label: "Work", email: "ada@example.com", pin: "work",
+                       state: state, until: nil, message: nil)]
+    }
+
+    private let account = hubLoginAccount("work", name: Self.name, label: "Work", email: "ada@example.com")
+
+    private func logins(_ machines: [Machine], _ said: [HostId: [ProviderLogin]]) -> [ProviderAccounts.Login] {
+        ProviderAccounts(machines: machines, hubLogins: said).groups.flatMap(\.logins)
+    }
+
+    @Test func eachHubsLoginShowsItsOwnState() throws {
+        let machines = [
+            machine("mbp", name: "mbp", sessions: [], accounts: [account]),
+            machine("desk", name: "desk", sessions: [], accounts: [account]),
+            machine("h-home", name: "home", sessions: [], hosts: [host("mbp")]),
+            machine("h-office", name: "office", sessions: [], hosts: [host("desk")]),
+        ]
+        let accounts = ProviderAccounts(machines: machines, hubLogins: ["h-home": login(.active),
+                                                                        "h-office": login(.needsSignIn)])
+        let overview = ProvidersOverview(accounts: accounts, versions: ProviderVersions(machines: machines), installs: [:])
+        #expect(overview.status == "2 accounts · 1 needs sign-in")
+        let logins = accounts.groups.flatMap(\.logins)
+        let home = try #require(logins.first { $0.hub?.hostId == "h-home" })
+        let office = try #require(logins.first { $0.hub?.hostId == "h-office" })
+        #expect(home.id != office.id)
+        #expect(home.hubState()?.text == "Ready" && home.on.map(\.hostId) == ["mbp"])
+        #expect(office.hubState()?.text == "Signed out" && office.on.map(\.hostId) == ["desk"])
+        // The one signed out needs you, and signs in again on its own hub.
+        #expect(overview.signedOutOnHub.map(\.id) == [office.id] && office.canSignInOnHub)
+        #expect(ProviderAccountRow.subtitle(office) == "Hub login · Work · all machines on office")
+        // A machine's row opens its own hub's, whose usage is its machines'.
+        #expect(ProviderAccounts.key(account, on: "desk", in: machines) == office.id)
+        let usage = { (id: HostId, hits: UInt64) in
+            MachineUsage(hostId: id, name: id, accounts: [account], totals: [],
+                         failovers: [FailoverTotal(accountId: "vault-work", limitHits: hits, failoversOut: 0, failoversIn: 0)])
+        }
+        let report = UsageReport([usage("mbp", 1), usage("desk", 4)], in: machines)
+        #expect(report.logins[home.id]?.limitHits == 1 && report.logins[office.id]?.limitHits == 4)
+    }
+
+    @Test(.timeLimit(.minutes(10))) func aSlowHubHoldsUpNoOther() async throws {
+        let (fleet, client) = try LoginHubsClient.fleet([
+            machine("mbp", name: "mbp", sessions: [], accounts: [account]),
+            machine("h-slow", name: "slow", sessions: [], hosts: [host("desk")]),
+            machine("h-home", name: "home", sessions: [], hosts: [host("mbp")]),
+        ], logins: ["h-home": login(.active), "h-slow": login(.active)])
+        fleet.providerLoginsPoll = .milliseconds(50)
+        client.slow = ["h-slow"]
+        let poll = Task { await fleet.pollProviderLogins() }
+        func says(_ state: ProviderLoginState) async -> Bool {
+            for await now in Observations({ fleet.providerLogins["h-home"]?.first?.state }) where now == state { return true }
+            return false
+        }
+        #expect(await says(.active))
+        client.logins["h-home"] = login(.needsSignIn)
+        #expect(await says(.needsSignIn))
+        #expect(fleet.providerLogins["h-slow"] == nil)
+        poll.cancel()
+        client.slow = []
+        client.release()
+        await poll.value
+    }
+
+    @Test func aHubSavedTwiceSaysTheStateOfItsConnectedCopy() throws {
+        // The copy under its old host id comes first, and may have heard last, before it dropped.
+        var old = machine("h-old", name: "home", sessions: [], hosts: [host("mbp")],
+                          connection: .disconnected(error: "gone"))
+        var new = machine("h-new", name: "home", sessions: [], hosts: [host("mbp", seen: .now.addingTimeInterval(-60))])
+        old.fingerprint = "AB12"
+        new.fingerprint = "ab12"
+        let machines = [machine("mbp", name: "mbp", sessions: [], accounts: [account]), old, new]
+        let shown = try #require(logins(machines, ["h-new": login(.active)]).first)
+        #expect(shown.hub?.hostId == "h-new")
+        #expect(shown.hubState()?.text == "Ready")
+        // With both connected, the same one whichever heard from the machine last.
+        old.connection = .connected
+        #expect(AccountPage.hub(of: ["mbp"], in: [old, new])?.hostId == "h-old")
+        old.hosts = [host("mbp", seen: .now.addingTimeInterval(-120))]
+        #expect(AccountPage.hub(of: ["mbp"], in: [old, new])?.hostId == "h-old")
+    }
+
+    @Test func aMachineThatMovedToAnotherHubShowsThatHubs() throws {
+        let machines = [
+            machine("mbp", name: "mbp", sessions: [], accounts: [account]),
+            // The hub it left still lists it.
+            machine("h-left", name: "left", sessions: [], hosts: [host("mbp", seen: .now.addingTimeInterval(-86_400))]),
+            machine("h-now", name: "now", sessions: [], hosts: [host("mbp")]),
+        ]
+        let shown = try #require(logins(machines, ["h-left": login(.active), "h-now": login(.needsSignIn)]).first)
+        #expect(shown.hub?.hostId == "h-now")
+        #expect(shown.hubState()?.text == "Signed out")
     }
 }
 
@@ -184,7 +432,7 @@ struct HubLoginAccountsTests {
         // Three hub logins on one endpoint, and the host's own login on Work's email: four.
         #expect(logins.count == 4)
         let work = try #require(logins.first { $0.id == ProviderAccounts.hubKey(provider: "claude",
-                                                                                      name: "claude-ada@example.com.json") })
+                                                                                      name: "claude-ada@example.com.json", hub: "h-hub") })
         // Its email first, as that is who it is; the hub owner's label beside it.
         #expect(work.title == "ada@example.com" && work.subtitle == "Work")
         #expect(work.throughHub && work.hub?.name == "home-hub")
@@ -302,25 +550,56 @@ struct HubLoginAccountsTests {
         try await shoot(page, width: Self.pageWidth, height: 560, named: "hub-logins-providers-\(Self.device).png")
     }
 
+    /// Three hubs with a login of one name: in use on the first, signed out on the second, and
+    /// the third away since it said its was in use.
+    @Test func drawsSeveralHubsLogins() async throws {
+        let name = "claude-ada@example.com.json"
+        let account = hubLoginAccount("work", name: name, label: "Work", email: "ada@example.com", session: 42, week: 81)
+        let login = { (state: ProviderLoginState) in
+            [ProviderLogin(name: name, provider: "claude", label: "Work", email: "ada@example.com", pin: "work",
+                           state: state, until: nil, message: nil)]
+        }
+        let hosts = ["work-mbp", "office-mini", "studio-mac"]
+        let hubs = zip(["home-hub", "office-hub", "studio-hub"], hosts).map { hub, host in
+            machine(hub, name: hub, sessions: [], hosts: [FleetHost(hostId: host, hostName: host, online: true,
+                                                                    lastSeen: Date.now.ISO8601Format())])
+        }
+        let machines = hosts.map { machine($0, name: $0, sessions: [], accounts: [account]) } + hubs
+        let (fleet, _) = try LoginHubsClient.fleet(machines, logins: [
+            "home-hub": login(.active), "office-hub": login(.needsSignIn), "studio-hub": login(.active),
+        ])
+        await fleet.refreshProviderLogins()
+        var away = machines
+        away[away.count - 1].connection = .disconnected(error: "gone")
+        fleet.setMachinesForTesting(away)
+        let page = ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ProvidersPage(overview: ProvidersOverview(fleet: fleet), actions: ProvidersPage.Actions(
+                    open: { _ in }, signIn: { _ in }, retry: { _ in }, fix: { _ in }, install: { _ in }, setUp: {},
+                    addAccount: {}))
+            }
+            .padding(20)
+        }
+        try await shoot(page, width: Self.pageWidth, height: 480, named: "hub-logins-several-hubs-\(Self.device).png")
+    }
+
     @Test(arguments: [false, true])
     func drawsAHubLoginsAccountPage(member: Bool) async throws {
         let fleet = try sampleFleet(member: member)
         let page = VStack(spacing: 0) {
             PageTrail(crumbs: ["Providers", "Work"]) { _ in }
             AccountPage(fleet: fleet, loginId: ProviderAccounts.hubKey(provider: "claude",
-                                                                          name: "claude-ada@example.com.json"))
+                                                                          name: "claude-ada@example.com.json", hub: "h-hub"))
         }
         try await shoot(page, width: Self.pageWidth, height: Self.pageWidth > 500 ? 1000 : 1150,
                         named: "account-hub-login\(member ? "-member" : "")-\(Self.device).png")
     }
 
     private func sampleFleet(member: Bool = false) throws -> Fleet {
-        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
-            throw CancellationError()
-        }
-        fleet.setMachinesForTesting(hubLoginFleetMachines(member: member))
+        let logins = hubLoginFleetLogins()
+        let (fleet, _) = try LoginHubsClient.fleet(hubLoginFleetMachines(member: member), logins: logins)
         // The hub lists its logins to its owners only.
-        if !member { fleet.providerLogins = hubLoginFleetLogins() }
+        if !member { fleet.providerLogins = logins }
         return fleet
     }
 

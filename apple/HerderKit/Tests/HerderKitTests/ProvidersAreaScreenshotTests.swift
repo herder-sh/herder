@@ -47,7 +47,7 @@ import Testing
         let fleet = try tidyFleet()
         let pages: [(String, String, String)] = [
             ("account-machine", "claude/sam@example.com", "sam@example.com"),
-            ("account-hub", ProviderAccounts.hubKey(provider: "claude", name: "claude-sam@example.com.json"),
+            ("account-hub", ProviderAccounts.hubKey(provider: "claude", name: "claude-sam@example.com.json", hub: "hub"),
              "sam@example.com"),
         ]
         for (name, loginId, crumb) in pages {
@@ -76,10 +76,7 @@ import Testing
     }
 
     private func tidyFleet() throws -> Fleet {
-        guard case .opened(let fleet) = Profile.open(at: temporaryProfile(), client: "test") else {
-            throw CancellationError()
-        }
-        fleet.setMachinesForTesting(ProvidersFixture.tidyMachines())
+        let (fleet, _) = try LoginHubsClient.fleet(ProvidersFixture.tidyMachines(), logins: ProvidersFixture.tidyLogins)
         fleet.providerLogins = ProvidersFixture.tidyLogins
         return fleet
     }

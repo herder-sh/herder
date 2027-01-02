@@ -47,11 +47,11 @@ struct ProviderAccounts: Equatable {
         var weekly: WindowLeft?
         /// The hub it comes through, when this device knows it.
         var hub: Hub?
-        /// The hub login it runs on, as the hub last listed it; nil until it did, and for
-        /// anyone but the hub's owners, whom it does not tell.
+        /// The hub login it runs on, as the hub lists it now; nil until it did, while it is away
+        /// or does not answer, and for anyone but the hub's owners, whom it does not tell.
         var listed: ProviderLogin?
 
-        var id: String { ProviderAccounts.key(account) }
+        var id: String { ProviderAccounts.key(account, hub: hub?.hostId) }
 
         /// The API server it runs against, for an endpoint account; `nil` for a login and for
         /// one of the hub's logins, which the hub runs.
@@ -188,24 +188,34 @@ struct ProviderAccounts: Equatable {
 
     let groups: [Group]
 
-    /// The accounts of `machines`; `hubLogins` is what each hub last listed of its logins, for
-    /// the state of those that run on them.
+    /// The accounts of `machines`; `hubLogins` is what each hub lists of its logins now, for the
+    /// state of those that run on them.
     init(machines: [Machine], hubLogins: [HostId: [ProviderLogin]] = [:], now: Date = .now) {
         let daemons = machines.filter { $0.hosts.isEmpty && $0.role != nil }
+        // Two hubs may each have a login of one name: each machine's are its own hub's.
+        var hubs: [HostId: Machine] = [:]
+        for daemon in daemons { hubs[daemon.hostId] = AccountPage.hub(of: [daemon.hostId], in: machines) }
+        /// `machine`'s accounts on the login `id`.
+        let accounts = { (machine: Machine, id: String) in
+            machine.accounts.filter { Self.key($0, hub: hubs[machine.hostId]?.hostId) == id }
+        }
         var firsts: [String: Herder.Account] = [:]
-        // Hub is no login: it picks one of the hub's logins, which are listed.
-        for account in daemons.flatMap(\.accounts) where !account.hubProxy && firsts[Self.key(account)] == nil {
-            firsts[Self.key(account)] = account
+        for daemon in daemons {
+            // Hub is no login: it picks one of the hub's logins, which are listed.
+            for account in daemon.accounts where !account.hubProxy {
+                let id = Self.key(account, hub: hubs[daemon.hostId]?.hostId)
+                if firsts[id] == nil { firsts[id] = account }
+            }
         }
         let logins = firsts.map { id, first in
-            let all = daemons.flatMap(\.accounts).filter { Self.key($0) == id }
+            let all = daemons.flatMap { accounts($0, id) }
             // The email any machine reports: one that has not probed it yet is the same login.
             var account = first
             if account.email == nil, account.hubLogin == nil, account.endpoint == nil {
                 account.email = all.compactMap(\.email).first
                     ?? Self.identity(first).map { _ in first.label.trimmingCharacters(in: .whitespaces) }
             }
-            let has = { (machine: Machine) in machine.accounts.contains { Self.key($0) == id } }
+            let has = { (machine: Machine) in !accounts(machine, id).isEmpty }
             // A machine with one of the hub's logins signed in as this login's email lacks
             // nothing: setting the same person up again there would only list them twice.
             let who = account.hubLogin == nil && account.endpoint == nil ? Self.identity(account) : nil
@@ -216,7 +226,7 @@ struct ProviderAccounts: Equatable {
             }
             let place = { (machine: Machine) in
                 let status = machine.providers.first { $0.provider == account.provider }
-                let here = machine.accounts.filter { Self.key($0) == id }
+                let here = accounts(machine, id)
                 let signedOut = here.filter { $0.needsLogin != nil }
                 return Place(hostId: machine.hostId, name: machine.name, connected: machine.connection == .connected,
                              owner: machine.role == .owner,
@@ -228,7 +238,7 @@ struct ProviderAccounts: Equatable {
             let windows = all.flatMap(\.usage)
             let on = daemons.filter(has)
             let hub = account.hubLogin != nil || account.keySecret != nil
-                ? AccountPage.hub(of: on.map(\.hostId), in: machines)
+                ? on.lazy.compactMap { hubs[$0.hostId] }.first
                     .map { Hub(hostId: $0.hostId, name: $0.name, owner: $0.role == .owner) }
                 : nil
             let listed = hub.flatMap { hubLogins[$0.hostId] }?.first { $0.name == account.hubLogin }
@@ -253,13 +263,18 @@ struct ProviderAccounts: Equatable {
     }
 
     /// What makes accounts one login: the hub login they run on, as each of the hub's logins
-    /// is its own account though they share the hub's endpoint; else their provider and
-    /// endpoint, as an endpoint account has no email; else their provider and email, or without
-    /// one their id.
-    static func key(_ account: Herder.Account) -> String {
-        if let hubLogin = account.hubLogin { return hubKey(provider: account.provider, name: hubLogin) }
+    /// is its own account though they share the hub's endpoint, and `hub`, their machine's, as
+    /// another hub's login of that name is another; else their provider and endpoint, as an
+    /// endpoint account has no email; else their provider and email, or without one their id.
+    static func key(_ account: Herder.Account, hub: HostId?) -> String {
+        if let hubLogin = account.hubLogin { return hubKey(provider: account.provider, name: hubLogin, hub: hub) }
         if let endpoint = account.endpoint { return endpointKey(provider: account.provider, endpoint: endpoint) }
         return "\(account.provider)/\(identity(account) ?? "id:\(account.accountId)")"
+    }
+
+    /// The login of `hostId`'s `account`, one of `machines`.
+    static func key(_ account: Herder.Account, on hostId: HostId, in machines: [Machine]) -> String {
+        key(account, hub: account.hubLogin == nil ? nil : AccountPage.hub(of: [hostId], in: machines)?.hostId)
     }
 
     /// Who an account is signed in as, the same however a machine spells it: its email, or
@@ -285,9 +300,10 @@ struct ProviderAccounts: Equatable {
         return parts.count == 2 && !parts[0].isEmpty && parts[1].contains(".") && !text.contains(" ") ? text : nil
     }
 
-    /// The login of `provider`'s accounts on the hub login `name`.
-    static func hubKey(provider: Herder.Provider, name: String) -> String {
-        "\(provider)/hub:\(name)"
+    /// The login of `provider`'s accounts on the login `name` of `hub`, nil when this device
+    /// does not know which hub that is.
+    static func hubKey(provider: Herder.Provider, name: String, hub: HostId?) -> String {
+        "\(provider)/hub:\(hub ?? "")/\(name)"
     }
 
     /// The login of `provider`'s accounts on `endpoint`.
@@ -476,7 +492,7 @@ struct ProvidersView: View {
     var body: some View {
         let overview = ProvidersOverview(fleet: fleet)
         let answer = fleet.usageCache[period]
-        let report = answer.map { UsageReport($0.machines) }
+        let report = answer.map { UsageReport($0.machines, in: fleet.machines) }
         page(overview: overview, failures: answer?.failures ?? [], report: report)
         .background(.ground)
         .navigationTitle("Providers")
@@ -494,7 +510,7 @@ struct ProvidersView: View {
             await fleet.refreshProviderLogins()
             await fleet.refreshUsage(over: period, force: true)
         }
-        .task(id: fleet.loginHubs) { await fleet.refreshProviderLogins() }
+        .task(id: fleet.loginHubs) { await fleet.pollProviderLogins() }
         .task(id: fleet.lists.machines.filter { $0.connected && $0.hosts.isEmpty }.map(\.hostId)) {
             await fleet.refreshUsage(over: period)
         }

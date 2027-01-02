@@ -12,23 +12,29 @@ final class HubLogins {
 
     let hub: HostId
     private let send: Send
-    /// Told of each list the hub answers with.
-    private let listed: @MainActor ([ProviderLogin]) -> Void
+    /// Told of each list the hub answers with, and nil when it did not list them.
+    private let listed: @MainActor ([ProviderLogin]?) -> Void
     private(set) var list: Load<[ProviderLogin]> = .asking {
-        didSet { if case .loaded(let logins) = list { listed(logins) } }
+        didSet {
+            switch list {
+            case .asking: break
+            case .loaded(let logins): listed(logins)
+            case .failed: listed(nil)
+            }
+        }
     }
 
-    init(hub: HostId, listed: @escaping @MainActor ([ProviderLogin]) -> Void = { _ in }, send: @escaping Send) {
+    init(hub: HostId, listed: @escaping @MainActor ([ProviderLogin]?) -> Void = { _ in }, send: @escaping Send) {
         self.hub = hub
         self.listed = listed
         self.send = send
     }
 
-    /// The logins of `hub`, sent through `fleet`, which keeps each list for Providers and the
-    /// account pages (`Fleet.providerLogins`).
+    /// The logins of `hub`, sent through `fleet`, which keeps the latest list for Providers and
+    /// the account pages (`Fleet.providerLogins`).
     convenience init(fleet: Fleet, hub: HostId) {
         let client = fleet.client
-        self.init(hub: hub, listed: { fleet.providerLogins[hub] = $0 }) {
+        self.init(hub: hub, listed: { fleet.keep($0, of: hub) }) {
             try await client.send(hostId: hub, command: $0)
         }
     }
@@ -235,12 +241,43 @@ extension Fleet {
         machines.filter { $0.isHub && $0.role == .owner && $0.connection == .connected }.map(\.hostId)
     }
 
-    /// Asks each of `loginHubs` for its logins, at once, into `providerLogins`; a hub that does
-    /// not answer keeps what it said before.
-    func refreshProviderLogins() async {
-        let hubs = loginHubs.map { HubLogins(fleet: self, hub: $0) }
+    /// Takes what `hub` listed. Nil, when it did not, forgets what it said before, as does an
+    /// answer that arrives once it went away.
+    func keep(_ logins: [ProviderLogin]?, of hub: HostId, now: Date = .now) {
+        let logins = loginHubs.contains(hub) ? logins : nil
+        // A poll that changes nothing redraws nothing.
+        if providerLogins[hub] != logins { providerLogins[hub] = logins }
+        providerLoginsListed[hub] = logins.map { _ in now }
+    }
+
+    /// Asks each of `loginHubs` for its logins, at once, into `providerLogins`.
+    func refreshProviderLogins(now: Date = .now) async {
         await withTaskGroup(of: Void.self) { group in
-            for hub in hubs { group.addTask { await hub.reload() } }
+            for hub in loginHubs { group.addTask { await self.refreshProviderLogins(of: hub, now: now) } }
+        }
+    }
+
+    /// Asks `hub` for its logins. What it said two polls ago or more, as before the page was last
+    /// open, is forgotten first.
+    private func refreshProviderLogins(of hub: HostId, now: Date = .now) async {
+        let oldest = now.addingTimeInterval(-2 * (providerLoginsPoll / .seconds(1)))
+        if providerLoginsListed[hub] ?? .distantPast <= oldest { keep(nil, of: hub) }
+        await HubLogins(fleet: self, hub: hub).reload()
+    }
+
+    /// Asks each of `loginHubs` now and with each `providerLoginsPoll`, until cancelled: while a
+    /// page shows them, which starts this again when those hubs change. A slow hub holds up no
+    /// other.
+    func pollProviderLogins() async {
+        await withTaskGroup(of: Void.self) { group in
+            for hub in loginHubs {
+                group.addTask {
+                    while !Task.isCancelled {
+                        await self.refreshProviderLogins(of: hub)
+                        try? await Task.sleep(for: self.providerLoginsPoll)
+                    }
+                }
+            }
         }
     }
 }
