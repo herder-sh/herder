@@ -269,7 +269,8 @@ extension PrState {
     }
 }
 
-/// A thin usage bar: neutral below 70%, amber from 70%, red from 90%, as the TUI colours it.
+/// A thin usage bar: grey, amber once nearly out (90%), when the next turn may stop on it.
+/// Never red: a limit is a wait, not a failure.
 struct UsageBar: View {
     let percent: Double
     var height: CGFloat = 6
@@ -286,6 +287,6 @@ struct UsageBar: View {
     }
 
     private var color: Color {
-        percent >= 90 ? Theme.failure : percent >= 70 ? Theme.attention : Theme.secondary
+        percent >= 90 ? Theme.attention : Theme.secondary
     }
 }

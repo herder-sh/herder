@@ -61,7 +61,8 @@ struct ProvidersListTests {
         var spent = hubSam
         spent.session = WindowLeft(percentUsed: 100, resets: "2h 10m")
         #expect(ProviderAccountRow.state(spent).text == "At limit")
-        #expect(ProviderAccountRow.state(spent).tone == .danger)
+        #expect(ProviderAccountRow.state(spent).tone == .neutral)
+        #expect(spent.session?.used == "100% used")
         // The same email as a Codex login is a row of Codex's.
         let codex = try login("codex", "sam@example.com")
         #expect(codex.subtitle == "ChatGPT" && !codex.throughHub)

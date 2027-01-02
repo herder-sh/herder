@@ -35,6 +35,8 @@ struct FileAttachmentTests {
     @Test func aFileOverTheLimitIsRefused() {
         let big = Data(count: Int(maxFileBytes()) + 1)
         #expect(throws: ImageAttachment.Refused.self) { try FileAttachment.make(name: "big.bin", data: big) }
+        #expect(FileAttachment.tooLarge("raw.png", bytes: 7_400_000, limit: 5_000_000)
+                == "raw.png is \(FileAttachment.size(7_400_000)); files can be up to \(FileAttachment.size(5_000_000)).")
     }
 
     @Test func filesFitWithinWhatThePromptCarriesAlready() {

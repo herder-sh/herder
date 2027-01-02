@@ -798,8 +798,10 @@ struct FolderBrowser: View {
             .frame(height: ControlHeight.md)
             Rectangle().fill(Theme.stroke).frame(height: 1)
             if let error {
-                Label(error, systemImage: "exclamationmark.circle.fill")
-                    .font(Theme.meta).foregroundStyle(Theme.failure)
+                // A routine note in the list's place (a machine not paired with this device, a
+                // folder it cannot read): secondary text and a neutral glyph, never red.
+                Label(error, systemImage: "lock")
+                    .font(Theme.meta).foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(Space.p12)
                 Spacer(minLength: 0)

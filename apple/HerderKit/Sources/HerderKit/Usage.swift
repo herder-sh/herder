@@ -44,6 +44,8 @@ struct WindowLeft: Equatable {
     var resetsAt: Date?
 
     var percentLeft: Double { max(0, 100 - percentUsed) }
+    /// "38% used", the one way every herder app says usage.
+    var used: String { "\(Int(min(max(percentUsed, 0), 100).rounded()))% used" }
     var headroom: Headroom { Headroom(percentLeft: percentLeft) }
 }
 

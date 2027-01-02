@@ -28,7 +28,7 @@ import Testing
             return "host-\(machine.hosts[0])"
         }
         #expect(join.rows[1].state == .added("devbox"))
-        #expect(join.title(device: "iPhone") == "Sign in to your 4 machines")
+        #expect(join.title(device: "iPhone") == "4 machines shared with this iPhone")
         await join.check()
         await join.run()
         #expect(!asked.contains(Self.machine(2).fingerprint) && asked.count == 4)
@@ -84,7 +84,7 @@ import Testing
         #expect(join.hubFirst)
         #expect(join.shown.map(\.machine.fingerprint) == [hub.fingerprint])
         #expect(join.title(device: "Mac") == "Sign in to your hub")
-        #expect(join.signInTitle(biometry: "Touch ID") == "Sign in to your hub with Touch ID")
+        #expect(join.signInTitle == "Sign in to your hub")
         await join.check()
         // Only the hub is reached first: the rest are reached through it.
         #expect(checked == ["10.0.4.1:7447"])
@@ -200,7 +200,7 @@ import Testing
         // Why, as its route failed: never a guess from the address.
         #expect(join.rows[1].status(device: "iPhone", biometry: "Face ID") == "Can’t reach it: timed out")
         #expect(join.rows[1].fix(biometry: "Face ID") == "Its only addresses are Tailscale’s: check Tailscale is on, then try again.")
-        #expect(join.rows[0].status(device: "iPhone", biometry: "Face ID") == "Waiting for you to sign in")
+        #expect(join.rows[0].status(device: "iPhone", biometry: "Face ID") == "Ready to sign in")
         #expect(join.hint(biometry: "Face ID") == "Face ID asks once for each machine it can reach.")
         await join.run()
         #expect(asked == ["10.0.4.1:7447", "10.0.4.3:7447"])
@@ -536,7 +536,7 @@ import Testing
             return try await fleet.join($0, as: parsed.person, with: signer)
         }
         #expect(join.person == person)
-        #expect(join.title(device: "iPhone") == "Sign in to your 3 machines")
+        #expect(join.title(device: "iPhone") == "3 machines shared with this iPhone")
         await join.check()
         // Reached before any passkey is asked; checking saves nothing.
         #expect(join.rows.map(\.state) == [.ready, .ready, .unreachable, .added("laptop")])

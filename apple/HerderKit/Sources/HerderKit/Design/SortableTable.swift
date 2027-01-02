@@ -402,7 +402,7 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
         }
     }
 
-    /// The subtitle, after the warning's words in their colour.
+    /// The subtitle, after the warning's words.
     private var subtitleWords: Text {
         let rest = Text(subtitle).foregroundStyle(Theme.secondary)
         guard let warning else { return rest }
@@ -410,11 +410,11 @@ struct DataRow<Leading: View, Accessories: View, Items: View>: View {
         // a line breaks after a "·", never before one.
         let lead = Text(warning.replacingOccurrences(of: " ", with: "\u{00A0}")
             .replacingOccurrences(of: "\u{00A0}·\u{00A0}", with: "\u{00A0}· "))
-            .foregroundStyle(Theme.attention)
+            .foregroundStyle(Theme.secondary)
         return subtitle.isEmpty ? lead : Text("\(lead)\(Text("\u{00A0}· ").foregroundStyle(Theme.secondary))\(rest)")
     }
 
-    /// The row with `words` before its subtitle in the warning colour, as plain text, then " · ":
+    /// The row with `words` before its subtitle, as plain text, then " · ":
     /// why the object needs a look now ("High load · Local network"). None for `nil`.
     func subtitleWarning(_ words: String?) -> Self {
         var row = self

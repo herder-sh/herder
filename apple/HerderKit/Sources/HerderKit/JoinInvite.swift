@@ -354,7 +354,8 @@ private struct InviteJoinRow: View {
         case .added, .joined: .done
         case .waiting: .waiting
         case .joining: .working
-        case .unreachable, .refused: .needsYou
+        case .unreachable: .offline
+        case .refused: .needsYou
         case .failed: .failed
         }
     }

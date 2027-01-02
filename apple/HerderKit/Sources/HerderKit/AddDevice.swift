@@ -548,12 +548,12 @@ final class FleetJoin {
     /// hub once on it.
     var toSign: Int { shown.filter { $0.state == .ready || $0.state == .throughHub }.count }
 
-    /// The one button: what it does, "Sign in to your hub with Touch ID", "Sign in to 3
-    /// machines with Touch ID". With a hub, its one Face ID signs in to the machines behind it
-    /// too.
-    func signInTitle(biometry: String) -> String {
-        if hubFirst { return "Sign in to your hub with \(biometry)" }
-        return "Sign in to \(toSign == 1 ? "1 machine" : "\(toSign) machines") with \(biometry)"
+    /// The one button: what it does, "Sign in to your hub", "Sign in to 3 machines", short
+    /// enough to read whole; its glyph and the hint beside it say Touch ID asks. With a hub, its
+    /// one Face ID signs in to the machines behind it too.
+    var signInTitle: String {
+        if hubFirst { return "Sign in to your hub" }
+        return "Sign in to \(toSign == 1 ? "1 machine" : "\(toSign) machines")"
     }
     /// The machines that need you, by name.
     var left: [String] { shown.filter(\.state.needsYou).map(\.name) }
@@ -605,7 +605,8 @@ final class FleetJoin {
     /// Done (3) once nothing is left.
     var step: Int { pending == 0 ? 3 : 1 }
 
-    /// "Sign in to your 5 machines", then how it went.
+    /// "5 machines shared with this Mac", then how it went: what the list is, where the button
+    /// says what to do with it.
     func title(device: String) -> String {
         if hubFirst {
             return signedIn > 0 ? "This \(device) is on your hub" : "Sign in to your hub"
@@ -615,7 +616,7 @@ final class FleetJoin {
             return rows.count == 1 ? "This \(device) is on your machine" : "This \(device) is on all \(rows.count) machines"
         }
         if started && !running && ready == 0 { return "Signed in to \(signedIn) of \(toJoin)" }
-        return toJoin == 1 ? "Sign in to your machine" : "Sign in to your \(toJoin) machines"
+        return "\(toJoin == 1 ? "1 machine" : "\(toJoin) machines") shared with this \(device)"
     }
 
     /// The line under the title: who shared these, or what is left.
@@ -642,7 +643,7 @@ final class FleetJoin {
         if shown.contains(where: { $0.state == .checking }) { return "Reaching each machine first…" }
         if running { return "Signed in to \(signedIn) of \(toJoin)…" }
         // A machine that can't be reached says so in its own row.
-        if ready > 0 { return ready > 1 ? "\(biometry) asks once for each machine it can reach." : "" }
+        if ready > 0 { return ready > 1 ? "\(biometry) asks once for each machine it can reach." : "\(biometry) asks once." }
         if started && !left.isEmpty { return "Left to do: \(Self.list(left)). Each stays on your Machines list to sign in to." }
         return ""
     }
@@ -670,7 +671,7 @@ extension FleetJoin.Row {
         switch state {
         case .added: "Already on this \(device)"
         case .checking: "Checking…"
-        case .ready: "Waiting for you to sign in"
+        case .ready: "Ready to sign in"
         case .throughHub: "Connects through your hub once you’re signed in to it"
         case .cancelled: "\(biometry) was closed"
         case .signingIn: "Signing in…"
@@ -1002,8 +1003,8 @@ private struct JoinWireGuard: View {
         var options = RemoteOptions()
         options.tunnels = tunnels
         let join = join
-        return SettingsGroup {
-            VStack(alignment: .leading, spacing: Space.p8) {
+        // A footnote under the list, not a box of its own: the page keeps one group.
+        return VStack(alignment: .leading, spacing: Space.p8) {
                 Text("Away from home? Scan the WireGuard QR code your router shows for this device, and herder reaches your machines through it.")
                     .font(Theme.meta).foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1017,9 +1018,7 @@ private struct JoinWireGuard: View {
                                     try join.removeWireGuard(id)
                                     tunnels = join.wireGuard.tunnels()
                                 }),
-                            importing: $importing, scanFirst: true)
-            }
-            .padding(Theme.cellPadding)
+                            importing: $importing, scanFirst: true, scanKind: .secondary)
         }
         .accessibilityIdentifier("join-wireguard")
         .task { tunnels = join.wireGuard.tunnels() }
@@ -1039,7 +1038,7 @@ struct JoinFleetButtons: View {
             if join.started && !join.running {
                 close("Finish later", style: .secondary).frame(maxWidth: 140)
             }
-            ActionButton(title: join.signInTitle(biometry: biometry), style: .primary) { await join.run() }
+            ActionButton(title: join.signInTitle, style: .primary) { await join.run() }
                 .frame(maxWidth: 300)
                 .disabled(join.running || join.ready == 0)
                 .keyboardShortcut(.defaultAction)
@@ -1110,8 +1109,8 @@ private struct JoinRow: View {
         case .checking, .signingIn: .working
         case .ready: .ready
         case .throughHub: .waiting
-        case .cancelled: .needsYou
-        case .unreachable, .otherPasskey, .unknownPerson, .notVerified: .needsYou
+        case .unreachable: .offline
+        case .cancelled, .otherPasskey, .unknownPerson, .notVerified: .needsYou
         case .failed: .failed
         }
     }
@@ -1124,21 +1123,23 @@ func joinRowLine(_ status: String, address: String) -> String {
 }
 
 /// How joining a machine went, as one mark shared by joining from an invite and from another
-/// device's code: ✓ green once on it, a spinner while working, a hollow circle while it waits,
-/// a filled one once reached, an amber ⚠ when it needs you, ✕ red for an unexplained failure.
+/// device's code, grey but for what needs a person: a checkmark once on it, a spinner while
+/// working, a dashed circle while it waits, a hollow one once ready to sign in, the attention
+/// mark when it needs you, a red exclamation for an unexplained failure.
 struct JoinMark: View {
-    enum Kind { case done, waiting, working, ready, needsYou, failed }
+    enum Kind { case done, waiting, working, ready, needsYou, offline, failed }
     let state: Kind
 
     var body: some View {
         Group {
             switch state {
             case .working: ProgressView().controlSize(.small)
-            case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
+            case .done: Image(systemName: "checkmark.circle").foregroundStyle(Theme.success)
             case .waiting: Image(systemName: "circle.dashed").foregroundStyle(Theme.tertiary)
-            case .ready: Image(systemName: "circle.fill").foregroundStyle(Theme.success).imageScale(.small)
-            case .needsYou: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.attention)
-            case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.failure)
+            case .ready: Image(systemName: "circle").foregroundStyle(Theme.secondary)
+            case .needsYou: Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.attention)
+            case .offline: Image(systemName: "circle.dashed").foregroundStyle(Theme.tertiary)
+            case .failed: Image(systemName: "exclamationmark.circle").foregroundStyle(Theme.failure)
             }
         }
         .font(.body)

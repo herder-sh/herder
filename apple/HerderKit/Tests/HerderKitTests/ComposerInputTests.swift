@@ -428,15 +428,15 @@ struct DictationTests {
         #expect(!dictation.canRetry)
     }
 
-    /// Hearing nothing is no error: it is said quietly, and forgotten. Red is for what the person
-    /// has to allow.
+    /// Hearing nothing is no error: it is said quietly, and forgotten. A blocked microphone is
+    /// routine too: secondary text, with the way to the setting that allows it.
     @Test func hearingNothingIsSaidQuietly() async throws {
         let quiet = DictationNotice(failure: .silence, error: "No speech heard.", key: "⌃⇧⌘ Space")
         #expect(quiet.text == "Didn’t catch that. Hold ⌃⇧⌘ Space to try again.")
         #expect(quiet.color == Theme.tertiary)
         #expect(DictationNotice(failure: .silence, error: "No speech heard.").text == "Didn’t catch that. Try again.")
-        #expect(DictationNotice(failure: .access, error: "Allow it.").color == Theme.failure)
-        for failure in [Dictation.Failure.microphone, .recognition] {
+        #expect(DictationNotice.settings != nil)
+        for failure in [Dictation.Failure.access, .microphone, .recognition] {
             let notice = DictationNotice(failure: failure, error: "Microphone in use.")
             #expect(notice.color == Theme.secondary && notice.text == "Microphone in use.")
         }
