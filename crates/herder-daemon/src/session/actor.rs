@@ -1180,12 +1180,17 @@ impl Actor {
                     // what the agent was sent last.
                     _ => aside::sent_by(&self.events().await).cloned(),
                 };
+                // A reply goes on with what it answers.
+                let said = prompt.as_ref().map(|prompt| match &prompt.reply {
+                    Some(reply) => format!("{}\n\n{}", reply.line, prompt.text),
+                    None => prompt.text.clone(),
+                });
                 aside::resume(
                     session_id,
                     prompt
                         .as_ref()
                         .map_or(turn_id.as_str(), |prompt| prompt.prompt_id.as_str()),
-                    prompt.as_ref().map(|prompt| prompt.text.as_str()),
+                    said.as_deref(),
                     prompt.as_ref().is_some_and(Prompt::is_persons),
                     from.as_ref(),
                 )
