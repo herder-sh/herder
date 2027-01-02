@@ -5126,10 +5126,126 @@ pub fn hub_people(host_id: &HostId) -> CommandResult {
         people: serde_json::from_value(serde_json::json!([
             { "person_id": "me", "name": "Robin", "role": "owner", "passkeys": [],
               "devices": [device("gtk", "herder-gtk/0.27.4"), device("ios", "herder-ios/0.27.4")] },
-            { "person_id": "sam", "name": "Sam", "role": "member", "passkeys": [], "devices": [] },
+            { "person_id": "sam", "name": "Sam", "role": "member", "passkeys": [],
+              "devices": [device("sam-mac", "herder-macos/0.27.4")] },
         ]))
         .expect("people"),
     }
+}
+
+#[gtk::test]
+fn people_lists_you_first_then_teammates_with_their_roles_and_devices() {
+    adw::init().expect("libadwaita initializes");
+    let window = MainWindow::new(None);
+    let sent: Rc<RefCell<Vec<(HostId, CommandBody)>>> = Rc::default();
+    let log = Rc::clone(&sent);
+    window.set_sender(Rc::new(move |host_id: HostId, command| {
+        log.borrow_mut().push((host_id.clone(), command.clone()));
+        Box::pin(async move { hub_answers(&host_id, &command) })
+    }));
+    window.set_ops(Rc::new(RemoteOps(Rc::default())));
+    window.show_machines(&hub_fleet());
+    window.pick_for_test(crate::lists::Section::Hub);
+    window.root().present();
+    window.hub_section_for_test(crate::hub::Section::People);
+    until("the people", || {
+        settle(Duration::from_millis(10));
+        has(&window.hub_texts(), "Sam")
+    });
+    let texts = window.hub_texts();
+    let at = |wanted: &str| {
+        texts
+            .iter()
+            .position(|t| t == wanted)
+            .unwrap_or_else(|| panic!("{wanted} in {texts:?}"))
+    };
+    let order = [
+        at(&crate::providers::counted("People", 2)),
+        at(crate::people::LEGEND),
+        at("Robin"),
+        at("You · Owner"),
+        at("Sam"),
+        at("1 device"),
+        at("Invite a teammate…"),
+    ];
+    assert!(order.is_sorted(), "{texts:?}");
+    // Invite says it is made with the passkey, on a Mac or iPhone.
+    window
+        .hub_row_for_test("Invite a teammate…")
+        .expect("Invite")
+        .emit_activate();
+    settle(Duration::from_millis(20));
+    let dialog = window.root().visible_dialog().expect("Invite's sheet");
+    assert_eq!(dialog.title(), "Invite a teammate");
+    dialog.force_close();
+    settle(Duration::from_millis(20));
+    // A teammate's sheet: their role on each machine, their devices, each signed out.
+    window.hub_row_for_test("Sam").expect("Sam").emit_activate();
+    settle(Duration::from_millis(20));
+    let sheet = window.root().visible_dialog().expect("Sam's sheet");
+    assert_eq!(sheet.title(), "Sam");
+    let mut labels = Vec::new();
+    crate::window::collect_labels_for_test(sheet.upcast_ref(), &mut labels);
+    for wanted in [
+        "Member on all your machines · 1 device",
+        crate::people::PASSKEY,
+        "Same person?",
+        "Mac",
+        "On 3 machines",
+    ] {
+        assert!(labels.iter().any(|l| l == wanted), "{wanted} in {labels:?}");
+    }
+    // What takes a passkey stays in sight, and can't be used here.
+    let mut combos: Vec<adw::ComboRow> = Vec::new();
+    crate::window::find_all_for_test(sheet.upcast_ref(), &mut combos);
+    assert!(!combos.is_empty() && combos.iter().all(|c| !c.is_sensitive()));
+    let mut found: Vec<gtk::Button> = Vec::new();
+    crate::window::find_all_for_test(sheet.upcast_ref(), &mut found);
+    for label in ["Remove…", "This is me…"] {
+        let button = found
+            .iter()
+            .find(|b| b.label().as_deref() == Some(label))
+            .unwrap_or_else(|| panic!("{label}"));
+        assert!(!button.is_sensitive(), "{label}");
+    }
+    let asked = |sent: &[(HostId, CommandBody)]| {
+        sent.iter()
+            .filter(|(_, c)| *c == CommandBody::ListPeople)
+            .count()
+    };
+    let before = asked(&sent.borrow());
+    found
+        .into_iter()
+        .find(|b| b.label().as_deref() == Some("Sign out of 3 machines…"))
+        .expect("Sign out")
+        .emit_clicked();
+    let confirm = window
+        .root()
+        .visible_dialog()
+        .and_downcast::<adw::AlertDialog>()
+        .expect("the confirmation");
+    confirm.emit_by_name::<()>("response", &[&crate::destructive::CONFIRM]);
+    confirm.force_close();
+    settle(Duration::from_millis(20));
+    let revoked: Vec<String> = sent
+        .borrow()
+        .iter()
+        .filter_map(|(host, command)| match command {
+            CommandBody::RevokeDevice {
+                device_id,
+                assertion: None,
+            } => Some(format!("{device_id} on {host}")),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(revoked.len(), 3, "{revoked:?}");
+    assert!(
+        revoked.iter().all(|r| r.starts_with("sam-mac-")),
+        "{revoked:?}"
+    );
+    // The sheet closes, and each machine is asked who is on it again.
+    assert!(window.root().visible_dialog().is_none());
+    assert_eq!(asked(&sent.borrow()) - before, 3);
 }
 
 /// What the machines of [`hub_fleet`] answer: their people; the hub's secrets, a set granted
@@ -5137,6 +5253,7 @@ pub fn hub_people(host_id: &HostId) -> CommandResult {
 pub fn hub_answers(host_id: &HostId, command: &CommandBody) -> Result<CommandResult, String> {
     Ok(match command {
         CommandBody::ListPeople => hub_people(host_id),
+        CommandBody::RevokeDevice { .. } => CommandResult::Applied,
         CommandBody::ListSecrets => CommandResult::Secrets {
             sets: serde_json::from_value(serde_json::json!([
                 { "name": "prod", "hosts": ["trash-can-01"] },

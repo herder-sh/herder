@@ -4855,6 +4855,23 @@ pub fn manage_fleet() -> Vec<Machine> {
     fleet
 }
 
+/// `dialog`'s content, drawn in a window of its own: broadway can't present a dialog that
+/// opens on an entry.
+fn own_window(dialog: &adw::Dialog, path: &Path) {
+    let content = dialog.child().expect("its content");
+    dialog.set_child(None::<&gtk::Widget>);
+    content.add_css_class("background");
+    let own = adw::Window::builder()
+        .default_width(dialog.content_width().max(560))
+        .default_height(dialog.content_height().max(520))
+        .content(&content)
+        .build();
+    own.present();
+    settle(Duration::from_millis(1500));
+    capture(&content, path);
+    own.close();
+}
+
 /// Linux's management screens: Hub's Providers, Devices and the Settings dialog, at
 /// 1200×760: `cargo test -p herder-gtk manage_screenshots -- --ignored` writes them to
 /// `docs/screenshots/linux-manage/`, or to `HERDER_SHOTS_DIR`.
@@ -4919,22 +4936,21 @@ fn manage_screenshots() {
             .into_iter()
             .rfind(|d| d.title().starts_with("Sign in "))
             .expect("the sign-in dialog");
-        // It opens on an entry, which broadway can't present: its content draws in a window
-        // of its own.
-        let content = dialog.child().expect("its content");
-        dialog.set_child(None::<&gtk::Widget>);
-        content.add_css_class("background");
-        let own = adw::Window::builder()
-            .default_width(620)
-            .default_height(520)
-            .content(&content)
-            .build();
-        own.present();
-        settle(Duration::from_millis(1500));
-        capture(&content, &dir.join("sign-in-again.png"));
-        own.close();
+        own_window(&dialog, &dir.join("sign-in-again.png"));
         dialog.force_close();
         settle(Duration::from_millis(400));
+    }
+    window.hub_section_for_test(crate::hub::Section::People);
+    settle(Duration::from_millis(600));
+    for (row, name) in [("Sam", "person"), ("Invite a teammate…", "invite")] {
+        if let Some(row) = window.hub_row_for_test(row) {
+            row.emit_activate();
+            settle(Duration::from_millis(600));
+            let dialog = window.root().visible_dialog().expect("its sheet");
+            own_window(&dialog, &dir.join(format!("{name}.png")));
+            dialog.force_close();
+            settle(Duration::from_millis(300));
+        }
     }
     let settings = window.open_settings_for_test();
     settle(Duration::from_millis(1000));
