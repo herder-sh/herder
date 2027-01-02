@@ -245,7 +245,8 @@ extension Fleet {
     /// answer that arrives once it went away.
     func keep(_ logins: [ProviderLogin]?, of hub: HostId, now: Date = .now) {
         let logins = loginHubs.contains(hub) ? logins : nil
-        providerLogins[hub] = logins
+        // A poll that changes nothing redraws nothing.
+        if providerLogins[hub] != logins { providerLogins[hub] = logins }
         providerLoginsListed[hub] = logins.map { _ in now }
     }
 

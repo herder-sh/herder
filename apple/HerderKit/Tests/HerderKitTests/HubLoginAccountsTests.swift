@@ -2,6 +2,7 @@ import Foundation
 import Herder
 @testable import HerderKit
 import SwiftUI
+import Synchronization
 import Testing
 #if os(macOS)
 import AppKit
@@ -242,18 +243,30 @@ final class LoginHubsClient: Client, @unchecked Sendable {
         #expect(states(fleet) == ["State unknown"])
     }
 
+    @Test func aPollThatChangesNothingRedrawsNothing() async throws {
+        let (fleet, client) = try LoginHubsClient.fleet(hubLoginFleetMachines(), logins: hubLoginFleetLogins(.active))
+        await fleet.refreshProviderLogins()
+        let redraws = Mutex(0)
+        withObservationTracking { _ = fleet.providerLogins } onChange: { redraws.withLock { $0 += 1 } }
+        await fleet.refreshProviderLogins()
+        #expect(redraws.withLock { $0 } == 0)
+        client.logins = [:]
+        await fleet.refreshProviderLogins()
+        #expect(redraws.withLock { $0 } == 1)
+    }
+
     @Test func whatAHubSaidBeforeThePageOpenedAgainIsForgotten() async throws {
         let (fleet, client) = try LoginHubsClient.fleet(hubLoginFleetMachines(), logins: hubLoginFleetLogins(.active))
         await fleet.refreshProviderLogins()
         client.holds = true
         // A poll later it still holds, while the hub is asked again.
         let soon = Task { await fleet.refreshProviderLogins(now: .now.addingTimeInterval(31)) }
-        #expect(await eventually(within: 30) { client.waiting.count == 1 })
+        #expect(await eventually { client.waiting.count == 1 })
         #expect(states(fleet) == ["Ready"])
         client.release()
         await soon.value
         let later = Task { await fleet.refreshProviderLogins(now: .now.addingTimeInterval(3600)) }
-        #expect(await eventually(within: 30) { client.waiting.count == 1 })
+        #expect(await eventually { client.waiting.count == 1 })
         #expect(states(fleet) == ["State unknown"])
         client.release()
         await later.value
@@ -274,13 +287,13 @@ final class LoginHubsClient: Client, @unchecked Sendable {
         window.contentView = NSHostingView(rootView: content)
         window.orderFront(nil)
         defer { window.orderOut(nil); window.contentView = nil }
-        #expect(await eventually(within: 30) { states(fleet) == ["Ready"] })
+        #expect(await eventually { states(fleet) == ["Ready"] })
         client.logins = hubLoginFleetLogins(.needsSignIn)
-        #expect(await eventually(within: 30) { states(fleet) == ["Signed out"] })
+        #expect(await eventually { states(fleet) == ["Signed out"] })
         client.logins = hubLoginFleetLogins(.coolingDown)
-        #expect(await eventually(within: 30) { states(fleet) == ["Cooling down"] })
+        #expect(await eventually { states(fleet) == ["Cooling down"] })
         client.logins = hubLoginFleetLogins(.active)
-        #expect(await eventually(within: 30) { states(fleet) == ["Ready"] })
+        #expect(await eventually { states(fleet) == ["Ready"] })
     }
     #endif
 }
