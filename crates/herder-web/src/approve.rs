@@ -13,6 +13,7 @@ use leptos::task::spawn_local;
 
 use crate::app::Ctx;
 use crate::fleet_people;
+use crate::icon::Icon;
 use crate::people;
 use crate::sheet::{Callout, Sheet, Working};
 use crate::sign_in;
@@ -262,7 +263,7 @@ pub fn ApprovalCard(ctx: Ctx, request: Request, done: Callback<()>) -> impl Into
     .into_any();
     let approved = view! {
         <div class="approval done" role="status">
-            <span class="done-mark" aria-hidden="true">"✓"</span>
+            <span class="done-mark" aria-hidden="true"><Icon name="check" /></span>
             <h2>{done_title}</h2>
             <p class="secondary-text">{done_detail}</p>
             <div class="actions end">

@@ -10,6 +10,7 @@ use crate::app::Ctx;
 use crate::asks::HubAsk;
 use crate::asks_view::{AskRow, Asks};
 use crate::board::TaskRow;
+use crate::icon::Icon;
 use crate::lists::{self, Listed, Sort};
 use crate::session_view::Opened;
 
@@ -111,7 +112,7 @@ pub fn SortMenu(sort: RwSignal<Sort>, choices: [Sort; 3]) -> impl IntoView {
         .collect_view();
     view! {
         <label class="sort-menu" title=move || format!("Sort the list: {}", sort.get().title())>
-            <span class="sort-icon" aria-hidden="true">"⇅"</span>
+            <Icon name="arrow-up-down" class="sort-icon" />
             <span class="visually-hidden">"Sort by"</span>
             <select
                 data-action="sort"
@@ -250,7 +251,7 @@ pub fn StalledWork(ctx: Ctx, open: Callback<Option<herder_protocol::HostId>>) ->
                     title=line.clone()
                     on:click=move |_| open.run(one.clone())
                 >
-                    <span class="reach offline" aria-hidden="true"></span>
+                    <span class="reach offline" aria-hidden="true"><Icon name="circle-dashed" /></span>
                     <span class="stalled-line">{line.clone()}</span>
                 </button>
             }

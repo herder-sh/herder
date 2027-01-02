@@ -15,6 +15,7 @@ use leptos::task::spawn_local;
 use crate::app::Ctx;
 use crate::asks_view::{AskRow, Asks, ask_to_notify, may_ask_to_notify};
 use crate::hub::{self, Device, Fix, HubEntry, MachineRow, Problem, Structure};
+use crate::icon::Icon;
 use crate::sign_in;
 use crate::sparkline::Sparkline;
 use crate::workload::{self, History, Sample};
@@ -288,12 +289,12 @@ fn HubCard(ctx: Ctx, entry: HubEntry, links: HubLinks) -> impl IntoView {
             <ul class="sessions card">
                 <li class="session">
                     <button class="task-row" data-action="open-hub" on:click=move |_| open.run(host_id.clone())>
-                        <span class=if entry.connected { "reach online" } else { "reach offline" } aria-hidden="true"></span>
+                        <span class=if entry.connected { "reach online" } else { "reach offline" } aria-hidden="true"><Icon name={if entry.connected { "server" } else { "circle-dashed" }} /></span>
                         <span class="task-text">
                             <span class="session-title">{entry.name.clone()}</span>
                             <span class="task-line secondary-text">{format!("{}{role} · {}", entry.state, entry.keeps)}</span>
                         </span>
-                        <span class="chevron" aria-hidden="true">"›"</span>
+                        <Icon name="chevron-right" class="chevron" />
                     </button>
                 </li>
                 {machines}
@@ -362,13 +363,13 @@ fn MachineLine(
     view! {
         <li class="session machine-line" data-host=row.host_id.to_string()>
             <button class="task-row" on:click=move |_| open.run(host_id.clone())>
-                <span class=if row.online { "reach online" } else { "reach offline" } aria-hidden="true"></span>
+                <span class=if row.online { "reach online" } else { "reach offline" } aria-hidden="true"><Icon name={if row.online { "laptop" } else { "circle-dashed" }} /></span>
                 <span class="task-text">
                     <span class="session-title">{row.name.clone()}</span>
                     <span class="task-line secondary-text">{warning}{route.join(" · ")}</span>
                 </span>
                 {figures}
-                <span class="chevron" aria-hidden="true">"›"</span>
+                <Icon name="chevron-right" class="chevron" />
             </button>
         </li>
     }
@@ -425,7 +426,7 @@ fn UnsignedLine(ctx: Ctx, target: FleetMachine) -> impl IntoView {
     };
     view! {
         <li class="session machine-line unsigned">
-            <span class="reach connecting" aria-hidden="true"></span>
+            <span class="reach connecting" aria-hidden="true"><Icon name="circle-dashed" /></span>
             <span class="task-text">
                 <span class="session-title">{name}</span>
                 <span class="task-line secondary-text">

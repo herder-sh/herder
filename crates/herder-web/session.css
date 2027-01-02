@@ -39,8 +39,8 @@
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
+  gap: 8px;
+  padding: 12px 16px;
   text-align: left;
   min-height: 44px;
 }
@@ -57,7 +57,7 @@
 }
 
 .task-line {
-  font-size: 12px;
+  font-size: var(--text-meta);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -102,7 +102,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--text-meta);
   white-space: nowrap;
   overflow: hidden;
 }
@@ -129,7 +129,7 @@
   padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 /* Rows off screen are neither laid out nor painted. */
@@ -148,8 +148,8 @@
 .bubble {
   background: var(--bubble);
   color: var(--secondary-foreground);
-  border-radius: 18px;
-  padding: 9px 14px;
+  border-radius: var(--radius-xl);
+  padding: 8px 16px;
   white-space: pre-wrap;
   display: flex;
   flex-direction: column;
@@ -157,7 +157,7 @@
 }
 
 .bubble-attachments {
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted-foreground);
 }
 
@@ -181,17 +181,17 @@
 .markdown h1,
 .markdown h2,
 .markdown h3 {
-  font-size: 15px;
+  font-size: var(--text-page);
   margin: 12px 0 6px;
 }
 
 .markdown pre,
 .tool-output {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 12.5px;
+  font-size: var(--text-body);
   background: var(--muted);
-  border-radius: calc(var(--radius) - 2px);
-  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  padding: 12px 12px;
   overflow-x: auto;
   white-space: pre;
 }
@@ -203,7 +203,7 @@
 
 .markdown :not(pre) > code {
   background: var(--muted);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   padding: 1px 4px;
 }
 
@@ -227,7 +227,7 @@
 
 .markdown blockquote {
   border-left: 3px solid var(--border);
-  padding-left: 10px;
+  padding-left: 12px;
   color: var(--muted-foreground);
 }
 
@@ -248,7 +248,7 @@
 }
 
 .entry.note {
-  font-size: 13px;
+  font-size: var(--text-body);
   color: var(--muted-foreground);
 }
 
@@ -269,14 +269,14 @@
 }
 
 .note-line {
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .entry.tool {
   border: 1px solid var(--border);
-  border-radius: calc(var(--radius) - 2px);
+  border-radius: var(--radius-md);
   background: var(--card);
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .entry.tool > summary,
@@ -284,12 +284,12 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 10px;
+  padding: 8px 12px;
   min-width: 0;
 }
 
 .entry.tool .tool-output {
-  margin: 0 10px 10px;
+  margin: 0 8px 8px;
   max-height: 320px;
   overflow: auto;
 }
@@ -341,8 +341,8 @@
 .entry.notice {
   display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 12px;
+  gap: 8px;
+  font-size: var(--text-meta);
   color: var(--muted-foreground);
   text-align: center;
   justify-content: center;
@@ -360,7 +360,7 @@
 }
 
 .entry.turn-end {
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .show-earlier {
@@ -368,7 +368,7 @@
 }
 
 .status.working {
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 /* The foot: the request and the composer, in the transcript's column plus 24px. */
@@ -386,9 +386,9 @@
 
 .request-card {
   border: 1px solid var(--needs-you);
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   background: var(--card);
-  padding: 12px 14px;
+  padding: 12px 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -403,7 +403,7 @@
 }
 
 .request-kind {
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-weight: 650;
   color: var(--needs-you);
 }
@@ -414,7 +414,7 @@
 }
 
 .request-why {
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .request-actions {
@@ -437,11 +437,11 @@ button.big {
 .choice {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 44px;
   padding: 6px 12px;
   border: 1px solid var(--border);
-  border-radius: calc(var(--radius) - 2px);
+  border-radius: var(--radius-md);
   text-align: left;
 }
 
@@ -459,15 +459,15 @@ button.big {
   background: var(--muted);
   display: grid;
   place-items: center;
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-weight: 600;
 }
 
 .composer {
   border: 1px solid var(--border);
-  border-radius: 22px;
+  border-radius: var(--radius-xl);
   background: var(--card);
-  padding: 10px 10px 8px 14px;
+  padding: 12px 12px 8px 16px;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -490,7 +490,7 @@ button.big {
 }
 
 .composer-error {
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .composer-row {
@@ -514,7 +514,7 @@ button.big {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  font-size: 18px;
+  font-size: var(--text-large);
   font-weight: 400;
   color: var(--muted-foreground);
   cursor: pointer;
@@ -546,7 +546,7 @@ button.big {
 .send.stop {
   background: var(--foreground);
   color: var(--background);
-  font-size: 11px;
+  font-size: var(--text-meta);
 }
 
 .attachments {
@@ -564,7 +564,7 @@ button.big {
   width: 56px;
   height: 56px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--muted);
   object-fit: cover;
 }
@@ -605,8 +605,8 @@ button.big {
 }
 
 .attach-menu button {
-  padding: 8px 10px;
-  border-radius: calc(var(--radius) - 2px);
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
   text-align: left;
 }
 
@@ -621,10 +621,10 @@ button.big {
   gap: 4px;
   max-width: 100%;
   min-height: 28px;
-  padding: 0 10px;
-  border-radius: 14px;
+  padding: 0 12px;
+  border-radius: var(--radius-xl);
   background: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 .chip-text {
@@ -672,9 +672,9 @@ button.big {
 
 .picker-panel select {
   width: 100%;
-  padding: 8px 10px;
+  padding: 8px 12px;
   border: 1px solid var(--input);
-  border-radius: calc(var(--radius) - 2px);
+  border-radius: var(--radius-md);
   background: var(--background);
   font: inherit;
   color: inherit;
@@ -691,7 +691,7 @@ button.big {
 
 .modes legend {
   font-weight: 550;
-  font-size: 13px;
+  font-size: var(--text-body);
   padding: 0 0 4px;
 }
 
@@ -711,7 +711,7 @@ button.big {
 
 .mode-description {
   grid-column: 2;
-  font-size: 12px;
+  font-size: var(--text-meta);
 }
 
 /* A draft: the new session's empty chat. */

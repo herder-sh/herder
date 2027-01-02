@@ -12,6 +12,7 @@ use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 
 use crate::fetch;
+use crate::icon::Icon;
 use crate::session::{MODES, mode_description, mode_label};
 use crate::skill_picker::{self, SkillPicker};
 use crate::starting;
@@ -233,7 +234,7 @@ pub fn Composer(
                             }
                         }
                     >
-                        <span aria-hidden="true">"+"</span>
+                        <Icon name="plus" />
                     </button>
                     {attach_menu}
                 </div>
@@ -247,7 +248,7 @@ pub fn Composer(
                     prop:disabled=move || disabled.get() || (empty() && !running.get())
                     on:click=move |_| submit()
                 >
-                    <span aria-hidden="true">{move || if stops() { "■" } else { "↑" }}</span>
+                    {move || if stops() { view! { <Icon name="square" class="stop" /> } } else { view! { <Icon name="arrow-up" /> } }}
                 </button>
             </div>
         </div>
@@ -328,7 +329,7 @@ pub fn Thumbnails(images: RwSignal<Vec<Attached>>) -> impl IntoView {
                     aria-label="Remove image"
                     on:click=remove
                 >
-                    "×"
+                    <Icon name="x" />
                 </button>
             </span>
         }

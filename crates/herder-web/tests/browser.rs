@@ -1240,7 +1240,7 @@ async fn a_person_starts_a_session_in_a_browsed_folder_with_a_skill_and_sorts_th
 
     // The Board, sorted by project, heads it with the project's name.
     click(&root, "button[data-action=board]").await;
-    find_text(&root, ".pane-header h1", "Board").await;
+    find_text(&root, ".pane-header h1", "Sessions").await;
     select(&root, "select[data-action=sort]", "Project").await;
     let heading = find_text(&root, ".board-section .section-heading", "web").await;
     let section = heading.parent_element().unwrap();

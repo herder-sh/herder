@@ -82,7 +82,7 @@ impl Shortcut {
             Shortcut::Reconnect => "Reconnect",
             Shortcut::CheatSheet => "Keyboard shortcuts",
             Shortcut::Settings => "Shortcut settings",
-            Shortcut::Board => "Board",
+            Shortcut::Board => "Sessions",
             Shortcut::Machines => "Machines",
             Shortcut::Integrations => "Integrations",
             Shortcut::Skills => "Skills",

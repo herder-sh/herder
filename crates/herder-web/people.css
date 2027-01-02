@@ -21,7 +21,7 @@
 .sheet-header .sheet-subtitle {
   grid-column: 1 / -1;
   text-align: center;
-  font-size: 13px;
+  font-size: var(--text-body);
   color: var(--muted-foreground);
   overflow-wrap: anywhere;
 }
@@ -45,23 +45,22 @@
 .row-chevron {
   margin-left: auto;
   color: var(--muted-foreground);
-  font-size: 17px;
+  font-size: var(--text-large);
 }
 
 .code-field {
   width: 100%;
-  padding: 10px;
+  padding: 12px;
   font-size: 22px;
   text-align: center;
   letter-spacing: 0.14em;
-  text-transform: uppercase;
 }
 
 .command {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
+  gap: 8px;
+  padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--card);
@@ -73,7 +72,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: var(--text-body);
 }
 
 /* Pages */
@@ -97,7 +96,7 @@
 .you-header {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
 }
 
 .you-header h2 {
@@ -118,7 +117,7 @@
 }
 
 .group-head {
-  font-size: 13px;
+  font-size: var(--text-body);
   font-weight: 650;
   color: var(--muted-foreground);
   display: flex;
@@ -152,7 +151,7 @@ ul.group {
 .group-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 48px;
   padding: 6px 12px;
 }
@@ -172,7 +171,7 @@ ul.group {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 40px;
   padding: 0;
   text-align: left;
@@ -192,7 +191,7 @@ ul.group {
   border-radius: 50%;
   background: var(--muted);
   color: var(--muted-foreground);
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .row-text {
@@ -210,7 +209,7 @@ ul.group {
 }
 
 .row-subtitle {
-  font-size: 12px;
+  font-size: var(--text-meta);
   color: var(--muted-foreground);
   overflow-wrap: anywhere;
 }
@@ -224,14 +223,14 @@ ul.group {
 
 .chevron {
   color: var(--muted-foreground);
-  font-size: 18px;
+  font-size: var(--text-large);
 }
 
 .pill {
   padding: 1px 8px;
   border-radius: 999px;
   background: var(--muted);
-  font-size: 12px;
+  font-size: var(--text-meta);
   font-weight: 600;
 }
 
@@ -242,29 +241,11 @@ ul.group {
   display: grid;
   place-items: center;
   border-radius: 50%;
-  font-weight: 650;
-  font-size: 13px;
-  color: #fff;
-}
-
-.avatar.fill-0 {
-  background: var(--chart-1);
-}
-
-.avatar.fill-1 {
-  background: var(--chart-2);
-}
-
-.avatar.fill-2 {
-  background: var(--chart-3);
-}
-
-.avatar.fill-3 {
-  background: var(--chart-4);
-}
-
-.avatar.fill-4 {
-  background: var(--chart-5);
+  font-weight: 600;
+  font-size: var(--text-body);
+  /* A neutral monogram, as every person's: a grey fill and the initial. */
+  background: var(--raised);
+  color: var(--muted-foreground);
 }
 
 select.value-menu,
@@ -274,7 +255,7 @@ select.value-menu,
   min-height: 32px;
   padding: 4px 8px;
   border: 1px solid var(--input);
-  border-radius: calc(var(--radius) - 2px);
+  border-radius: var(--radius-md);
   background: var(--background);
 }
 
@@ -294,21 +275,21 @@ select.value-menu,
 
 .label {
   font-weight: 550;
-  font-size: 13px;
+  font-size: var(--text-body);
   margin-top: 4px;
 }
 
 .segmented {
   display: flex;
   padding: 2px;
-  border-radius: calc(var(--radius) - 2px);
+  border-radius: var(--radius-md);
   background: var(--muted);
 }
 
 .segment {
   flex: 1;
   min-height: 32px;
-  border-radius: calc(var(--radius) - 4px);
+  border-radius: var(--radius-sm);
   font-weight: 550;
   color: var(--muted-foreground);
 }
@@ -324,7 +305,7 @@ select.value-menu,
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 36px;
   margin: 0;
   font-weight: 400;
@@ -400,28 +381,14 @@ button:disabled {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 12px 14px;
+  padding: 12px 16px;
   border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--card);
   white-space: pre-line;
 }
 
-.banner.danger,
-.confirm-box {
-  border-color: color-mix(in srgb, var(--destructive) 45%, var(--border));
-  background: color-mix(in srgb, var(--destructive) 7%, var(--card));
-}
-
-.banner.warning {
-  border-color: color-mix(in srgb, var(--needs-you) 55%, var(--border));
-  background: color-mix(in srgb, var(--needs-you) 9%, var(--card));
-}
-
-.banner.success {
-  border-color: color-mix(in srgb, var(--online) 55%, var(--border));
-  background: color-mix(in srgb, var(--online) 9%, var(--card));
-}
+/* A banner is a plain card; what it says carries its weight, not a tint. */
 
 .banner button {
   align-self: flex-start;
@@ -443,7 +410,7 @@ button:disabled {
 .facts dt,
 .facts dd {
   margin: 0;
-  padding: 10px 12px;
+  padding: 12px 12px;
   border-top: 1px solid var(--border);
 }
 
@@ -464,7 +431,7 @@ button:disabled {
 
 .code-halves {
   font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 17px;
+  font-size: var(--text-large);
   font-weight: 650;
   letter-spacing: 0.12em;
   color: var(--foreground) !important;
@@ -505,7 +472,7 @@ button:disabled {
 
 .share-side button.primary {
   min-height: 44px;
-  font-size: 15px;
+  font-size: var(--text-page);
 }
 
 [data-sheet="add-device"] .segmented {
@@ -529,7 +496,7 @@ button:disabled {
 }
 
 textarea.link {
-  font-size: 12px;
+  font-size: var(--text-meta);
   resize: none;
 }
 
@@ -544,12 +511,12 @@ textarea.link {
 .approve-page .approval {
   padding: 16px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius-xl);
   background: var(--card);
 }
 
 .approval h2 {
-  font-size: 18px;
+  font-size: var(--text-large);
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
@@ -588,13 +555,13 @@ textarea.link {
 
 .adding-glyph.failed {
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: var(--destructive);
 }
 
 @media (max-width: 720px) {
   .segment {
-    font-size: 13px;
+    font-size: var(--text-body);
     white-space: nowrap;
     padding: 0 4px;
   }

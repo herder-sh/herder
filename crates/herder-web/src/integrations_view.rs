@@ -16,6 +16,7 @@ use leptos::task::spawn_local;
 
 use crate::app::Ctx;
 use crate::bots_view::{DetailSheets, Details, Knowledge};
+use crate::icon::Icon;
 use crate::integrations::{
     self, BotRole, BotSetup, CATALOG, InstalledBot, MachineBots, Summary, bot_machines, kind_label,
     kind_logo, state_action, state_fix, state_label,
@@ -265,7 +266,7 @@ fn Catalog(bots: Bots, at: RwSignal<At>, adding: RwSignal<Option<BotKind>>) -> i
                         {move || if summary.with(|s| s.set_up) {
                             view! { <span class="pill" data-action="set-up">"Set up"</span> }.into_any()
                         } else {
-                            view! { <span class="chevron" aria-hidden="true">"›"</span> }.into_any()
+                            view! { <Icon name="chevron-right" class="chevron" /> }.into_any()
                         }}
                     </button>
                 </li>
@@ -344,7 +345,7 @@ fn BotList(
                                 <span class="list-row-detail">{detail}</span>
                             </span>
                             {state.map(|state| view! { <span class="secondary-text">{state}</span> })}
-                            {managed.then(|| view! { <span class="chevron" aria-hidden="true">"›"</span> })}
+                            {managed.then(|| view! { <Icon name="chevron-right" class="chevron" /> })}
                         </button>
                     </li>
                 }
